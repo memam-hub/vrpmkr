@@ -10,7 +10,6 @@ import math
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar
 
 import matplotlib.patheffects as path_effects
 import matplotlib.pyplot as plt
