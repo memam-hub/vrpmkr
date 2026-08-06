@@ -1,0 +1,32 @@
+# evrpgen examples
+
+Each script is self-contained and runnable directly:
+
+```bash
+pip install -e ".[dev]"          # from the project root, once
+python examples/01_darp_quickstart.py
+```
+
+All examples save any generated figures/JSON under `examples/output/`
+(created automatically, gitignored) and print a short summary to stdout, so
+they run the same way locally or in CI/headless environments. Flip the
+`show=True` argument on any `plot_*` call if you want an interactive window
+instead.
+
+| # | Script | Demonstrates |
+|---|--------|--------------|
+| 01 | `01_darp_quickstart.py` | The `DARP` context end to end: generate, validate, plot network/routes/timing. |
+| 02 | `02_vrpb_backhaul_multidepot.py` | `VRPB` (pure backhaul), 2 depots, agents starting empty and ending full. |
+| 03 | `03_vrpl_linehaul.py` | `VRPL` (pure linehaul/delivery), agents starting full and ending empty. |
+| 04 | `04_vrpmdp_mixed_stops.py` | `VRPMDP`, every stop both delivers and picks up load. |
+| 05 | `05_vrppd_general_freight.py` | `VRPPD`, an unconstrained per-stop mix of pickup/delivery/both. |
+| 06 | `06_custom_fleet_and_depots.py` | A genuinely heterogeneous fleet: a user-supplied `agent_pool` dispatched from different named depots, one agent linked to its own custom `DrivingCycle`, and station-kind restrictions (`compatible_station_kinds`) so that agent can only recharge at compatible stations from a mixed `station_pool`. |
+| 07 | `07_driving_cycles.py` | `DrivingCycle.cadc_urban()` / `.cadc_freight()` / `.constant()`, overriding the default per-context nominal cycle, and linking a custom cycle to a specific agent. |
+| 08 | `08_suite_generation.py` | `generate_suite()`: a small balanced, reproducible multi-scenario suite with a manifest, `size_ranges` customization, and `ProblemInstance.plot()` (all five plot kinds in one call, on a single instance). |
+| 09 | `09_json_persistence.py` | Saving/loading a full instance (scenario + solution) to/from JSON. |
+| 10 | `10_learning_features_export.py` | `to_learning_features()`: a flat, normalized export for learning-based (neural) solvers. |
+| 11 | `11_pluggable_agents.py` | Fully custom (non-electric!) agent and station classes, `InstanceMaker` context binding, class registration, `link_agent_stations`, and JSON round-tripping of custom classes. |
+| 12 | `12_pyvrp_roundtrip.py` | Generate an instance, solve it with [PyVRP](https://github.com/PyVRP/PyVRP), import the solution back, and plot it with our own methods. Requires the optional `pyvrp` package (`pip install pyvrp`) -- not a dependency of this package. |
+| 13 | `13_cluster_generation.py` | visualize CLUSTERED/MIXED cluster geometry (centers, sigma circles, sample demand draws) across several seeds without building a full scenario, contrasted with a real generated instance's actual network. |
+
+Each script's docstring explains the specific API it exercises in more detail.

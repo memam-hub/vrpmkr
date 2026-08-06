@@ -1,0 +1,379 @@
+"""
+Regression tests: known bugs found (and fixed) during development.
+
+Each test here reconstructs the exact failure condition for one bug. These are
+deliberately centralized and named for discoverability (per TESTING_PLAN.md
+Sec.4.3.2), even where the same condition is also covered incidentally by a
+unit/integration test elsewhere.
+"""
+
+import pytest
+
+from evrpgen import (
+    FreightAgent,
+    InstanceMaker,
+    LoadCapacityModel,
+    ProblemContext,
+    ScenarioArrival,
+    ScenarioSize,
+    ScenarioStress,
+    ScenarioTiming,
+    ScenarioType,
+)
+
+pytestmark = pytest.mark.regression
+
+
+def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
+    """
+    Bug 1: every agent's max_drive_time_h clock used to start at t=0, even
+    while idle waiting for its first assigned stop. For a request whose
+    earliest time window is well past t=0, this made generation fail no matter
+    how large the fleet was (every agent's clock had already been "ticking"
+    since t=0). ProblemSolution._delay_start_if_unused fixes this by letting an
+    unused agent depart just in time for its first stop instead.
+    """
+    from evrpgen import (
+        ChargingStation,
+        DepotNode,
+        FreightRequest,
+        ProblemScenario,
+        ScenarioSpec,
+    )
+    from evrpgen.network import DrivingCycle, Network
+
+    depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
+    agents = {
+        "agent_1": FreightAgent(
+            location=(0.0, 0.0),
+            node_idx=0,
+            depot_name="depot_1",
+            max_drive_time_h=8.0,
+        )
+    }
+    requests = {
+        "request_1": FreightRequest(
+            location=(1000.0, 0.0),
+            node_idx=0,
+            load_pickup=10.0,
+            tw_early=400.0,
+            tw_late=450.0,
+        )
+    }
+    stations = {"station_1": ChargingStation(location=(500.0, 0.0), node_idx=0)}
+    network = Network.from_data(
+        agents,
+        requests,
+        stations,
+        depots,
+        nr_duplicates=0,
+        driving_cycle=DrivingCycle.constant(10.0),
+    )
+    spec = ScenarioSpec(
+        size=ScenarioSize.XS,
+        type=ScenarioType.RANDOM,
+        arrival=ScenarioArrival.INCREASING,
+        timing=ScenarioTiming.LOOSE,
+        stress=ScenarioStress.NORMAL,
+        index=1,
+        seed=1,
+        context=ProblemContext.VRPB,
+    )
+    scenario = ProblemScenario(
+        spec=spec,
+        agents=agents,
+        requests=requests,
+        stations=stations,
+        depots=depots,
+        nr_duplicates=0,
+        network=network,
+        generation_data=spec.to_dict(),
+    )
+    from evrpgen import ProblemSolution
+
+    solution = ProblemSolution(scenario=scenario)
+    solution.build_feasible_solution()  # must not raise SolutionGenerationError
+    solution.validate_solution_feasibility()
+
+    journey = solution.agent_journeys["agent_1"]
+    assert journey.node(0).t_dep > 0.0  # departure was actually delayed
+
+
+@pytest.mark.slow
+def test_large_darp_generation_succeeds_within_max_drive_time(maker) -> None:
+    """
+    Bug 2 (integration-level): DARP at ScenarioSize.L (whose requests can
+    span several hours under INCREASING arrival) used to fail generation
+    entirely once max_drive_time_h was enforced, because size_ranges'
+    max_agents ceiling was tuned assuming agents could work endlessly
+    (i.e., the electric autonomous DARP -- not desired here).
+    """
+    instance = maker.generate_one(
+        ScenarioSize.L,
+        ScenarioType.RANDOM,
+        ScenarioArrival.INCREASING,
+        ScenarioTiming.LOOSE,
+        ScenarioStress.NORMAL,
+        context=ProblemContext.DARP,
+        seed=7,
+    )
+    instance.solution.validate_solution_feasibility()
+
+
+@pytest.mark.slow
+def test_fleet_growth_does_not_scan_linearly(maker) -> None:
+    """
+    Bug 3: dynamic fleet growth used to try nr_agents = 1, 2, 3, ... one at a
+    time, each a full network + heuristic rebuild. For a DARP instance needing
+    a large fleet (common at ScenarioSize.XL, whose requests can need ~20+
+    agents), this made generation take minutes instead of seconds.
+    InstanceMaker._grow_fleet now finds a small feasible fleet size via
+    exponential probing + binary search, in O(log(needed)) builds instead of
+    O(needed). A generous wall-clock budget (well above what the fixed
+    algorithm needs, but far below what the O(needed) scan would take) pins
+    this down without being a precise benchmark.
+    """
+    import time
+
+    t0 = time.perf_counter()
+    instance = maker.generate_one(
+        ScenarioSize.XL,
+        ScenarioType.RANDOM,
+        ScenarioArrival.INCREASING,
+        ScenarioTiming.LOOSE,
+        ScenarioStress.NORMAL,
+        context=ProblemContext.DARP,
+        seed=7,
+    )
+    elapsed = time.perf_counter() - t0
+    instance.solution.validate_solution_feasibility()
+    assert elapsed <= 60.0, f"XL DARP generation took {elapsed:.1f}s, expected <60s"
+
+
+def test_grow_fleet_tries_max_agents_even_if_doubling_overshoots() -> None:
+    """
+    Bug 4: the exponential-doubling probe in _grow_fleet could overshoot
+    max_agents (e.g., lo_fail=2, next probe would be 4, but max_agents=3) and
+    exit the loop without ever trying max_agents itself -- silently giving up
+    even though that exact fleet size would have worked. _grow_fleet must fall
+    back to explicitly trying max_agents in that case.
+    """
+    from evrpgen.generator import InstanceMaker as _IM
+
+    calls = []
+
+    def try_build(n):
+        calls.append(n)
+        # only n == 3 "succeeds"; 1 and 2 fail; doubling from 1 would go
+        # straight to 4, skipping 3 entirely without the fix.
+        if n == 3:
+            return ("fake_instance", "")
+        return (None, "infeasible")
+
+    result = _IM._grow_fleet(3, try_build)
+    assert result == "fake_instance"
+    assert 3 in calls
+
+
+@pytest.mark.parametrize("context", [ProblemContext.VRPMDP, ProblemContext.VRPPD])
+def test_freight_agent_starts_as_needed_not_empty(maker, context) -> None:
+    """
+    Bug 5: VRPMDP (every stop delivers AND picks up) and VRPPD (stops can be
+    "mixed") used to have agents start empty ("empty" start_load). But every
+    VRPMDP stop -- and some VRPPD stops -- requires a nonzero delivery, which
+    is physically impossible to satisfy from an empty start on whichever stop
+    ends up being assigned first to any given agent (fresh or newly grown).
+    This made generation fail deterministically, not just occasionally.
+    Fixed via a new "as_needed" start_load policy: an otherwise-idle agent is
+    dispatched pre-loaded with exactly its first assigned stop's delivery
+    amount. Generation must now succeed even at sizes/seeds that stress this.
+    """
+    for size in (ScenarioSize.XS, ScenarioSize.S, ScenarioSize.M):
+        instance = maker.generate_one(
+            size,
+            ScenarioType.RANDOM,
+            ScenarioArrival.INCREASING,
+            ScenarioTiming.LOOSE,
+            ScenarioStress.NORMAL,
+            context=context,
+            seed=1,
+        )
+        instance.solution.validate_solution_feasibility()
+
+
+def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
+    """
+    Bug 6: a freight stop's load feasibility used to be checked only via the
+    *net* change (can_carry(load_arr + load_pickup - load_delivery)), which
+    silently allows e.g., delivering 50kg while carrying 0kg as long as a
+    simultaneous 50kg pickup nets back to a non-negative, in-capacity value.
+    Delivery happens *before* pickup at a stop, so the intermediate state
+    (load_arr - load_delivery) must independently be >= 0. This must be
+    rejected even though the net change seems valid *on its own*.
+    """
+    from evrpgen import (
+        ChargingStation,
+        DepotNode,
+        FreightRequest,
+        ProblemScenario,
+        ProblemSolution,
+        ScenarioSpec,
+    )
+    from evrpgen.network import DrivingCycle, Network
+
+    depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
+    agents = {
+        "agent_1": FreightAgent(location=(0.0, 0.0), node_idx=0, depot_name="depot_1")
+    }
+    # pickup == delivery: nets to 0 (looks capacity-valid), but the agent
+    # starts empty and cannot deliver 50kg it was never carrying.
+    requests = {
+        "request_1": FreightRequest(
+            location=(1000.0, 0.0),
+            node_idx=0,
+            load_pickup=50.0,
+            load_delivery=50.0,
+            service_time_pickup=1.0,
+            service_time_delivery=1.0,
+        )
+    }
+    stations = {"station_1": ChargingStation(location=(500.0, 0.0), node_idx=0)}
+    network = Network.from_data(
+        agents,
+        requests,
+        stations,
+        depots,
+        nr_duplicates=0,
+        driving_cycle=DrivingCycle.constant(10.0),
+    )
+    spec = ScenarioSpec(
+        size=ScenarioSize.XS,
+        type=ScenarioType.RANDOM,
+        arrival=ScenarioArrival.INCREASING,
+        timing=ScenarioTiming.LOOSE,
+        stress=ScenarioStress.NORMAL,
+        index=1,
+        seed=1,
+        context=ProblemContext.VRPMDP,
+    )
+    scenario = ProblemScenario(
+        spec=spec,
+        agents=agents,
+        requests=requests,
+        stations=stations,
+        depots=depots,
+        nr_duplicates=0,
+        network=network,
+        generation_data=spec.to_dict(),
+    )
+    solution = ProblemSolution(scenario=scenario)
+    # With start_load="as_needed" (VRPMDP's actual policy) this stop *is*
+    # feasible (the agent is dispatched pre-loaded with 50kg); the point of
+    # this test is the underlying node-level check, exercised directly here by
+    # simulating an agent that is (incorrectly, for this test) still empty
+    solution._build_dummy_routes()
+    journey = solution.agent_journeys["agent_1"]
+    from evrpgen import NodeType, RequestSolutionNode
+
+    s_node = network.node_by_creator["request_1"]
+    ok = journey._insert_freight_stop(
+        RequestSolutionNode(
+            name=s_node.name,
+            type=NodeType.freight,
+            location=s_node.location,
+            request_name="request_1",
+        ),
+        -1,
+    )
+    # as_needed dispatch loading applies at build_feasible_solution's
+    # insertion-helper level (_insert_freight_stop_before_hub), not to a bare
+    # insert_freight_stop call on a manually-built dummy route (which starts
+    # at load 0 by construction) -- so this must be rejected here
+    assert ok is False
+
+
+def test_scenario_feasibility_error_during_small_probe_does_not_abort_the_whole_attempt() -> (
+    None
+):
+    """
+    Bug 7: InstanceMaker._build_candidate's fleet-growth probe
+    (_try_build) constructed ProblemScenario(...) *outside* its try/except
+    block, only wrapping the later ProblemInstance(...) construction. Since
+    ProblemScenario's __post_init__ runs validate_basic_feasibility()
+    immediately, a small fleet-size probe (e.g., nr_agents=1, drawing only a
+    small-capacity agent from a mixed-capacity agent_pool) whose sole agent
+    cannot carry some request raised ScenarioFeasibilityError *outside* the
+    catch, escaping _try_build/_grow_fleet entirely and aborting the whole
+    generate_one attempt (triggering a full reseed) instead of just that one
+    fleet-size probe (which should simply try a larger fleet next). With a
+    mixed-capacity agent_pool, this could burn through every retry attempt.
+    A mixed van (400kg) + truck (2000kg) pool, where request loads are
+    percentage-of-largest-capacity (so some exceed the van alone), must
+    generate successfully within a *modest* attempt budget.
+    """
+    van = FreightAgent(
+        location=(0.0, 0.0),
+        node_idx=0,
+        load_model_in=LoadCapacityModel(min_load=0.0, max_load=400.0),
+    )
+    truck = FreightAgent(
+        location=(0.0, 0.0),
+        node_idx=0,
+        mass_no_load=7000.0,
+        battery_capacity_kWh=210.0,
+        load_model_in=LoadCapacityModel(min_load=0.0, max_load=2_000.0),
+    )
+    pool = [(van, "depot_1"), (truck, "depot_2")]
+    maker = InstanceMaker(seed=5)
+    instance = maker.generate_one(
+        ScenarioSize.S,
+        ScenarioType.RANDOM,
+        ScenarioArrival.INCREASING,
+        ScenarioTiming.LOOSE,
+        ScenarioStress.NORMAL,
+        context=ProblemContext.VRPB,
+        nr_depots=2,
+        agent_pool=pool,
+        seed=5,
+        max_attempts=50,
+    )
+    instance.solution.validate_solution_feasibility()
+
+
+def test_link_agent_stations_accepts_default_kind_not_just_registry_key() -> None:
+    """
+    Bug 8: link_agent_stations validated station_kinds against registered
+    classes' STATION_TYPE (registry lookup key), but agent<->station
+    compatibility is actually matched against a station *instance's* kind
+    field, which defaults to DEFAULT_KIND -- a different string for the
+    built-in stations (e.g., ChargingStation.STATION_TYPE == "charging" ==
+    DEFAULT_KIND happens to match by coincidence, but a custom station class
+    with DEFAULT_KIND != STATION_TYPE, like a "diesel" kind on a
+    "fuel_station_v1"-registered class, was rejected as "unknown" even though
+    it's precisely what real station instances would have.
+    """
+    from evrpgen import BaseStation
+
+    class FuelStation(BaseStation):
+        STATION_TYPE = "fuel_station_v1"
+        DEFAULT_KIND = "diesel"  # deliberately different from STATION_TYPE
+
+        def replenish_time(self, resource_start, resource_end) -> float:
+            return (resource_end - resource_start) * 5.0
+
+        def replenish_value(self, resource_start, dwell_time) -> float:
+            return min(1.0, resource_start + dwell_time / 5.0)
+
+        def to_dict(self):
+            return self._base_to_dict()
+
+        @classmethod
+        def from_dict(cls, data):
+            data_copy = {k: v for k, v in data.items() if k != "station_type"}
+            return cls(**data_copy)
+
+    maker = InstanceMaker(seed=1, context=ProblemContext.VRPB)
+    maker.register_station_class(FuelStation.STATION_TYPE, FuelStation)
+    agent = FreightAgent(location=(0.0, 0.0), node_idx=0)
+    maker.link_agent_stations(agent, ["diesel"])  # must not raise
+    assert agent.compatible_station_kinds == ["diesel"]

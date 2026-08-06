@@ -1,0 +1,39 @@
+cff-version: 1.2.0
+message: >-
+  If you use this software, please cite it using as below.
+  A citation for the accompanying paper will be added here once it is
+  published -- see the "preferred-citation" field (currently TODO).
+type: software
+title: "evrpgen: a benchmark instance generator for EVRP and EV-DARP with soft time windows"
+authors:
+  - family-names: "Emam"
+    given-names: "Mostafa"
+    orcid: "https://orcid.org/0000-0003-4942-1183"
+version: 0.1.0
+date-released: 2026-08-05
+url: "https://github.com/memam-hub/evrpgen"
+license: MIT
+abstract: >-
+  A reproducible, feasibility-screened benchmark instance generator for
+  electric vehicle routing problems and electric dial-a-ride problems,
+  including VRPB, VRPL, VRPMDP, VRPPD, and DARP, all in a single framework.
+  Offers realistic, physics-based energy consumption, pluggable agents and
+  stations (including user-defined and non-electric vehicles), and
+  controllable spatial/temporal instance structure.
+keywords:
+  - Electric vehicle routing problem
+  - Electric-vehicle dial-a-ride problem
+  - VRP with backhauls
+  - VRP with pickup and delivery
+  - VRP with time windows
+  - Benchmark instance generation
+  - Operations Research
+# preferred-citation:
+#   type: article
+#   authors:
+#   - family-names: "Emam"
+#     given-names: "Mostafa"
+#     orcid: "https://orcid.org/0000-0003-4942-1183"
+#   doi: TODO
+#   title: TODO
+#   year: 2026

@@ -1,0 +1,6 @@
+# Runtime dependencies for evrpgen.
+# Prefer `pip install .` (reads pyproject.toml); this file is provided for
+# environments/tools that expect a requirements.txt (e.g., some CI templates,
+# Docker base images, or `pip install -r requirements.txt` workflows).
+numpy>=1.24
+matplotlib>=3.7

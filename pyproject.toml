@@ -1,0 +1,66 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "evrpgen"
+version = "0.1.0"
+description = "Reproducible benchmark-instance generator for electric-vehicle VRP/DARP problems"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "Mostafa Emam" },
+]
+requires-python = ">=3.11"
+keywords = [
+    "vehicle-routing-problem",
+    "dial-a-ride-problem",
+    "electric-vehicles",
+    "benchmark-instance-generator",
+    "operations-research",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
+
+dependencies = [
+    "numpy>=1.24",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+    "pytest-cov>=4.1",
+    "ruff>=0.5",
+]
+examples = [
+    "pyvrp>=0.13",  # only examples/12_pyvrp_roundtrip.py needs this
+]
+
+[project.urls]
+Homepage = "https://github.com/memam-hub/evrpgen"
+Issues = "https://github.com/memam-hub/evrpgen/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evrpgen"]
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["tests"]
+markers = [
+    "unit: fast, isolated unit tests",
+    "integration: cross-module / end-to-end tests",
+    "regression: fixed-seed golden-value and known-bug guard tests",
+    "slow: tests that take more than a couple seconds (larger sizes/suites)",
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
