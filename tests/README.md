@@ -1,6 +1,6 @@
 # tests/
 
-256 tests implemented, following the strategy in
+The tests implemented follow the strategy in
 **[`../TESTING_PLAN.md`](../TESTING_PLAN.md)** (unit / integration / regression
 categories, fixtures in `conftest.py`, `slow`-marked tests for larger sizes).
 
@@ -25,7 +25,8 @@ pytest -m regression           # just regression tests (golden seeds, known-bug 
   `instance.py`/`generator.py`.
 - `integration/` -- cross-module tests through `InstanceMaker`'s public API,
   including `test_examples_run.py` (every `examples/` script, run as a
-  subprocess) and `test_plotting_smoke.py`.
+  subprocess), `test_benchmarks_run.py` (every `benchmarks/` script, run as a
+  subprocess), and `test_plotting_smoke.py`.
 - `regression/` -- `test_golden_seeds.py` (pinned snapshots + reproducibility),
   `test_known_bugs_stay_fixed.py` (one named test per bug found during
   development -- update this file, not just the code, whenever a new bug is

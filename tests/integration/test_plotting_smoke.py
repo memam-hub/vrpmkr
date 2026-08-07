@@ -122,13 +122,13 @@ def test_plot_soc_does_not_raise_with_mixed_fleet_soc_min(maker) -> None:
 
 def test_plot_cluster_diagnostic_normal_stress(maker) -> None:
     """
-    Smoke test: plot_cluster_diagnostic must run without raising for both
+    Smoke test: _plot_cluster_diagnostic must run without raising for both
     stress levels -- it's a manual/interactive diagnostic tool (see its own
     docstring), so this is the only automated coverage it gets.
     """
     from evrpgen.generator import ScenarioStress, ScenarioType
 
-    maker.plot_cluster_diagnostic(
+    maker._plot_cluster_diagnostic(
         type=ScenarioType.CLUSTERED,
         stress=ScenarioStress.NORMAL,
         nr_requests=15,
@@ -139,7 +139,7 @@ def test_plot_cluster_diagnostic_normal_stress(maker) -> None:
         show=False,
         outfile="",
     )
-    maker.plot_cluster_diagnostic(
+    maker._plot_cluster_diagnostic(
         type=ScenarioType.CLUSTERED,
         stress=ScenarioStress.STRESS,
         nr_requests=15,
@@ -150,7 +150,7 @@ def test_plot_cluster_diagnostic_normal_stress(maker) -> None:
         show=False,
         outfile="",
     )
-    maker.plot_cluster_diagnostic(
+    maker._plot_cluster_diagnostic(
         type=ScenarioType.MIXED,
         stress=ScenarioStress.NORMAL,
         nr_requests=15,

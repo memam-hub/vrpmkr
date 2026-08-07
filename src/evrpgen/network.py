@@ -888,10 +888,10 @@ class Network:
         """A list of colors for plotting agent data."""
         return [
             "k",
-            "tab:red",
+            "tab:orange",
             "darkblue",
             "darkgreen",
-            "tab:orange",
+            "tab:red",
             "tab:brown",
             "tab:olive",
             "darkblue",
@@ -919,8 +919,8 @@ class Network:
             NodeType.final: ("tab:gray", "o", "Hub"),
             NodeType.pickup: ("tab:blue", "s", "Pickup"),
             NodeType.delivery: ("tab:purple", "s", "Delivery"),
-            NodeType.station: ("tab:red", "p", "Station"),
             NodeType.freight: ("tab:green", "D", "Freight"),  # can be p/d/d-p/m
+            NodeType.station: ("tab:red", "p", "Station"),
         }
         # prepare figure and axis
         plt.rc("text", usetex=False)

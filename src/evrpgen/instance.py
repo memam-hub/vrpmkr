@@ -2104,9 +2104,8 @@ class ProblemSolution:
         Requests are processed in ascending order of their earliest (pickup, or
         single-stop) time. For each request, compatible agents are ranked by their
         expected arrival time from the last (service) node of their current journey.
-        Three tiers are tried in order, stopping at the first that serves the
-        request:
-
+        Three tiers are tried in order, stopping at the first agent/tier that
+        satisfies SoC feasibility:
           1. Some agent can serve the request and reach a (charging-station) CS
              copy directly afterwards.
           2. Some agent can first recharge at a CS copy, then serve the request
@@ -2116,12 +2115,10 @@ class ProblemSolution:
              the scenario has no charging stations at all. This is what makes
              scenarios with zero (or exhausted) charging stations natively
              supported: a request is feasible for an agent if it can be served
-             from a CS round-trip OR a hub round-trip; relaxing SoC is never an
-             option. If no current agent can serve it via either round-trip, the
-             caller (InstanceMaker._build_candidate) grows the fleet by one agent
-             and retries from scratch -- i.e., a fresh agent with delayed
-             availability mimics a mid-route CS visit would otherwise
-             play, in problems wheat their depot.
+             from a CS round-trip OR a hub round-trip.
+        If no current agent can serve a request via either round-trips, the caller
+        (InstanceMaker._build_candidate) grows the fleet by one agent and retries
+        from scratch.
 
         For PassengerRequests (DARP), each request inserts a pickup+delivery node
         pair right before the journey's hub visit. For FreightRequests (VRPPD-family
@@ -2129,7 +2126,7 @@ class ProblemSolution:
         before the hub visit; the resulting per-agent load trajectory naturally
         trends toward "full"/"empty" for pure-backhaul/pure-delivery contexts, since
         stop generation is restricted accordingly (see PROBLEM_CONTEXT_CONFIG), but
-        is not itself enforced as a hard end-of-route postcondition here.
+        is not itself guaranteed/enforced as a hard end-of-route postcondition here.
         """
         self._build_dummy_routes()
 

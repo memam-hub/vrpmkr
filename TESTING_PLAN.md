@@ -84,6 +84,7 @@ tests/
   │   ├── test_network_driving_cycles.py
   │   └── test_registry.py
   ├── integration/
+  │   ├── test_benchmarks_run.py
   │   ├── test_clustering_depot_independence.py
   │   ├── test_examples_run.py
   │   ├── test_generate_one_per_context.py

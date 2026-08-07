@@ -1705,7 +1705,7 @@ class InstanceMaker:
                         return chosen
         raise InstanceGenerationError("could not sample separated blocks")
 
-    def plot_cluster_diagnostic(
+    def _plot_cluster_diagnostic(
         self,
         type: ScenarioType = ScenarioType.CLUSTERED,
         stress: ScenarioStress = ScenarioStress.NORMAL,
@@ -1746,7 +1746,7 @@ class InstanceMaker:
         """
         if type not in (ScenarioType.CLUSTERED, ScenarioType.MIXED):
             raise ValueError(
-                "plot_cluster_diagnostic only applies to CLUSTERED/MIXED types"
+                "_plot_cluster_diagnostic only applies to CLUSTERED/MIXED types"
             )
         base_seed = self.seed if base_seed is None else base_seed
         if base_seed is None:
