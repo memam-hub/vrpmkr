@@ -24,6 +24,7 @@ Run: python benchmarks/suite_metrics.py
 """
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -36,6 +37,22 @@ from evrpgen import (
     ScenarioType,
 )
 
+_FAST = os.environ.get("EVRPGEN_BENCHMARK_FAST") == "1"
+
+
+# per_size tiers: XS/S/M are cheap (full 24-combo coverage); L/XL/XXL are more
+# expensive under dynamic fleet growth, so per_size is reduced (the shuffled
+# combo order in generate_suite still gives representative coverage).
+# Also, simplify the suite when running the CI tests.
+PER_SIZE = {
+    ScenarioSize.XS: 4 if _FAST else 24,
+    ScenarioSize.S: 4 if _FAST else 24,
+    ScenarioSize.M: 4 if _FAST else 24,
+    ScenarioSize.L: 3 if _FAST else 16,
+    ScenarioSize.XL: 2 if _FAST else 8,
+    ScenarioSize.XXL: 2 if _FAST else 8,
+}
+
 OUTDIR = Path(__file__).parent / "output"
 FIG_DIR = OUTDIR / "figures"
 DATA_DIR = OUTDIR / "data"
@@ -45,18 +62,6 @@ LABELS = {
     ScenarioType.RANDOM: "Random (R)",
     ScenarioType.CLUSTERED: "Clustered (C)",
     ScenarioType.MIXED: "Mixed (M)",
-}
-
-# per_size tiers: XS/S/M are cheap (full 24-combo coverage); L/XL/XXL are more
-# expensive under dynamic fleet growth, so per_size is reduced (the shuffled
-# combo order in generate_suite still gives representative coverage).
-PER_SIZE = {
-    ScenarioSize.XS: 24,
-    ScenarioSize.S: 24,
-    ScenarioSize.M: 24,
-    ScenarioSize.L: 16,
-    ScenarioSize.XL: 8,
-    ScenarioSize.XXL: 8,
 }
 
 
@@ -77,7 +82,7 @@ def run_full_suite() -> list[dict]:
             base_seed=base_seed,
             per_size=PER_SIZE[size],
             sizes=[size],
-            plots=True,
+            plots=not _FAST,
             validate=True,
         )
         manifest.extend(rows)

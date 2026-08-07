@@ -1,9 +1,23 @@
 """
-Spatial-family illustration script. Generates a single representative instance
-per spatial family (RANDOM, CLUSTERED, MIXED) with generate_one -- a single
-illustrative instance per family is the right (not the suite) API for this.
+Spatial-family illustration and cluster-diagnostic script.
 
-Run: python benchmarks/generate_spatial_families.py
+Combines two related visualizations:
+  - A side-by-side RANDOM/CLUSTERED/MIXED comparison, one representative
+    instance per family (generate_one).
+  - A cluster-geometry diagnostic (InstanceMaker._plot_cluster_diagnostic):
+    depots, cluster centers with 1-sigma/3-sigma circles, and sample
+    demand-location draws across several independent seeds, WITHOUT
+    building a full scenario -- the fast way to sanity-check cluster
+    count, size, separation, and weighting, especially after changing the
+    sampling logic.
+
+The example that used to live in examples/13_cluster_generation.py is merged here.
+
+Produces (gitignored -- regenerate, don't commit):
+  output/figures/spatial_families.png
+  output/figures/cluster_diagnostic.png
+
+Run: python benchmarks/spatial_families.py
 """
 
 from pathlib import Path
@@ -32,8 +46,16 @@ LABELS = {
     ScenarioType.MIXED: "Mixed (M)",
 }
 
+# ---------------------------------------------------------------------------
+# Comparison figure: one representative instance per spatial family.
+# ---------------------------------------------------------------------------
+
 
 def make_spatial_families_figure() -> None:
+    """
+    Generate a single representative instance for each spatial family
+    (RANDOM, CLUSTERED, MIXED) with generate_one.
+    """
     maker = InstanceMaker(seed=42)
     fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.5))
     h_color, h_marker = "tab:gray", "o"
@@ -147,5 +169,29 @@ def make_spatial_families_figure() -> None:
     print(f"saved spatial_families.png to {OUTDIR}/")
 
 
+# ---------------------------------------------------------------------------
+# Cluster diagnostic: geometry across several seeds, no full scenario built.
+# CLUSTERED/NORMAL shown here as the canonical case; call
+# InstanceMaker._plot_cluster_diagnostic(...) directly with a different
+# type=/stress= for the MIXED or STRESS variants.
+# ---------------------------------------------------------------------------
+def make_cluster_diagnostic_figure() -> None:
+    maker = InstanceMaker(seed=7)
+    OUTDIR.mkdir(parents=True, exist_ok=True)
+    maker._plot_cluster_diagnostic(
+        type=ScenarioType.CLUSTERED,
+        stress=ScenarioStress.NORMAL,
+        nr_requests=25,
+        nr_depots=2,
+        nr_samples=6,
+        nr_draws=300,
+        base_seed=7,
+        show=False,
+        outfile=str(OUTDIR / "cluster_diagnostic.png"),
+    )
+    print("saved cluster_diagnostic.png to {OUTDIR}/")
+
+
 if __name__ == "__main__":
     make_spatial_families_figure()
+    make_cluster_diagnostic_figure()

@@ -27,6 +27,5 @@ instead.
 | 10 | `10_learning_features_export.py` | `to_learning_features()`: a flat, normalized export for learning-based (neural) solvers. |
 | 11 | `11_pluggable_agents.py` | Fully custom (non-electric!) agent and station classes, `InstanceMaker` context binding, class registration, `link_agent_stations`, and JSON round-tripping of custom classes. |
 | 12 | `12_pyvrp_roundtrip.py` | Generate an instance, solve it with [PyVRP](https://github.com/PyVRP/PyVRP), import the solution back, and plot it with our own methods. Requires the optional `pyvrp` package (`pip install pyvrp`) -- not a dependency of this package. |
-| 13 | `13_cluster_generation.py` | visualize CLUSTERED/MIXED cluster geometry (centers, sigma circles, sample demand draws) across several seeds without building a full scenario, contrasted with a real generated instance's actual network. |
 
 Each script's docstring explains the specific API it exercises in more detail.

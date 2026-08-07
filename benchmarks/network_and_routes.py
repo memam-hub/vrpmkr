@@ -1,5 +1,6 @@
 """
-File to generate the screenshots in the root README. Added for bookkeeping.
+Generate the network and route screenshots in the root README. Added for bookkeeping.
+
 Run: python benchmarks/network_and_routes.py
 """
 
