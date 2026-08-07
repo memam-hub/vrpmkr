@@ -9,8 +9,8 @@ authors:
   - family-names: "Emam"
     given-names: "Mostafa"
     orcid: "https://orcid.org/0000-0003-4942-1183"
-version: 0.1.0
-date-released: 2026-08-06
+version: 0.1.1
+date-released: 2026-08-07
 url: "https://github.com/memam-hub/evrpgen"
 doi: 10.5281/zenodo.21817450
 license: MIT

@@ -1029,7 +1029,7 @@ class BaseAgent(ABC):
     @property
     @abstractmethod
     def max_load(self) -> float:
-        """This agent's maximum load capacity, in its own native load unit."""
+        """This agent's maximum load capacityconstructive, in its own native load unit."""
 
     @abstractmethod
     def energy_per_trip(
