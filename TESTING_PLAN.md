@@ -64,7 +64,7 @@ catching, and clear traceability back to the public API and to every
   tagged with at least one of the first three.
 - **Directory layout** (mirrors `src/evrpgen/`):
 
-  ```
+```
 tests/
   ├── conftest.py                              # shared fixtures (see Sec.5)
   ├── unit/
@@ -101,7 +101,7 @@ tests/
       ├── test_golden_seeds.py
       ├── test_known_bugs_stay_fixed.py
       └── test_size_ranges_sufficiency.py
-  ```
+```
 
 - **Naming convention:** `test_<unit>_<behavior>[_<condition>]`, e.g.,
   `test_generate_one_vrpb_agents_start_empty`.
@@ -332,10 +332,19 @@ covers, explicitly:
 #### 4.2.7 Examples run end to end
 
 One test per script in `examples/`, run as a subprocess (`python
-examples/0N_*.py`) with a non-interactive matplotlib backend and a `tmp_path`
+examples/<NR>_*.py`) with a non-interactive matplotlib backend and a `tmp_path`
 -based working directory (or the script's own `output/` directory cleaned up
 after), asserting exit code `0` and no unexpected stderr. This is the
 direct enforcement mechanism for "the examples keep working," independent of
+whichever finer-grained integration test also covers the same feature.
+
+#### 4.2.8 Benchmarks run end to end
+
+One test per script in `benchmarks/`, run as a subprocess (`python
+benchmarks/*.py`) with a non-interactive matplotlib backend and a `tmp_path`
+-based working directory (or the script's own `output/` directory cleaned up
+after), asserting exit code `0` and no unexpected stderr. This is the
+direct enforcement mechanism for "the benchmarks keep working," independent of
 whichever finer-grained integration test also covers the same feature.
 
 ### 4.3 Regression tests

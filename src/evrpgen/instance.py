@@ -174,7 +174,7 @@ class RequestLoadClass(StrEnum):
     agent_pool template's max_load, or the context default if no pool is
     given), rounded up. The percentage range itself is RequestKind-specific
     (see InstanceMaker.LOAD_CLASS_CAPACITY_FRACTIONS):
-        - DARP-like (PASSENGER): LIGHT 10-30%, MEDIUM 30-50%, HEAVY 50-70%.
+        - DARP-like (PASSENGER): LIGHT 10-30%, MEDIUM 30-50%, HEAVY 50-90%.
         - VRP-like (FREIGHT): LIGHT 2-8%, MEDIUM 8-12%, HEAVY 12-16%, inferred
             from Solomon (1987).
     """

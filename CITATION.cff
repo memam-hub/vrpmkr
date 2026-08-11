@@ -12,7 +12,7 @@ authors:
 version: 0.2.0
 date-released: 2026-08-07
 url: "https://github.com/memam-hub/evrpgen"
-doi: 10.5281/zenodo.21817450
+doi: 10.5281/zenodo.21843681
 license: MIT
 abstract: >-
   A reproducible, feasibility-screened benchmark instance generator for

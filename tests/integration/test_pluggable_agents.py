@@ -271,7 +271,7 @@ class TestPercentageLoadRanges:
         )
         for request in instance.scenario.requests.values():
             load = max(request.load_pickup, request.load_delivery)
-            assert load <= 70.0 + 1  # 70% of 100kg, +1 for rounding
+            assert load <= 90.0 + 1  # 90% of 100kg, +1 for rounding
 
     def test_reference_capacity_is_largest_pool_agent(self, maker) -> None:
         small = FreightAgent(
@@ -299,4 +299,4 @@ class TestPercentageLoadRanges:
         # at least one request should exceed the small agent's own capacity,
         # confirming the reference capacity is the *largest* pool agent
         assert max(loads) > 100.0
-        assert max(loads) <= 0.70 * reference_max_load + 1
+        assert max(loads) <= 0.90 * reference_max_load + 1

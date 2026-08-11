@@ -1090,7 +1090,7 @@ class InstanceMaker:
         Args:
             reference_max_load: Reference capacity (in the context's agent
                 class's native load unit) that light/medium/heavy load classes
-                are sampled as a percentage of (10-30/30-50/50-70%, rounded
+                are sampled as a percentage of (10-30/30-50/50-90%, rounded
                 up) -- typically the largest agent in the fleet's agent_pool,
                 or the context's default agent preset's max_load if no pool is
                 given. Defaults to a fresh default-preset agent's max_load.

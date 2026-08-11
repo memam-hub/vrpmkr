@@ -82,12 +82,12 @@ schedule/time-window capacity regardless of how light each one is --
 empirically measured (see `tests/regression/test_golden_seeds.py`'s history
 for the exact numbers), not a rule of thumb.
 
-Request load (light/medium/heavy) is sampled as a percentage of a reference
-agent capacity, and that percentage range is also `RequestKind`-specific:
+Request load (light/medium/heavy) is sampled (rounded-up) as a percentage of a
+reference agent capacity, and that percentage range is also `RequestKind`-specific:
 
 | | Light | Medium | Heavy |
 |---|---|---|---|
-| `PASSENGER` (DARP-like) | 10-30% | 30-50% | 50-70% |
+| `PASSENGER` (DARP-like) | 10-30% | 30-50% | 50-90% |
 | `FREIGHT` (VRP-like) | 2-8% | 8-12% | 12-16% |
 
 Freight's bands are deliberately much smaller than passenger's, and were
@@ -113,6 +113,7 @@ both a short- and long-horizon real instance) applied to freight's own
 ```
 evrpgen/
 ├── src/evrpgen/        # the package: core, network, instance, generator modules
+├── benchmarks/         # sampling-, generation-, and data-analysis scripts
 ├── examples/           # one runnable script per context / package feature
 ├── tests/              # test suite (see TESTING_PLAN.md)
 ├── TESTING_PLAN.md      # test strategy: unit / integration / regression
@@ -181,7 +182,6 @@ without paying for a full scenario build.
   alt="Cluster geometry diagnostic across six seeds">
 </p>
 
-
 **Generation efficiency.** Mean number of constructive-heuristic attempts
 before a scenario is accepted as feasible, by spatial family and timing
 regime (marginalized over load class and stress level). Every family stays
@@ -220,6 +220,14 @@ schedule/time-window capacity regardless of how light each one is (see
 needs a somewhat larger fleet than `TIGHT` at the same size: wider windows
 spread requests across a longer effective day, and a single agent's
 `max_drive_time_h` shift can only cover so much of that span.
+
+
+## Examples
+
+The package features and API usage are explained in the illustrative examples found 
+in [`examples/`](examples). Check  **[`examples/README.md`](examples/README.md)**
+for the full index.
+
 
 ## Related Work
 
