@@ -86,7 +86,12 @@ def scenario_to_pyvrp_model(scenario: ProblemScenario) -> tuple[Model, list[str]
 
     depot_name, depot = next(iter(scenario.depots.items()))
     depot_node_name = network.node_by_creator[depot_name].name
-    pv_depot = m.add_depot(x=depot.location[0], y=depot.location[1])
+    depot_location = m.add_location(x=depot.location[0], y=depot.location[1])
+    pb_depot = m.add_depot(
+        location=depot_location,
+        name=depot_node_name,
+    )
+    node_name_locations = {depot_node_name: depot_location}
 
     # Homogeneous fleet assumed: one PyVRP vehicle type for every agent.
     # A heterogeneous agent_pool would need one add_vehicle_type call per
@@ -95,36 +100,30 @@ def scenario_to_pyvrp_model(scenario: ProblemScenario) -> tuple[Model, list[str]
     m.add_vehicle_type(
         num_available=len(scenario.agents),
         capacity=round(agent.max_load),
-        start_depot=pv_depot,
-        end_depot=pv_depot,
+        start_depot=pb_depot,
+        end_depot=pb_depot,
     )
 
     req_names_ordered = list(scenario.requests.keys())
-    pv_locations = [pv_depot]
     for req_name in req_names_ordered:
         request = scenario.requests[req_name]
-        pv_locations.append(
-            m.add_client(
-                x=request.location[0],
-                y=request.location[1],
-                pickup=round(request.load_pickup),
-                delivery=round(request.load_delivery),
-                service_duration=round(request.service_time),
-                tw_early=round(request.tw_early),
-                tw_late=round(request.tw_late),
-            )
+        request_location = m.add_location(x=request.location[0], y=request.location[1])
+        m.add_client(
+            location=request_location,
+            name=req_name,
+            pickup=round(request.load_pickup),
+            delivery=round(request.load_delivery),
+            service_duration=round(request.service_time),
+            tw_early=round(request.tw_early),
+            tw_late=round(request.tw_late),
         )
+        node_name_locations[network.node_by_creator[req_name].name] = request_location
 
-    node_names = [depot_node_name] + [
-        network.node_by_creator[r].name for r in req_names_ordered
-    ]
-    for i, n1 in enumerate(node_names):
-        for j, n2 in enumerate(node_names):
-            if i == j:
-                continue
+    for n1, n1_loc in node_name_locations.items():
+        for n2, n2_loc in node_name_locations.items():
             m.add_edge(
-                pv_locations[i],
-                pv_locations[j],
+                frm=n1_loc,
+                to=n2_loc,
                 distance=round(network.dist(n1, n2)),
                 duration=round(network.time(n1, n2)),
             )
@@ -161,8 +160,10 @@ def import_pyvrp_solution(
         )
         journey = BaseJourney.new(scenario, a_name, [start])
         if route_idx < len(routes):
-            for visit_idx in routes[route_idx].visits():
-                req_name = req_names_ordered[visit_idx - 1]  # PyVRP is 1-indexed
+            for activity in routes[route_idx]:
+                if activity.is_depot():
+                    continue
+                req_name = req_names_ordered[activity.idx - 1]  # PyVRP is 1-indexed
                 r_node = network.node_by_creator[req_name]
                 journey._insert_freight_stop(
                     RequestSolutionNode(

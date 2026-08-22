@@ -7,11 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- Fixed a documentation inconsistency regarding the maximum range for `HEAVY` 
-DARP-like request loads (70\% -> 90\%). Updated the tests accordingly.
+## [0.2.1] - 2026-08-22
+
+### Fixed
+- Documentation inconsistency regarding the maximum range for `HEAVY` DARP-like
+  request loads (70\% -> 90\%). Updated tests accordingly.
 - Updated zenodo DOI with release v0.2.0.
 - Fixed a visual bug in [TESTING_PLAN.md](TESTING_PLAN.md)
-- Amended missing info in readme files regarding examples/benchmarks (non-functional changes).
+- Amended missing info in readme files regarding examples/benchmarks
+  (non-functional changes).
+- `src/evrpgen/instance.py` a bug in calculating delay time at request (client) nodes.
+- `examples/12_pyvrp_roundtrip.py` updated the example to match the new syntax of
+  pyvrp v0.14.0 - 2026-08-20
 
 
 ## [0.2.0] - 2026-08-07
