@@ -720,7 +720,7 @@ class BaseJourney(ABC):
                     soc_feasible = False
                 t_wtg = max(0.0, tw_early - n_curr.t_arr)
                 t_dep = n_curr.t_arr + t_wtg + request.service_time
-                t_dly = max(0.0, tw_late - t_dep)
+                t_dly = max(0.0, t_dep - tw_late)
                 n_curr.t_wtg = t_wtg
                 n_curr.t_dly = t_dly
                 n_curr.t_dep = t_dep
