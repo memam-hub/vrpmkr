@@ -3,7 +3,7 @@
 [![CI](https://github.com/memam-hub/evrpgen/actions/workflows/ci.yml/badge.svg)](https://github.com/memam-hub/evrpgen/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **Status: Alpha (v0.2.1).** The API may still change without a major
+> **Status: Alpha (v0.2.2).** The API may still change without a major
 > version bump (this project follows [Semantic Versioning](https://semver.org/)
 > once it reaches 1.0.0). Functionality is tested and working -- see
 > [`CHANGELOG.md`](CHANGELOG.md) for what is currently shipped -- note that

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-08-22
+
+### Fixed
+- Fixed the golden seed tests in `tests/regression/test_golden_seeds.py` after
+  _updating_ the delay time calculation broke the tests (objective value changed).
+  This note is added as per [TESTING_PLAN.md](TESTING_PLAN.md) - Sec.4.3.1 and for
+  future reference: Do Not work on vacations.
+
 ## [0.2.1] - 2026-08-22
 
 ### Fixed
