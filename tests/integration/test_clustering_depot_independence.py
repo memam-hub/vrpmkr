@@ -6,8 +6,8 @@ consult cluster state, unlike request-location sampling.
 
 import pytest
 
-from evrpgen import ChargingStation, InstanceMaker
-from evrpgen.generator import ScenarioType
+from vrpmkr import ChargingStation, InstanceMaker
+from vrpmkr.generator import ScenarioType
 
 pytestmark = pytest.mark.integration
 

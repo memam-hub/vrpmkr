@@ -5,7 +5,7 @@ to depot after energy depletion), and the three-tier CS/hub heuristic fallback.
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ProblemInstance,

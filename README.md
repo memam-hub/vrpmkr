@@ -1,16 +1,16 @@
-# evrpgen
+# vrpmkr
 
-[![CI](https://github.com/memam-hub/evrpgen/actions/workflows/ci.yml/badge.svg)](https://github.com/memam-hub/evrpgen/actions/workflows/ci.yml)
+[![CI](https://github.com/memam-hub/vrpmkr/actions/workflows/ci.yml/badge.svg)](https://github.com/memam-hub/vrpmkr/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-> **Status: Alpha (v0.2.2).** The API may still change without a major
+> **Status: Alpha (v0.3.0).** The API may still change without a major
 > version bump (this project follows [Semantic Versioning](https://semver.org/)
 > once it reaches 1.0.0). Functionality is tested and working -- see
 > [`CHANGELOG.md`](CHANGELOG.md) for what is currently shipped -- note that
 > this is an early release, not yet fully tested by external users.
 
-**evrpgen** generates reproducible, feasibility-checked benchmark instances
-(with constructive-heuristic reference solutions) for a family of **electric
+**vrpmkr** (_formerly evrpgen_) generates reproducible, feasibility-checked benchmark
+instances (with constructive-heuristic reference solutions) for a family of **electric
 vehicle routing problems**: Dial-a-Ride (DARP), general pickup-and-delivery
 (VRPPD), pure backhaul (VRPB), pure linehaul/delivery (VRPL), and mixed
 delivery-pickup (VRPMDP). Every instance is generated from an explicit seed,
@@ -45,8 +45,8 @@ too -- see the [Quickstart](#quickstart) below and `examples/`.
 Requires **Python 3.11+** (uses `enum.StrEnum`).
 
 ```bash
-git clone https://github.com/memam-hub/evrpgen.git
-cd evrpgen
+git clone https://github.com/memam-hub/vrpmkr.git
+cd vrpmkr
 pip install .
 
 # or, for development (editable install + test/lint tools):
@@ -59,7 +59,7 @@ Runtime dependencies: `numpy`, `matplotlib` (see `pyproject.toml` /
 ## Quickstart
 
 ```python
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioSize,
@@ -156,7 +156,7 @@ MIT -- see [`LICENSE`](LICENSE).
 
 ## Citation
 
-If you use evrpgen in academic work, please cite it -- see
+If you use vrpmkr in academic work, please cite it -- see
 [`CITATION.cff`](CITATION.cff). Citation details for the accompanying paper
 will be added there once it is published; the software itself can already
 be cited via the file as-is.

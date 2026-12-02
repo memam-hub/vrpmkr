@@ -5,7 +5,7 @@ and combination coverage).
 
 import pytest
 
-from evrpgen import InstanceMaker, ProblemContext, ScenarioSize
+from vrpmkr import InstanceMaker, ProblemContext, ScenarioSize
 
 pytestmark = pytest.mark.integration
 

@@ -1,8 +1,8 @@
-"""Unit tests for evrpgen.core request classes."""
+"""Unit tests for vrpmkr.core request classes."""
 
 import pytest
 
-from evrpgen import BaseRequest, FreightRequest, PassengerRequest, RequestKind
+from vrpmkr import BaseRequest, FreightRequest, PassengerRequest, RequestKind
 
 pytestmark = pytest.mark.unit
 

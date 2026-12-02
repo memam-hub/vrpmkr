@@ -9,7 +9,7 @@ unit/integration test elsewhere.
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     FreightAgent,
     InstanceMaker,
     LoadCapacityModel,
@@ -33,14 +33,14 @@ def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
     since t=0). ProblemSolution._delay_start_if_unused fixes this by letting an
     unused agent depart just in time for its first stop instead.
     """
-    from evrpgen import (
+    from vrpmkr import (
         ChargingStation,
         DepotNode,
         FreightRequest,
         ProblemScenario,
         ScenarioSpec,
     )
-    from evrpgen.network import DrivingCycle, Network
+    from vrpmkr.network import DrivingCycle, Network
 
     depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
     agents = {
@@ -89,7 +89,7 @@ def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
         network=network,
         generation_data=spec.to_dict(),
     )
-    from evrpgen import ProblemSolution
+    from vrpmkr import ProblemSolution
 
     solution = ProblemSolution(scenario=scenario)
     solution.build_feasible_solution()  # must not raise SolutionGenerationError
@@ -158,7 +158,7 @@ def test_grow_fleet_tries_max_agents_even_if_doubling_overshoots() -> None:
     even though that exact fleet size would have worked. _grow_fleet must fall
     back to explicitly trying max_agents in that case.
     """
-    from evrpgen.generator import InstanceMaker as _IM
+    from vrpmkr.generator import InstanceMaker as _IM
 
     calls = []
 
@@ -211,7 +211,7 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
     (load_arr - load_delivery) must independently be >= 0. This must be
     rejected even though the net change seems valid *on its own*.
     """
-    from evrpgen import (
+    from vrpmkr import (
         ChargingStation,
         DepotNode,
         FreightRequest,
@@ -219,7 +219,7 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
         ProblemSolution,
         ScenarioSpec,
     )
-    from evrpgen.network import DrivingCycle, Network
+    from vrpmkr.network import DrivingCycle, Network
 
     depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
     agents = {
@@ -273,7 +273,7 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
     # simulating an agent that is (incorrectly, for this test) still empty
     solution._build_dummy_routes()
     journey = solution.agent_journeys["agent_1"]
-    from evrpgen import NodeType, RequestSolutionNode
+    from vrpmkr import NodeType, RequestSolutionNode
 
     s_node = network.node_by_creator["request_1"]
     ok = journey._insert_freight_stop(
@@ -352,7 +352,7 @@ def test_link_agent_stations_accepts_default_kind_not_just_registry_key() -> Non
     "fuel_station_v1"-registered class, was rejected as "unknown" even though
     it's precisely what real station instances would have.
     """
-    from evrpgen import BaseStation
+    from vrpmkr import BaseStation
 
     class FuelStation(BaseStation):
         STATION_TYPE = "fuel_station_v1"

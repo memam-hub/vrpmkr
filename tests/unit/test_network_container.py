@@ -1,10 +1,10 @@
-"""Unit tests for evrpgen.network.NodeName and Network."""
+"""Unit tests for vrpmkr.network.NodeName and Network."""
 
 import math
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     ChargingStation,
     DepotNode,
     FreightAgent,
@@ -12,7 +12,7 @@ from evrpgen import (
     PassengerAgent,
     PassengerRequest,
 )
-from evrpgen.network import DrivingCycle, Network, NodeName, NodeType
+from vrpmkr.network import DrivingCycle, Network, NodeName, NodeType
 
 pytestmark = pytest.mark.unit
 

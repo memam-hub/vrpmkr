@@ -15,7 +15,7 @@ Run: python examples/10_learning_features_export.py
 import json
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,

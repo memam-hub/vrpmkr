@@ -1,6 +1,6 @@
-# evrpgen — Guide
+# vrpmkr — Guide
 
-The detailed reference for evrpgen: the full feature list, the instance
+The detailed reference for vrpmkr: the full feature list, the instance
 sizing and demand model, project structure, reproducibility notes, and the
 literature used in the development of this project.
 See the root [README](README.md) for a quick overview, installation, and a
@@ -111,8 +111,8 @@ both a short- and long-horizon real instance) applied to freight's own
 ## Project Structure
 
 ```
-evrpgen/
-├── src/evrpgen/        # the package: core, network, instance, generator modules
+vrpmkr/
+├── src/vrpmkr/        # the package: core, network, instance, generator modules
 ├── benchmarks/         # sampling-, generation-, and data-analysis scripts
 ├── examples/           # one runnable script per context / package feature
 ├── tests/              # test suite (see TESTING_PLAN.md)
@@ -124,7 +124,7 @@ evrpgen/
 └── LICENSE
 ```
 
-Within `src/evrpgen/`:
+Within `src/vrpmkr/`:
 
 - **`core.py`** -- requests (`PassengerRequest`, `FreightRequest`), the
   abstract `BaseAgent`/`BaseStation` interfaces and their built-in
@@ -224,7 +224,7 @@ spread requests across a longer effective day, and a single agent's
 
 ## Examples
 
-The package features and API usage are explained in the illustrative examples found 
+The package features and API usage are explained in the illustrative examples found
 in [`examples/`](examples). Check  **[`examples/README.md`](examples/README.md)**
 for the full index.
 
@@ -277,6 +277,12 @@ directly on the following:
   release (PyPI or GitHub) is available -- to our knowledge, our package
   is the first open-source implementation of this general class of
   feasibility-screened EV routing instance generator.
+- Akbay, M. A., & Blum, C. (2025). EVRPGen: A web-based instance generator
+  for the electric vehicle routing problem with road junctions and road types.
+  Software Impacts, 25, 100778. https://doi.org/10.1016/j.simpa.2025.100778 --
+  we recently discovered this package with a similar name, which prompted us
+  to rename our repo to `vrpmkr`. It did not influence our development, but
+  it is added here for completeness.
 
 And, for solving (not generating) instances:
 

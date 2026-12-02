@@ -11,7 +11,7 @@ Run: python examples/04_vrpmdp_mixed_stops.py
 
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,

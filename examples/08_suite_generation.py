@@ -18,7 +18,7 @@ Run: python examples/08_suite_generation.py
 
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     RequestKind,

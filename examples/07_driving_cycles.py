@@ -1,7 +1,7 @@
 """
 Example 07: driving cycles.
 
-evrpgen ships three driving-cycle presets:
+vrpmkr ships three driving-cycle presets:
   - DrivingCycle.cadc_urban(): CADC-based, passenger cars (the DARP-like
     default -- PassengerAgent has no cycle of its own, so it always tracks
     whichever cycle is nominal for the instance).
@@ -25,7 +25,7 @@ constraint, not baked into how requests were generated.
 Run: python examples/07_driving_cycles.py
 """
 
-from evrpgen import (
+from vrpmkr import (
     DrivingCycle,
     FreightAgent,
     InstanceMaker,

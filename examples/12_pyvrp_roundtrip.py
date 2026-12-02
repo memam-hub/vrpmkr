@@ -50,7 +50,7 @@ except ImportError as exc:
         "the repo root)"
     ) from exc
 
-from evrpgen import (
+from vrpmkr import (
     BaseJourney,
     FinalSolutionNode,
     InitialSolutionNode,
@@ -69,7 +69,7 @@ from evrpgen import (
     SolutionInfo,
     SolutionStatus,
 )
-from evrpgen.network import NodeType
+from vrpmkr.network import NodeType
 
 OUTDIR = Path(__file__).parent / "output" / "12_pyvrp"
 

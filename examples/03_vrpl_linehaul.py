@@ -11,7 +11,7 @@ Run: python examples/03_vrpl_linehaul.py
 
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,

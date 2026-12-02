@@ -1,7 +1,7 @@
-"""conftest.py: Shared fixtures for the evrpgen test suite.
+"""conftest.py: Shared fixtures for the vrpmkr test suite.
 
 Hand-built scenario fixtures (`passenger_scenario`, `freight_scenario`) are built
-directly from `evrpgen.core`/`network`/`instance` constructors -- not via
+directly from `vrpmkr.core`/`network`/`instance` constructors -- not via
 `InstanceMaker` -- so unit tests have full control over exact field values,
 including deliberately-infeasible ones.
 """
@@ -13,7 +13,7 @@ import pytest
 
 matplotlib.use("Agg")  # headless plotting for the whole test session
 
-from evrpgen import (
+from vrpmkr import (
     ChargingStation,
     DepotNode,
     FreightAgent,
@@ -30,7 +30,7 @@ from evrpgen import (
     ScenarioTiming,
     ScenarioType,
 )
-from evrpgen.network import DrivingCycle, Network
+from vrpmkr.network import DrivingCycle, Network
 
 
 def _spec(context: ProblemContext) -> ScenarioSpec:
@@ -189,8 +189,8 @@ def _make_dummy_journey(scenario: ProblemScenario, agent_name: str):
     mirroring ProblemSolution._build_dummy_routes, for white-box journey
     unit tests that Do not need the full constructive heuristic.
     """
-    from evrpgen import BaseJourney, FinalSolutionNode, InitialSolutionNode
-    from evrpgen.network import NodeType
+    from vrpmkr import BaseJourney, FinalSolutionNode, InitialSolutionNode
+    from vrpmkr.network import NodeType
 
     agent = scenario.agents[agent_name]
     a_node = scenario.network.node_by_creator[agent_name]

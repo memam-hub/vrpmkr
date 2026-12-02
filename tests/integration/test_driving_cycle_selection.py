@@ -2,7 +2,7 @@
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
@@ -10,7 +10,7 @@ from evrpgen import (
     ScenarioTiming,
     ScenarioType,
 )
-from evrpgen.network import DrivingCycle, NodeType
+from vrpmkr.network import DrivingCycle, NodeType
 
 pytestmark = pytest.mark.integration
 

@@ -1,10 +1,10 @@
-"""Unit tests for evrpgen.network.DrivingCycle."""
+"""Unit tests for vrpmkr.network.DrivingCycle."""
 
 import itertools
 
 import pytest
 
-from evrpgen.network import DrivingCycle
+from vrpmkr.network import DrivingCycle
 
 pytestmark = pytest.mark.unit
 

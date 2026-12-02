@@ -1,4 +1,4 @@
-# evrpgen examples
+# vrpmkr examples
 
 Each script is self-contained and runnable directly:
 

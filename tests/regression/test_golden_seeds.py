@@ -9,7 +9,7 @@ these values with a CHANGELOG note explaining why.
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,
@@ -18,7 +18,7 @@ from evrpgen import (
     ScenarioTiming,
     ScenarioType,
 )
-from evrpgen.instance import ProblemInstance
+from vrpmkr.instance import ProblemInstance
 
 pytestmark = pytest.mark.regression
 

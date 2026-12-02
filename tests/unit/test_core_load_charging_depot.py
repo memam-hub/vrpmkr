@@ -2,7 +2,7 @@
 
 import pytest
 
-from evrpgen import ChargingStation, DepotNode, LoadCapacityModel
+from vrpmkr import ChargingStation, DepotNode, LoadCapacityModel
 
 pytestmark = pytest.mark.unit
 

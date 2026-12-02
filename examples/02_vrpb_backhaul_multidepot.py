@@ -12,7 +12,7 @@ Run: python examples/02_vrpb_backhaul_multidepot.py
 
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,

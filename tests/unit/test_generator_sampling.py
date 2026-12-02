@@ -5,7 +5,7 @@ directly (not through generate_one), and custom_counts validation.
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     FreightAgent,
     FreightRequest,
     PassengerAgent,
@@ -16,7 +16,7 @@ from evrpgen import (
     ScenarioStress,
     ScenarioTiming,
 )
-from evrpgen.network import DrivingCycle
+from vrpmkr.network import DrivingCycle
 
 pytestmark = pytest.mark.unit
 

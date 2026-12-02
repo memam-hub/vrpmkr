@@ -23,7 +23,7 @@ copies get dispatched.
 Run: python examples/06_custom_fleet_and_depots.py
 """
 
-from evrpgen import (
+from vrpmkr import (
     ChargingStation,
     DrivingCycle,
     FreightAgent,

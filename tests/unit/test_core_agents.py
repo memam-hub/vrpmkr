@@ -1,8 +1,8 @@
-"""Unit tests for evrpgen.core agent classes."""
+"""Unit tests for vrpmkr.core agent classes."""
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     AgentKind,
     EnergyConsumptionModel,
     FreightAgent,

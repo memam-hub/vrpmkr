@@ -18,7 +18,7 @@ import time
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,

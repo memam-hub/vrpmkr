@@ -1,8 +1,8 @@
-"""Unit tests for evrpgen.core station classes (BaseStation hierarchy)."""
+"""Unit tests for vrpmkr.core station classes (BaseStation hierarchy)."""
 
 import pytest
 
-from evrpgen import BaseStation, BatterySwapStation, ChargingStation, RefuelStation
+from vrpmkr import BaseStation, BatterySwapStation, ChargingStation, RefuelStation
 
 pytestmark = pytest.mark.unit
 

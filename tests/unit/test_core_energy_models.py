@@ -1,9 +1,9 @@
-"""Unit tests for evrpgen.core energy consumption and charging models."""
+"""Unit tests for vrpmkr.core energy consumption and charging models."""
 
 import pytest
 
-from evrpgen import EnergyChargingModel, EnergyConsumptionModel
-from evrpgen.core import SpeedUnit, TimeUnit
+from vrpmkr import EnergyChargingModel, EnergyConsumptionModel
+from vrpmkr.core import SpeedUnit, TimeUnit
 
 pytestmark = pytest.mark.unit
 

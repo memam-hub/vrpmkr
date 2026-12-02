@@ -6,7 +6,7 @@ Run: python benchmarks/network_and_routes.py
 
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,

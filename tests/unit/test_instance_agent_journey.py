@@ -8,8 +8,8 @@ conditions can be deterministically constructed.
 
 import pytest
 
-from evrpgen import JourneyFeasibilityError, RequestSolutionNode, StationSolutionNode
-from evrpgen.network import NodeType
+from vrpmkr import JourneyFeasibilityError, RequestSolutionNode, StationSolutionNode
+from vrpmkr.network import NodeType
 
 pytestmark = pytest.mark.unit
 

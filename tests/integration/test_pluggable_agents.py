@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     AgentKind,
     BaseAgent,
     BaseStation,
@@ -170,7 +170,7 @@ class TestCustomAgentClass:
     def test_unregistered_custom_agent_fails_standalone_reload_with_clear_error(
         self, tmp_path
     ) -> None:
-        from evrpgen import ProblemInstance
+        from vrpmkr import ProblemInstance
 
         maker = InstanceMaker(seed=1, context=ProblemContext.VRPB)
         # deliberately NOT registered on this maker
@@ -192,7 +192,7 @@ class TestCustomAgentClass:
             ProblemInstance.from_json(str(path))
 
     def test_register_agent_class_rejects_wrong_kind(self) -> None:
-        from evrpgen import PassengerAgent
+        from vrpmkr import PassengerAgent
 
         maker = InstanceMaker(seed=1, context=ProblemContext.VRPB)
         with pytest.raises(ValueError):
@@ -285,7 +285,7 @@ class TestPercentageLoadRanges:
             load_model_in=LoadCapacityModel(min_load=0.0, max_load=1_000.0),
         )
         reference_max_load = max(small.max_load, large.max_load)
-        from evrpgen.network import DrivingCycle
+        from vrpmkr.network import DrivingCycle
 
         requests = maker.sample_requests(
             20,

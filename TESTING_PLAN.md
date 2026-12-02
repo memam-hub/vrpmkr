@@ -1,6 +1,6 @@
-# evrpgen Testing Plan
+# vrpmkr Testing Plan
 
-This document defines the test strategy for `evrpgen` before implementation.
+This document defines the test strategy for `vrpmkr` before implementation.
 It exists so that unit, integration, and regression tests can be implemented
 consistently, with clear ownership of what each category is responsible for
 catching, and clear traceability back to the public API and to every
@@ -62,7 +62,7 @@ catching, and clear traceability back to the public API and to every
 - **Markers** (registered in `pyproject.toml`'s `[tool.pytest.ini_options]`):
   `unit`, `integration`, `regression`, `slow`. Every test file/module is
   tagged with at least one of the first three.
-- **Directory layout** (mirrors `src/evrpgen/`):
+- **Directory layout** (mirrors `src/vrpmkr/`):
 
 ```
 tests/

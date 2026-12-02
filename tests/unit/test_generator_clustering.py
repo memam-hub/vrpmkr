@@ -8,9 +8,9 @@ import math
 
 import pytest
 
-from evrpgen import DepotNode, InstanceMaker
-from evrpgen.generator import ScenarioStress, ScenarioType
-from evrpgen.instance import RequestDistanceClass
+from vrpmkr import DepotNode, InstanceMaker
+from vrpmkr.generator import ScenarioStress, ScenarioType
+from vrpmkr.instance import RequestDistanceClass
 
 pytestmark = pytest.mark.unit
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+### Changed
+- **BREAKING:** Renamed the project from `evrpgen` to `vrpmkr` to avoid confusion
+  with an existing software package with a similar name. `import evrpgen` is now
+  `import vrpmkr`.
+
 ## [0.2.2] - 2026-08-22
 
 ### Fixed

@@ -2,7 +2,7 @@
 Example 11: pluggable agents and stations.
 
 Beyond the built-in PassengerAgent/FreightAgent and ChargingStation/
-BatterySwapStation/RefuelStation, evrpgen lets you supply your own classes --
+BatterySwapStation/RefuelStation, vrpmkr lets you supply your own classes --
 including non-electric vehicles -- as long as they implement BaseAgent's
 (can_carry, max_load, energy_per_trip, to_dict, from_dict) or BaseStation's
 (replenish_time, replenish_value, to_dict, from_dict) interface. Internal code
@@ -21,7 +21,7 @@ Run: python examples/11_pluggable_agents.py
 
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     AgentKind,
     BaseAgent,
     BaseStation,

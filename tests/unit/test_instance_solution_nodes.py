@@ -2,14 +2,14 @@
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     BaseSolutionNode,
     FinalSolutionNode,
     InitialSolutionNode,
     RequestSolutionNode,
     StationSolutionNode,
 )
-from evrpgen.network import NodeType
+from vrpmkr.network import NodeType
 
 pytestmark = pytest.mark.unit
 

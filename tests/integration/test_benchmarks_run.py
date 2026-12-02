@@ -42,7 +42,7 @@ BENCHMARKS_PARAMS = [
 def test_benchmarks_runs_successfully(script, tmp_path, monkeypatch) -> None:
     env = os.environ.copy()
     env["MPLBACKEND"] = "Agg"
-    env["EVRPGEN_BENCHMARK_FAST"] = "1"
+    env["VRPMKR_BENCHMARK_FAST"] = "1"
     result = subprocess.run(
         [sys.executable, str(script)],
         cwd=str(script.parent),

@@ -10,7 +10,7 @@ genuinely zero-CS scenario looks.
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     BaseJourney,
     DepotNode,
     FinalSolutionNode,
@@ -29,7 +29,7 @@ from evrpgen import (
     ScenarioTiming,
     ScenarioType,
 )
-from evrpgen.network import DrivingCycle, Network, NodeType
+from vrpmkr.network import DrivingCycle, Network, NodeType
 
 pytestmark = pytest.mark.unit
 

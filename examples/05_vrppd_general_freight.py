@@ -8,7 +8,7 @@ many stops fall into each category, to make the "any" stop-policy concrete.
 Run: python examples/05_vrppd_general_freight.py
 """
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,

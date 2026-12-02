@@ -3,8 +3,8 @@ requires = ["hatchling>=1.21"]
 build-backend = "hatchling.build"
 
 [project]
-name = "evrpgen"
-version = "0.2.2"
+name = "vrpmkr"
+version = "0.3.0"
 description = "Reproducible benchmark-instance generator for electric-vehicle VRP/DARP problems"
 readme = "README.md"
 license = { text = "MIT" }
@@ -45,11 +45,11 @@ examples = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/memam-hub/evrpgen"
-Issues = "https://github.com/memam-hub/evrpgen/issues"
+Homepage = "https://github.com/memam-hub/vrpmkr"
+Issues = "https://github.com/memam-hub/vrpmkr/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/evrpgen"]
+packages = ["src/vrpmkr"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"

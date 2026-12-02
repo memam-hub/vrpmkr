@@ -8,7 +8,7 @@ rather than relying on the generator to *"happen"* to produce them.
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     ChargingStation,
     DepotNode,
     FreightAgent,
@@ -27,7 +27,7 @@ from evrpgen import (
     ScenarioType,
     SolutionFeasibilityError,
 )
-from evrpgen.network import DrivingCycle, Network
+from vrpmkr.network import DrivingCycle, Network
 
 pytestmark = pytest.mark.unit
 

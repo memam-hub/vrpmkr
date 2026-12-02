@@ -11,7 +11,7 @@ Run: python examples/01_darp_quickstart.py
 
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,

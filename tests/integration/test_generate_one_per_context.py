@@ -2,7 +2,7 @@
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     PROBLEM_CONTEXT_CONFIG,
     ProblemContext,
     ScenarioArrival,

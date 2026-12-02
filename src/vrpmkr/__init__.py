@@ -1,16 +1,16 @@
 """
-evrpgen: a generator for electro-mobility VRP/DARP benchmark instances.
+vrpmkr: a generator for VRP/DARP benchmark instances.
 
-evrpgen produces reproducible, capacity- and energy-feasible benchmark instances
+vrpmkr produces reproducible, capacity- and energy-feasible benchmark instances
 (and constructive-heuristic reference solutions) for a family of electric-vehicle
 routing problems -- Dial-a-Ride (DARP), general pickup-and-delivery (VRPPD), pure
 backhaul (VRPB), pure linehaul/delivery (VRPL), and mixed delivery-pickup (VRPMDP)
--- with multi-depot dispatch, mixed/custom electric-vehicle fleets, configurable
+-- with multi-depot dispatch, mixed/custom/non-electric vehicle fleets, configurable
 driving cycles, and physics-based battery energy consumption.
 
 Quickstart:
 
-    from evrpgen import InstanceMaker, ProblemContext, ScenarioSize, ScenarioType, \\
+    from vrpmkr import InstanceMaker, ProblemContext, ScenarioSize, ScenarioType, \\
         ScenarioArrival, ScenarioTiming, ScenarioStress
 
     maker = InstanceMaker(seed=42)
@@ -25,7 +25,7 @@ See the examples/ directory (in the project repository) for a runnable script pe
 problem context and per major package feature, and README.md for an overview.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.3.0"
 
 # --- core: requests, agents, energy/load models, charging stations, depots -------
 from .core import (

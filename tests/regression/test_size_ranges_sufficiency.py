@@ -19,7 +19,7 @@ for any *other* context/size is not expected/accepted.
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     InstanceGenerationError,
     InstanceMaker,
     ProblemContext,

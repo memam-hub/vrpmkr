@@ -2,7 +2,7 @@
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     FreightAgent,
     LoadCapacityModel,
     ProblemContext,
@@ -65,7 +65,7 @@ def test_custom_agent_pool_dispatches_from_requested_depots(maker) -> None:
 
 
 def test_agent_pool_wrong_class_raises(maker) -> None:
-    from evrpgen import PassengerAgent
+    from vrpmkr import PassengerAgent
 
     bad_pool = [(PassengerAgent(location=(0.0, 0.0), node_idx=0), "depot_1")]
     with pytest.raises(ValueError):
@@ -109,7 +109,7 @@ class TestFleetGrowthCapacityPreCheck:
     def test_doomed_small_probe_is_skipped_without_building_a_network(
         self, maker, monkeypatch
     ):
-        from evrpgen.network import Network
+        from vrpmkr.network import Network
 
         van = FreightAgent(
             location=(0.0, 0.0),

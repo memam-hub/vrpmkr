@@ -30,14 +30,14 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ScenarioSize,
     ScenarioTiming,
     ScenarioType,
 )
 
-_FAST = os.environ.get("EVRPGEN_BENCHMARK_FAST") == "1"
+_FAST = os.environ.get("VRPMKR_BENCHMARK_FAST") == "1"
 
 
 # per_size tiers: XS/S/M are cheap (full 24-combo coverage); L/XL/XXL are more

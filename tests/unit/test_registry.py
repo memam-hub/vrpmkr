@@ -1,8 +1,8 @@
-"""Unit tests for evrpgen.registry (built-in agent/station class resolution)."""
+"""Unit tests for vrpmkr.registry (built-in agent/station class resolution)."""
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     BatterySwapStation,
     ChargingStation,
     FreightAgent,

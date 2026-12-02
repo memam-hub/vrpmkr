@@ -14,7 +14,7 @@ Run: python examples/09_json_persistence.py
 
 from pathlib import Path
 
-from evrpgen import (
+from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ProblemInstance,

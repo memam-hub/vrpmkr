@@ -8,7 +8,7 @@ soc_min line handling).
 
 import pytest
 
-from evrpgen import (
+from vrpmkr import (
     FreightAgent,
     ProblemContext,
     ScenarioArrival,
@@ -126,7 +126,7 @@ def test_plot_cluster_diagnostic_normal_stress(maker) -> None:
     stress levels -- it's a manual/interactive diagnostic tool (see its own
     docstring), so this is the only automated coverage it gets.
     """
-    from evrpgen.generator import ScenarioStress, ScenarioType
+    from vrpmkr.generator import ScenarioStress, ScenarioType
 
     maker._plot_cluster_diagnostic(
         type=ScenarioType.CLUSTERED,
