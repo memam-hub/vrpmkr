@@ -136,7 +136,7 @@ under a few seconds).
   - `_default_load_model()`/`_default_discharge_model()` overrides apply
     correctly per subclass; `load_model_in`/`discharge_model_in` override
     them when explicitly given.
-  - `depot_name` and `max_drive_time_h` are stored and serialized.
+  - `depot_name` and `max_shift_h` are stored and serialized.
   - `to_dict()`/`BaseAgent.from_dict()` round-trip for both concrete classes
     (dispatch by `"kind"`), including nested `load_model`/`discharge_model`.
 - **Energy models** (`EnergyConsumptionModel`, `EnergyChargingModel`):
@@ -199,12 +199,12 @@ under a few seconds).
   - `insert_request` (passenger) and `insert_freight_stop` (freight) each:
     succeed and propagate times/SoC/load correctly on a feasible case; return
     `False` (without raising) on an infeasible case (SoC too low, capacity
-    exceeded, `max_drive_time_h` exceeded); reject inserting a request name
+    exceeded, `max_shift_h` exceeded); reject inserting a request name
     already present.
   - `insert_station`, `remove_request`, `remove_station`, `append`: same
     success/failure/idempotency checks.
   - `delay_start`: departing later than the current `t_dep` shifts the whole
-    downstream schedule and is reflected in `max_drive_time_h` accounting;
+    downstream schedule and is reflected in `max_shift_h` accounting;
     requesting an earlier time is a no-op (returns `True`, nothing changes).
   - `is_unused`, `is_valid`, `assigned_requests`, `visited_stations`, `route`,
     `nodes` reflect the current route accurately after a sequence of
@@ -226,7 +226,7 @@ under a few seconds).
     generated ones, so specific violations can be injected deterministically):
     raises on SoC below `soc_min`, on load exceeding `load_model` or negative
     load, on a time-window violation encoded incorrectly, and on exceeding
-    `max_drive_time_h`. Does not raise on a correct hand-built solution.
+    `max_shift_h`. Does not raise on a correct hand-built solution.
   - `plotting._agent_soc_load_series` produces a freight-stop (`NodeType.freight`) step
     with the correct intermediate (post-delivery, pre-pickup) load value.
 
@@ -366,11 +366,11 @@ that reconstructs the exact failure condition; for example:
 
 - `test_agent_delays_departure_instead_of_clocking_in_at_zero`: an agent
   whose first assigned stop's earliest time window is well past `t=0` must
-  have its `max_drive_time_h` budget measured from its actual (delayed)
+  have its `max_shift_h` budget measured from its actual (delayed)
   departure, not from `t=0` -- guards the `BaseJourney._delay_start` fix.
   Concretely: build a scenario (any freight or passenger context) where the
   only request's earliest time window starts near, but within, the
-  `max_drive_time_h` boundary if measured from `t=0`, and assert generation
+  `max_shift_h` boundary if measured from `t=0`, and assert generation
   still succeeds.
 - `test_large_size_darp_generation_succeeds_within_max_drive_time`: a
   regression at the integration level -- `ScenarioSize.L` (or larger) `DARP`
@@ -403,7 +403,7 @@ A broader (marked `slow`, run nightly rather than on every push) sweep: for
 every `(ScenarioSize, ProblemContext)` pair and a handful of seeds each,
 `generate_one` succeeds (does not raise `InstanceGenerationError`) within the
 default `max_attempts`. This directly guards against the class of bug where a
-new constraint (like `max_drive_time_h`) or modifying request/agent defaults
+new constraint (like `max_shift_h`) or modifying request/agent defaults
 quietly makes some size/context combination infeasible for most seeds.
 
 ## 5. Fixtures and test data strategy

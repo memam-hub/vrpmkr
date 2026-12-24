@@ -28,7 +28,7 @@ class SolutionFeasibilityError(RuntimeError):
 def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
     """
     Validate a solution without trusting the algorithm behind it: route ends and
-    continuity, times, loads, capacity, SoC, stations, drive time, and served requests.
+    continuity, times, loads, capacity, SoC, stations, limits, and served requests.
 
     Args:
         tol: Optional. Tolerance for floating-point comparisons. Default is 1e-6.
@@ -45,7 +45,7 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
         visited_nodes = journey.nodes
         if visited_nodes:
             _validate_route_ends(solution.scenario, a_name, journey, tol)
-        on_board: set[str] = set()
+        on_board: dict[str, float] = {}  # departure from the pickup, by request
         load_curr = visited_nodes[0].load_arr if visited_nodes else 0.0
         for idx, node in enumerate(visited_nodes):
             if node.load_arr != load_curr:
@@ -64,13 +64,20 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
                 request = solution.scenario.requests[node.request_name]
                 _validate_service(solution.scenario, a_name, node, tol)
                 if node.type == NodeType.pickup:
-                    on_board.add(node.request_name)
+                    on_board[node.request_name] = node.t_dep
                 elif node.type == NodeType.delivery:
                     if node.request_name not in on_board:
                         raise SolutionFeasibilityError(
                             f"{a_name} delivers {node.request_name} before its pickup"
                         )
-                    on_board.remove(node.request_name)
+                    t_board = on_board.pop(node.request_name)
+                    ride_time = node.t_arr + node.t_wtg - t_board
+                    limit = solution.scenario.ride_time_limit(a_name, node.request_name)
+                    if ride_time > limit + tol:
+                        raise SolutionFeasibilityError(
+                            f"{node.request_name} is on board of {a_name} for "
+                            f"{ride_time:.1f} min instead of at most {limit:.1f} min"
+                        )
                     served.append(node.request_name)
                 else:
                     served.append(node.request_name)
@@ -151,8 +158,11 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
             load_curr = node.load_dep
         if visited_nodes:
             elapsed_min = visited_nodes[-1].t_arr - visited_nodes[0].t_dep
-            if elapsed_min > (agent.max_drive_time_h * 60.0) + tol:
-                raise SolutionFeasibilityError(f"{a_name} exceeds its max_drive_time_h")
+            if elapsed_min > (agent.max_shift_h * 60.0) + tol:
+                raise SolutionFeasibilityError(f"{a_name} exceeds its max_shift_h")
+            cost = sum(solution.scenario.agent_costs(a_name, visited_nodes).values())
+            if agent.max_cost is not None and cost > agent.max_cost + tol:
+                raise SolutionFeasibilityError(f"{a_name} exceeds its max_cost")
         if on_board:
             raise SolutionFeasibilityError(
                 f"{a_name} never delivers {sorted(on_board)}"
@@ -201,11 +211,16 @@ def _validate_service(
         early, late = request.tw_pickup_early, request.tw_pickup_late
     else:
         early, late = request.tw_delivery_early, request.tw_delivery_late
-    if node.t_dep + tol < max(node.t_arr, early) + request.service_time:
+    start = node.t_arr + node.t_wtg
+    if node.t_dep + tol < start + request.service_time:
         raise SolutionFeasibilityError(
             f"{a_name} leaves {node.name} before service ends"
         )
-    if node.t_dly + tol < node.t_arr - late or node.t_wtg + tol < early - node.t_arr:
+    if node.t_dly + tol < start - late or start + tol < early:
         raise SolutionFeasibilityError(
             f"{a_name} reports too little delay or waiting at {node.name}"
+        )
+    if not scenario.limits.allows_delay(max(0.0, start - late), tol):
+        raise SolutionFeasibilityError(
+            f"{a_name} is {start - late:.1f} min late at {node.name}"
         )

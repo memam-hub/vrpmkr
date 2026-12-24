@@ -69,7 +69,7 @@ _Generated._
 | `network.py` | Road-network utilities for VRP/DARP scenario generation. | `DrivingCycle`, `NodeType`, `NodeName`, `NetworkNode`, `Network` |
 | `plotting.py` | Solution plots: routes, timing, SoC, and load, for every problem context. |  |
 | `registry.py` | Registries mapping AGENT_TYPE/STATION_TYPE strings to concrete classes, used to resolve which class to instantiate when deserializing an agent/station from a dict. | `UnknownAgentTypeError`, `UnknownStationTypeError` |
-| `scenario.py` | The problem to solve: agents, requests, stations, depots, and network, with the travel and objective functions, and the learning-feature export. | `ScenarioFeasibilityError`, `ObjectiveComponents`, `ObjectiveCostParameters`, `ProblemScenario` |
+| `scenario.py` | The problem to solve: agents, requests, stations, depots, and network, with the travel and objective functions, and the learning-feature export. | `ScenarioFeasibilityError`, `ObjectiveComponents`, `ObjectiveCostParameters`, `ScenarioLimits`, `ProblemScenario` |
 | `solution.py` | The solution to a scenario: one journey per agent, plus solver information. | `SolutionStatus`, `SolutionInfo`, `SolutionGenerationError`, `ProblemSolution` |
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
@@ -189,6 +189,9 @@ Built-in agents, _generated_.
 | A failed insertion leaves the journey unchanged. | `tests/unit/test_instance_zero_cs_heuristic.py::test_infeasible_insert_leaves_journey_unchanged` |
 | A charging stop that does not help is removed again. | `tests/regression/test_known_bugs_stay_fixed.py::test_failed_recharge_attempt_leaves_no_station_in_route` |
 | A freight stop delivers before it picks up, and only what is on board. | `tests/regression/test_known_bugs_stay_fixed.py::test_freight_stop_cannot_deliver_more_than_currently_carried` |
+| No visit exceeds the maximum delay; with 0, time windows are hard. | `tests/unit/test_limits.py::test_maximum_delay` |
+| No passenger is on board for longer than allowed. The pickup is postponed instead of waiting on board. | `tests/unit/test_limits.py::test_passenger_boards_later_instead_of_waiting_on_board` |
+| No agent exceeds its maximum cost or shift. | `tests/unit/test_limits.py::test_maximum_cost_covers_dispatch_operation_and_charging` |
 | A visit is late only if its service starts after the window closes. | `tests/regression/test_known_bugs_stay_fixed.py::test_delay_counts_from_service_start_not_service_end` |
 | An agent's drive time counts from its departure, not from `t = 0`. | `tests/regression/test_known_bugs_stay_fixed.py::test_agent_delays_departure_instead_of_clocking_in_at_zero` |
 | `solve_with()` never changes the scenario, and the same routes get the same objective whichever algorithm returns them. | `tests/integration/test_pluggable_algorithms.py::test_routes_alone_reproduce_the_built_in_solution` |
@@ -209,11 +212,18 @@ Built-in agents, _generated_.
 - **Agents and stations are interfaces.** Other modules use only the `BaseAgent` and
   `BaseStation` methods, which is what allows non-electric vehicles.
 
+- **Limits belong to the problem, not to the algorithm.** `ScenarioLimits` is part of the
+  scenario, so every algorithm has to respect the same rules. Hard time windows are a
+  maximum delay of 0, not a separate mode.
+
 ## Known limitations
 
-- **Fleet size ignores delays.** The fleet stops growing once capacity, SoC, and drive
-  time are feasible, so many visits can be late, mainly in DARP instances.
-- **Time windows are soft.** Arriving early means waiting, and starting service after
-  the window closes is penalized in the objective. Neither the heuristic nor the validator rejects a late visit.
-- **Charging is rare outside `STRESS`.** It depends on the instance size, the fleet, and
+- **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),
+  the fleet stops growing once capacity, SoC, and shift are feasible, even if visits are
+  late.
+- **Small fleets are capped tightly.** Up to size M (DARP: up to L), `max_agents` often
+  decides whether an attempt succeeds, mainly with hard time windows. Failed attempts are
+  resampled, which favors instances that are easier to serve.
+- **Charging is rare outside `STRESS`,** and in DARP also with it, as the limits lead to
+  larger fleets that drive less each. It depends on the instance size, the fleet, and
   the solution algorithm.

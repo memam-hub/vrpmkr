@@ -968,10 +968,13 @@ class BaseAgent(ABC):
         cost_dispatch: Cost for dispatching the agent in euros.
         cost_per_km_opr: Cost in euros per driven meter of operation, including labor,
             insurance, and maintenance.
-        max_drive_time_h: Maximum total elapsed time (hours) from the instant the
+        max_shift_h: Maximum total elapsed time (hours) from the instant the
             agent leaves its initial depot until it returns to it. Covers the whole
             duty/working period, including waiting and charging time (not just moving
             time). Agents may idle at the initial depot to delay departure.
+        max_cost: Maximum cost in euros that the agent may cause: dispatch, operation,
+            and charging, without penalties for waiting or delays. None (default) =
+            no limit.
         compatible_station_kinds: Which station kinds (see BaseStation.kind) this
             agent can be replenished at. None (default) = every kind is
             compatible. An empty list = no station
@@ -1002,7 +1005,8 @@ class BaseAgent(ABC):
     service_time: float = 1.0
     cost_dispatch: float = 40.0
     cost_per_km_opr: float = 1.02
-    max_drive_time_h: float = 8.0
+    max_shift_h: float = 8.0
+    max_cost: float | None = None
     compatible_station_kinds: list[str] | None = None
     driving_cycle: DrivingCycle | None = None
 
@@ -1014,10 +1018,12 @@ class BaseAgent(ABC):
             "service_time",
             "cost_dispatch",
             "cost_per_km_opr",
-            "max_drive_time_h",
+            "max_shift_h",
         ):
             Validator.is_non_negative(name, getattr(self, name))
         Validator.is_between("soc_min", self.soc_min, 0.0, 1.0)
+        if self.max_cost is not None:
+            Validator.is_positive("max_cost", self.max_cost)
 
     def can_use_station(self, station: BaseStation) -> bool:
         """
@@ -1089,7 +1095,8 @@ class BaseAgent(ABC):
             "service_time": self.service_time,
             "cost_dispatch": self.cost_dispatch,
             "cost_per_km_opr": self.cost_per_km_opr,
-            "max_drive_time_h": self.max_drive_time_h,
+            "max_shift_h": self.max_shift_h,
+            "max_cost": self.max_cost,
             "compatible_station_kinds": self.compatible_station_kinds,
             "driving_cycle": (
                 self.driving_cycle.to_dict() if self.driving_cycle is not None else None
@@ -1257,7 +1264,7 @@ class FreightAgent(_ElectricAgent):
     battery_capacity_kWh: float = 120.0
     cost_dispatch: float = 50.0
     cost_per_km_opr: float = 1.08
-    max_drive_time_h: float = 10.0
+    max_shift_h: float = 10.0
 
     def _default_load_model(self) -> LoadCapacityModel:
         return LoadCapacityModel(min_load=0.0, max_load=1_200.0)

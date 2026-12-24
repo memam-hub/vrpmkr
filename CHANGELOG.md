@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Hard limits per scenario (`ScenarioLimits`): maximum delay and passenger ride time.
+  `ScenarioLimits(max_delay_min=0.0)` gives hard time windows. Pass them as `limits=` to
+  `generate_one()` and `generate_suite()`.
+- `BaseAgent.max_cost`: optional limit on dispatch, operation, and charging costs.
 - Pluggable solution algorithms: subclass `SolutionAlgorithm` and run it with
   `ProblemInstance.solve_with()`. See `examples/13_custom_algorithm.py`.
 - Routes can be built and changed by name: `ProblemSolution.from_routes()`,
@@ -22,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** DARP instances now allow at most 15 min of delay and a ride time of 2.5
+  times the direct trip by default, so they need larger fleets.
+- **BREAKING:** `max_drive_time_h` is renamed to `max_shift_h`, as it includes waiting and
+  charging.
+- **BREAKING:** Instance files must contain `limits`; older files no longer load.
+- The first request of the day opens only once an agent can have reached it.
+- A passenger is picked up later, within the pickup window, instead of waiting on board
+  for longer than the ride-time limit allows.
 - **BREAKING:** Request sampling is calibrated against public instances (Solomon 1987,
   Cordeau 2006), so almost every seed gives a different instance, and nine of the ten
   golden objectives changed:

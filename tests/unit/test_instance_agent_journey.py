@@ -73,7 +73,7 @@ class TestInsertRequestPassenger:
         self, passenger_scenario, dummy_journey_factory
     ):
         agent = passenger_scenario.agents["agent_1"]
-        agent.max_drive_time_h = 0.001  # ~4 seconds: nothing can fit
+        agent.max_shift_h = 0.001  # ~4 seconds: nothing can fit
         journey = dummy_journey_factory(passenger_scenario, "agent_1")
         r_nodes = passenger_scenario.network.node_by_creator["request_1"]
         p_node = next(n for n in r_nodes if n.type == NodeType.pickup)

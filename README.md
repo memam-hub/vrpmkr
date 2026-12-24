@@ -24,7 +24,7 @@ genetic algorithms, ...), or learning-based (neural) solvers -- without hand
 
 ## Screenshots
 
-A DARP instance (2 shuttles, 24 requests, clustered demand, two depots) -- generated, solved with the built-in constructive heuristic, and
+A DARP instance (4 shuttles, 24 requests, clustered demand, two depots) -- generated, solved with the built-in constructive heuristic, and
 plotted in a few lines of code:
 
 <p align="center">

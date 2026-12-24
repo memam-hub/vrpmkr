@@ -96,7 +96,9 @@ class RequestSolutionNode(BaseSolutionNode):
 
     Attributes:
         request_name: Associated request name.
-        t_wtg: Waiting time due to early arrival.
+        t_wtg: Waiting time between arrival and the start of service: until the time
+            window opens, or longer if a passenger is picked up later on purpose, to
+            keep within the maximum ride time.
         t_dly: Delay time due to late arrival (service starts after tw_late).
     """
 
@@ -172,7 +174,7 @@ class BaseJourney(ABC):
             in the agent route is stored.
         _feasible: Result of the last route propagation.
     Properties:
-        is_feasible: True if capacity, SoC, and drive time hold along the route.
+        is_feasible: True if capacity, SoC, and all limits hold along the route.
         is_unused: True if route does not serve any requests; False otherwise.
         is_valid: A preliminary check if the route passes basic validity.
         assigned_requests: List of currently served requests.
@@ -193,10 +195,10 @@ class BaseJourney(ABC):
     @property
     def is_feasible(self) -> bool:
         """
-        True if capacity, SoC, and drive time hold along the route, as of its last
-        change. A journey created from given nodes (e.g., loaded from a file) counts as
-        feasible until it is changed. Late visits do not count, as time windows are
-        soft. A complete solution is checked by validation.validate_solution.
+        True if capacity, SoC, and all limits (shift, cost, delay, and ride time) hold
+        along the route, as of its last change. A journey created from given nodes
+        (e.g., loaded from a file) counts as feasible until it is changed. A complete
+        solution is checked by validation.validate_solution.
         """
         return self._feasible
 
@@ -357,12 +359,8 @@ class BaseJourney(ABC):
         ]
         journey = cls.new(scenario, agent_name, [start, *middle, final])
         feasible = journey._full_update(1)
-        first = next(
-            (n for n in journey._nodes if isinstance(n, RequestSolutionNode)), None
-        )
-        if t_dep is None and first is not None and first.t_wtg > 0.0:
-            journey._nodes[0].t_dep = first.t_wtg  # wait at the start instead
-            feasible = journey._full_update(1)
+        if t_dep is None:
+            feasible = journey._depart_just_in_time()
         journey._feasible = (
             feasible
             and journey.is_valid
@@ -603,17 +601,83 @@ class BaseJourney(ABC):
     def _update_route(self, i_beg: int, tol: float = 1.0e-6) -> bool:
         """
         Partly update/propagate the route starting at the first modified node, assuming
-        feasibility of unmodified nodes. Also check SoC feasibility of modified nodes.
+        feasibility of unmodified nodes. Also check the feasibility of modified nodes.
+
+        If a passenger would be on board for too long because of waiting on the way, the
+        pickup is postponed, and the route is propagated again from there.
 
         Args:
             i_beg: Index of the first modified node in journey.
-            tol: Tolerance for SoC feasibility check.
+            tol: Tolerance for feasibility checks.
 
         Returns:
-            bool: True if route is SoC feasible after propagation; False otherwise.
+            bool: True if route is feasible after propagation; False otherwise.
         """
         if i_beg == 0:
             raise JourneyFeasibilityError("initial node cannot be modified.")
+        pickup_starts: dict[
+            str, float
+        ] = {}  # postponed starts of service, by node name
+        while True:
+            feasible, postponed = self._propagate(i_beg, pickup_starts, tol)
+            if postponed is None:
+                return feasible
+            i_pickup, start = postponed
+            pickup_starts[self._nodes[i_pickup].name] = start
+            i_beg = min(i_beg, i_pickup)  # keep checking all modified nodes
+
+    def _postponed_pickup(self, idx: int, tol: float) -> tuple[bool, float | None]:
+        """
+        Check the ride time of the passenger who is delivered at the given node.
+
+        Args:
+            idx: Route index of a (propagated) delivery node.
+            tol: Tolerance for feasibility checks.
+
+        Returns:
+            bool: True if the ride time is, or can be made, short enough.
+            float: The later start of service at the pickup that achieves this; None if
+                the pickup can stay as it is.
+        """
+        delivery = self._nodes[idx]
+        assert isinstance(delivery, RequestSolutionNode)
+        i_pickup = min(self._requests[delivery.request_name].values())
+        pickup = self._nodes[i_pickup]
+        assert isinstance(pickup, RequestSolutionNode)
+        ride_time = delivery.t_arr + delivery.t_wtg - pickup.t_dep
+        excess = ride_time - self._scenario.ride_time_limit(
+            self._agent_name, delivery.request_name
+        )
+        if excess <= tol:
+            return True, None
+        # a later pickup only helps as far as it replaces waiting on the way
+        waiting = sum(
+            n.t_wtg
+            for n in self._nodes[i_pickup + 1 : idx + 1]
+            if isinstance(n, RequestSolutionNode)
+        )
+        start = pickup.t_arr + pickup.t_wtg + excess
+        latest = self._scenario.passenger_request(delivery.request_name).tw_pickup_late
+        if waiting + tol < excess or start > latest + tol:
+            return False, None
+        return True, start
+
+    def _propagate(
+        self, i_beg: int, pickup_starts: Mapping[str, float], tol: float
+    ) -> tuple[bool, tuple[int, float] | None]:
+        """
+        Propagate the route once; see _update_route.
+
+        Args:
+            i_beg: Index of the first node to update.
+            pickup_starts: Earliest start of service at postponed pickups, by node name.
+            tol: Tolerance for feasibility checks.
+
+        Returns:
+            bool: True if the route is feasible.
+            tuple[int, float]: Route index and new start of service of a pickup that must
+                be postponed, in which case propagation stopped early; None otherwise.
+        """
         soc_feasible = True
         a_name = self._agent_name
         for idx in range(i_beg, len(self._nodes)):
@@ -639,8 +703,12 @@ class BaseJourney(ABC):
                 )
                 if not extra_feasible:
                     soc_feasible = False
-                t_wtg = max(0.0, tw_early - n_curr.t_arr)
-                t_dly = max(0.0, n_curr.t_arr - tw_late)  # service must start in time
+                earliest = max(tw_early, pickup_starts.get(n_curr.name, 0.0))
+                t_wtg = max(0.0, earliest - n_curr.t_arr)
+                # service must start in time
+                t_dly = max(0.0, n_curr.t_arr + t_wtg - tw_late)
+                if not self._scenario.limits.allows_delay(t_dly, tol):
+                    soc_feasible = False
                 t_dep = n_curr.t_arr + t_wtg + request.service_time
                 n_curr.t_wtg = t_wtg
                 n_curr.t_dly = t_dly
@@ -651,6 +719,13 @@ class BaseJourney(ABC):
                 # or one exceeding capacity is caught by can_carry (min_load=0.0)
                 if not self._agent.can_carry(n_curr.load_dep):
                     soc_feasible = False
+                if n_curr.type == NodeType.delivery:
+                    ride_feasible, start = self._postponed_pickup(idx, tol)
+                    if start is not None:
+                        i_pickup = min(self._requests[n_curr.request_name].values())
+                        return False, (i_pickup, start)
+                    if not ride_feasible:
+                        soc_feasible = False
             elif isinstance(n_curr, StationSolutionNode):
                 soc_dep = min(1.0, max(n_curr.soc_target, n_curr.soc_arr))
                 cs = self._scenario.stations[n_curr.cs_name]
@@ -665,11 +740,31 @@ class BaseJourney(ABC):
                 n_curr.load_dep = n_curr.load_arr
                 n_curr.soc_dep = n_curr.soc_arr
                 elapsed_min = n_curr.t_arr - self._nodes[0].t_dep
-                if elapsed_min > (self._agent.max_drive_time_h * 60.0) + tol:
+                if elapsed_min > (self._agent.max_shift_h * 60.0) + tol:
                     soc_feasible = False
+                if self._agent.max_cost is not None:
+                    cost = sum(self._scenario.agent_costs(a_name, self._nodes).values())
+                    if cost > self._agent.max_cost + tol:
+                        soc_feasible = False
             else:
                 raise JourneyFeasibilityError("invalid node type.")
-        return soc_feasible
+        return soc_feasible, None
+
+    def _depart_just_in_time(self) -> bool:
+        """
+        Leave the start later instead of waiting at the first request, so that the shift
+        does not start too early. Only for a journey that leaves at the earliest time.
+
+        Returns:
+            bool: True if the route is feasible after propagation; False otherwise.
+        """
+        first = next(
+            (n for n in self._nodes if isinstance(n, RequestSolutionNode)), None
+        )
+        if first is not None and first.t_wtg > 0.0:
+            self._nodes[0].t_dep += first.t_wtg
+            return self._full_update(1)
+        return self._feasible
 
     def _full_update(self, i_beg: int, tol: float = 1.0e-6) -> bool:
         """

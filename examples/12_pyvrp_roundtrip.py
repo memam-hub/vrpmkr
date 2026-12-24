@@ -87,7 +87,7 @@ def scenario_to_pyvrp_model(scenario: ProblemScenario) -> tuple[Model, list[str]
         start_depot=pb_depot,
         end_depot=pb_depot,
         # one minute per stop as a margin for the rounded durations below
-        shift_duration=int(agent.max_drive_time_h * 60) - len(scenario.requests),
+        shift_duration=int(agent.max_shift_h * 60) - len(scenario.requests),
     )
 
     req_names_ordered = list(scenario.requests.keys())

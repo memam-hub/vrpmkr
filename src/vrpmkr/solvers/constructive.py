@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, field
 
-from ..core import FreightRequest, PassengerRequest
+from ..core import PassengerRequest
 from ..journey import (
     BaseJourney,
     FinalSolutionNode,
@@ -341,54 +341,22 @@ class _RouteBuilder:
                 return f
         return None
 
-    def _delay_start_if_unused(self, a_name: str, r_name: str) -> bool:
+    def _load_if_unused(self, a_name: str, r_name: str) -> None:
         """
-        If a_name's journey hasn't served any request yet: delay its departure
-        from the depot to just-in-time for r_name's earliest service time
-        (instead of leaving the max_drive_time_h clock ticking from t=0 while
-        idle), and -- for "as_needed" start_load contexts (see
-        ProblemContextConfig) -- dispatch it pre-loaded with exactly enough to
-        make r_name's delivery component feasible.
+        If an agent is still unused and the problem context has an "as_needed" start
+        load (see ProblemContextConfig), load it with exactly what the given freight
+        stop needs delivered. The caller propagates the route.
 
         Args:
             a_name: Agent name.
-            r_name: Request (or freight stop) about to be served.
-
-        Returns:
-            bool: True if the resulting route is feasible (or nothing needed to
-                change); False if delaying the start made the route infeasible.
+            r_name: Freight stop about to be served.
         """
         journey = self.agent_journeys[a_name]
-        if not journey.is_unused:
-            return True
-        request = self.scenario.requests[r_name]
-        if isinstance(request, PassengerRequest):
-            stop_name = self.scenario.network.pickup_delivery_nodes(r_name)[0].name
-            tw_early = request.tw_pickup_early
-        else:
-            stop_name = self.scenario.network.single_node(r_name).name
-            tw_early = request.tw_early
-
+        policy = PROBLEM_CONTEXT_CONFIG[self.scenario.spec.context].start_load
+        if not journey.is_unused or policy != "as_needed":
+            return
         start = journey.node(0)
-        travel_time = self.scenario.network.time(start.name, stop_name, a_name)
-        new_t_dep = max(start.t_dep, tw_early - travel_time, 0.0)
-        changed = new_t_dep > start.t_dep
-
-        start_load_policy = PROBLEM_CONTEXT_CONFIG[
-            self.scenario.spec.context
-        ].start_load
-        if start_load_policy == "as_needed" and isinstance(request, FreightRequest):
-            agent = self.scenario.agents[a_name]
-            initial_load = min(request.load_delivery, agent.max_load)
-            if initial_load != start.load_dep:
-                start.load_arr = initial_load
-                start.load_dep = initial_load
-                changed = True
-
-        if not changed:
-            return True
-        start.t_dep = new_t_dep
-        return journey._full_update(1)
+        start.load_arr = start.load_dep = self._effective_load_beg(a_name, r_name)
 
     def _insert_request_before_hub(self, a_name: str, r_name: str) -> bool:
         """
@@ -408,11 +376,7 @@ class _RouteBuilder:
         if not isinstance(journey, PassengerJourney):
             raise JourneyFeasibilityError(f"{a_name} cannot serve {r_name}")
         snapshot = journey.nodes
-        if not self._delay_start_if_unused(a_name, r_name):
-            self.agent_journeys[a_name] = BaseJourney.new(
-                self.scenario, a_name, snapshot
-            )
-            return False
+        was_unused = journey.is_unused
         p_node, d_node = self.scenario.network.pickup_delivery_nodes(r_name)
         ok = journey._insert_request(
             RequestSolutionNode(
@@ -430,6 +394,8 @@ class _RouteBuilder:
             -1,
             -1,
         )
+        if was_unused:
+            ok = journey._depart_just_in_time()
         if not ok:
             self.agent_journeys[a_name] = BaseJourney.new(
                 self.scenario, a_name, snapshot
@@ -454,11 +420,8 @@ class _RouteBuilder:
         if not isinstance(journey, FreightJourney):
             raise JourneyFeasibilityError(f"{a_name} cannot serve {r_name}")
         snapshot = journey.nodes
-        if not self._delay_start_if_unused(a_name, r_name):
-            self.agent_journeys[a_name] = BaseJourney.new(
-                self.scenario, a_name, snapshot
-            )
-            return False
+        was_unused = journey.is_unused
+        self._load_if_unused(a_name, r_name)
         s_node = self.scenario.network.single_node(r_name)
         ok = journey._insert_freight_stop(
             RequestSolutionNode(
@@ -469,6 +432,9 @@ class _RouteBuilder:
             ),
             -1,
         )
+        if was_unused:
+            journey._full_update(1)  # the start load can have changed
+            ok = journey._depart_just_in_time()
         if not ok:
             self.agent_journeys[a_name] = BaseJourney.new(
                 self.scenario, a_name, snapshot

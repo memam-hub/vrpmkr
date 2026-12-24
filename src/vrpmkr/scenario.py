@@ -6,7 +6,8 @@ and objective functions, and the learning-feature export.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Mapping
+import math
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -22,7 +23,12 @@ from .core import (
     PassengerRequest,
     Validator,
 )
-from .journey import BaseJourney, RequestSolutionNode, StationSolutionNode
+from .journey import (
+    BaseJourney,
+    RequestSolutionNode,
+    SolutionNode,
+    StationSolutionNode,
+)
 from .network import Network
 from .spec import (
     ProblemContext,
@@ -81,6 +87,52 @@ class ObjectiveCostParameters:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class ScenarioLimits:
+    """
+    Hard service limits of a scenario. They hold for every request, whichever algorithm
+    solves the scenario. See ScenarioLimits.default for the values per problem context.
+
+    Attributes:
+        max_delay_min: Maximum delay in minutes, i.e., how long after the end of its time
+            window a service may start. None = no limit: delays are only penalized (soft
+            time windows). 0 = hard time windows.
+        max_ride_factor: Maximum time that a passenger spends on board, as a multiple of
+            the direct trip: from leaving the pickup until service starts at the
+            delivery. None = no limit. Has no effect on freight requests.
+    """
+
+    max_delay_min: float | None = None
+    max_ride_factor: float | None = 2.5
+
+    def __post_init__(self) -> None:
+        if self.max_delay_min is not None:
+            Validator.is_non_negative("max_delay_min", self.max_delay_min)
+        if self.max_ride_factor is not None:
+            Validator.is_less_equal("1.0", 1.0, "max_ride_factor", self.max_ride_factor)
+
+    @classmethod
+    def default(cls, context: ProblemContext) -> ScenarioLimits:
+        """Return the default limits: a maximum delay of 15 min for DARP only."""
+        return cls(max_delay_min=15.0 if context == ProblemContext.DARP else None)
+
+    @property
+    def has_hard_time_windows(self) -> bool:
+        """True if no delay is allowed at all."""
+        return self.max_delay_min == 0.0
+
+    def allows_delay(self, delay: float, tol: float = 1.0e-6) -> bool:
+        """Whether a delay (min) is within the limit."""
+        return self.max_delay_min is None or delay <= self.max_delay_min + tol
+
+    @classmethod
+    def from_dict(cls, data: dict) -> ScenarioLimits:
+        return cls(**data)
+
+    def to_dict(self) -> dict[str, float | None]:
+        return asdict(self)
+
+
 @dataclass
 class ProblemScenario:
     """
@@ -97,6 +149,7 @@ class ProblemScenario:
         network: Problem (road) network.
         generation_data: Dict of additional generation-related data.
         objective_costs: Dict of objective (cost) parameters, e.g., cost_dly.
+        limits: Hard service limits: maximum delay and ride time.
         trip_dist: Inferred data. Dist matrix with key (i, j) -- agent-independent
             (purely geometric).
         trip_time: Inferred data. Time matrix with key (i, j) -- agent-independent
@@ -120,6 +173,7 @@ class ProblemScenario:
     objective_costs: ObjectiveCostParameters = field(
         default_factory=ObjectiveCostParameters
     )
+    limits: ScenarioLimits = field(default_factory=ScenarioLimits)
     trip_dist: dict[tuple, float] = field(init=False, default_factory=dict)
     trip_time: dict[tuple, float] = field(init=False, default_factory=dict)
 
@@ -242,6 +296,50 @@ class ProblemScenario:
         travel_time = self.network.time(n_beg, n_end, a_name)
         return t_beg + travel_time, soc_beg - consumption
 
+    def agent_costs(
+        self, a_name: str, nodes: Sequence[SolutionNode]
+    ) -> dict[ObjectiveComponents, float]:
+        """
+        Return the costs that an agent causes on a route, without penalties for waiting
+        or delays. Their sum is limited by BaseAgent.max_cost.
+
+        Args:
+            a_name: Agent name.
+            nodes: Visited nodes in order, including the start and the depot.
+        """
+        agent = self.agents[a_name]
+        # an agent that serves no request is "not dispatched", but may still move
+        is_used = any(isinstance(n, RequestSolutionNode) for n in nodes)
+        distance_m = sum(
+            self.trip_dist[(i.name, j.name)] for i, j in itertools.pairwise(nodes)
+        )
+        return {
+            ObjectiveComponents.DISPATCH: agent.cost_dispatch if is_used else 0.0,
+            ObjectiveComponents.OPERATION: (
+                1.0e-3 * agent.cost_per_km_opr * distance_m
+            ),
+            ObjectiveComponents.CHARGING: sum(
+                self.stations[n.cs_name].cost_per_min * n.charge_time
+                for n in nodes
+                if isinstance(n, StationSolutionNode)
+            ),
+        }
+
+    def ride_time_limit(self, a_name: str, r_name: str) -> float:
+        """
+        Return the maximum time (min) that a passenger may spend on board; infinite if
+        there is no limit (see ScenarioLimits.max_ride_factor).
+
+        Args:
+            a_name: Name of the serving agent, whose driving cycle sets the direct time.
+            r_name: Passenger request name.
+        """
+        factor = self.limits.max_ride_factor
+        if factor is None:
+            return math.inf
+        pickup, delivery = self.network.pickup_delivery_nodes(r_name)
+        return factor * self.network.time(pickup.name, delivery.name, a_name)
+
     def evaluate_objective(
         self, agent_journeys: dict[str, BaseJourney]
     ) -> tuple[float, dict[ObjectiveComponents, float], dict[str, float]]:
@@ -259,27 +357,12 @@ class ProblemScenario:
         components = {k: 0.0 for k in ObjectiveComponents}
         routes = {k: 0.0 for k in agent_journeys}
         for a_name, journey in agent_journeys.items():
-            if not journey.is_unused:
-                cost_dsp = self.agents[a_name].cost_dispatch
-                components[ObjectiveComponents.DISPATCH] += cost_dsp
-                routes[a_name] += cost_dsp
-            # accumulate operating cost even if agent is "not dispatched"
-            route = journey.route
-            cost_opr = (
-                1.0e-3
-                * self.agents[a_name].cost_per_km_opr
-                * sum(self.trip_dist[(i, j)] for i, j in itertools.pairwise(route))
-            )
-            components[ObjectiveComponents.OPERATION] += cost_opr
-            routes[a_name] += cost_opr
-            for node in journey.nodes:
-                if isinstance(node, StationSolutionNode):
-                    cost_chg = (
-                        self.stations[node.cs_name].cost_per_min * node.charge_time
-                    )
-                    components[ObjectiveComponents.CHARGING] += cost_chg
-                    routes[a_name] += cost_chg
-                elif isinstance(node, RequestSolutionNode):
+            nodes = journey.nodes
+            for component, cost in self.agent_costs(a_name, nodes).items():
+                components[component] += cost
+                routes[a_name] += cost
+            for node in nodes:
+                if isinstance(node, RequestSolutionNode):
                     cost_wtg = self.objective_costs.cost_wtg * node.t_wtg
                     components[ObjectiveComponents.WAITING] += cost_wtg
                     routes[a_name] += cost_wtg
@@ -506,6 +589,7 @@ class ProblemScenario:
             objective_costs=ObjectiveCostParameters.from_dict(
                 data.get("objective_costs")
             ),
+            limits=ScenarioLimits.from_dict(data["limits"]),
         )
         return scenario
 
@@ -515,6 +599,7 @@ class ProblemScenario:
             "name": self.spec.name,
             "generation_data": self.generation_data,
             "objective_costs": self.objective_costs.to_dict(),
+            "limits": self.limits.to_dict(),
             "agents": {k: v.to_dict() for k, v in self.agents.items()},
             "requests": {k: v.to_dict() for k, v in self.requests.items()},
             "charging_stations": {k: v.to_dict() for k, v in self.stations.items()},
@@ -631,6 +716,7 @@ class ProblemScenario:
             "grid_size_m": x_max - x_min if x_max > x_min else y_max - y_min,
             "spatial_type": str(self.spec.type),
             "mix_ratio": self.generation_data.get("mix_ratio"),
+            "limits": self.limits.to_dict(),
             "normalization": {
                 "time_upper_bound": t_upper,
                 "time_tolerance": tol,

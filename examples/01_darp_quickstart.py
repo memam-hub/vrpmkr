@@ -42,7 +42,7 @@ def main() -> None:
     print(f"  depots:   {list(instance.scenario.depots)}")
 
     # raises SolutionFeasibilityError if anything is wrong (SoC, load, time
-    # windows, max_drive_time_h, ...); a clean run prints nothing here.
+    # windows, max_shift_h, ...); a clean run prints nothing here.
     instance.solution.validate_solution_feasibility()
     print("Solution is feasible.")
     print(f"  objective: {instance.solution.solution_info.objective:.2f}")

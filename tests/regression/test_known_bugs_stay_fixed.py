@@ -27,7 +27,7 @@ pytestmark = pytest.mark.regression
 
 def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
     """
-    Bug 1: every agent's max_drive_time_h clock used to start at t=0, even
+    Bug 1: every agent's max_shift_h clock used to start at t=0, even
     while idle waiting for its first assigned stop. For a request whose
     earliest time window is well past t=0, this made generation fail no matter
     how large the fleet was (every agent's clock had already been "ticking"
@@ -49,7 +49,7 @@ def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
             location=(0.0, 0.0),
             node_idx=0,
             depot_name="depot_1",
-            max_drive_time_h=8.0,
+            max_shift_h=8.0,
         )
     }
     requests = {
@@ -106,7 +106,7 @@ def test_large_darp_generation_succeeds_within_max_drive_time(maker) -> None:
     """
     Bug 2 (integration-level): DARP at ScenarioSize.L (whose requests can
     span several hours under INCREASING arrival) used to fail generation
-    entirely once max_drive_time_h was enforced, because size_ranges'
+    entirely once max_shift_h was enforced, because size_ranges'
     max_agents ceiling was tuned assuming agents could work endlessly
     (i.e., the electric autonomous DARP -- not desired here).
     """
@@ -500,9 +500,9 @@ def test_agents_only_charge_at_compatible_stations(kinds) -> None:
     """
     Bug 11: compatible_station_kinds was stored but never checked, so the heuristic
     sent agents to stations that they cannot use, and the validator accepted it.
-    STRESS makes the agents of this instance charge.
+    STRESS, and a small fleet without a delay limit, make agents charge here.
     """
-    from vrpmkr import ChargingStation, PassengerAgent
+    from vrpmkr import ChargingStation, PassengerAgent, ScenarioLimits
 
     def _generate(station_kinds: list[str] | None):
         agent = PassengerAgent(
@@ -521,6 +521,7 @@ def test_agents_only_charge_at_compatible_stations(kinds) -> None:
             context=ProblemContext.DARP,
             agent_pool=[(agent, "depot_1")],
             station_pool=pool,
+            limits=ScenarioLimits(max_ride_factor=None),
         )
         instance.solution.validate_solution_feasibility()
         return {
