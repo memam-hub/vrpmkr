@@ -40,6 +40,9 @@ jobs:
       - name: Format check
         run: ruff format --check .
 
+      - name: Type check
+        run: mypy
+
       - name: Fast test suite
         run: pytest -m "not slow"
 
@@ -70,6 +73,9 @@ jobs:
 
       - name: Format check
         run: ruff format --check .
+
+      - name: Type check
+        run: mypy
 
       - name: Full test suite (including slow tests)
         run: pytest

@@ -13,6 +13,7 @@ pip install -e ".[dev]"
 ```bash
 ruff check .
 ruff format --check .
+mypy
 pytest -m "not slow"   # fast subset (~30s), run this at minimum
 pytest                 # everything, including slow tests (~2-4 min) -- run this too if you touched generation/heuristic code
 ```
