@@ -199,8 +199,7 @@ without paying for a full scenario build.
 **Generation efficiency.** Mean number of constructive-heuristic attempts
 before a scenario is accepted as feasible, by spatial family and timing
 regime (marginalized over load class and stress level). An attempt fails if the largest
-allowed fleet (`max_agents`) cannot serve all requests within the limits, which mostly
-happens in small DARP instances:
+allowed fleet (`max_agents`) cannot serve all requests within the limits:
 
 <p align="center">
   <img src="assets/generation_efficiency.png"

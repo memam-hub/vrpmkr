@@ -137,25 +137,25 @@ class InstanceMaker:
         ] = {
             RequestKind.PASSENGER: {
                 ScenarioSize.XS: {
-                    "max_agents": (2, 3),
+                    "max_agents": (3, 5),
                     "requests": (3, 6),
                     "stations": (0, 1),
                     "duplicates": (0, 1),
                 },
                 ScenarioSize.S: {
-                    "max_agents": (2, 4),
+                    "max_agents": (3, 6),
                     "requests": (5, 8),
                     "stations": (0, 2),
                     "duplicates": (0, 1),
                 },
                 ScenarioSize.M: {
-                    "max_agents": (3, 6),
+                    "max_agents": (5, 9),
                     "requests": (10, 15),
                     "stations": (2, 3),
                     "duplicates": (1, 3),
                 },
                 ScenarioSize.L: {
-                    "max_agents": (6, 12),
+                    "max_agents": (9, 18),
                     "requests": (20, 25),
                     "stations": (4, 5),
                     "duplicates": (3, 4),
@@ -175,19 +175,19 @@ class InstanceMaker:
             },
             RequestKind.FREIGHT: {
                 ScenarioSize.XS: {
-                    "max_agents": (2, 3),
+                    "max_agents": (3, 5),
                     "requests": (6, 12),
                     "stations": (0, 1),
                     "duplicates": (0, 1),
                 },
                 ScenarioSize.S: {
-                    "max_agents": (2, 4),
+                    "max_agents": (3, 6),
                     "requests": (10, 16),
                     "stations": (0, 2),
                     "duplicates": (0, 1),
                 },
                 ScenarioSize.M: {
-                    "max_agents": (3, 6),
+                    "max_agents": (5, 9),
                     "requests": (20, 30),
                     "stations": (2, 3),
                     "duplicates": (1, 3),

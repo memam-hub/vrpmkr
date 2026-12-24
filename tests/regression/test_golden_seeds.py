@@ -24,16 +24,16 @@ pytestmark = pytest.mark.regression
 
 # (context, size, seed) -> (nr_agents, nr_requests, objective, status)
 GOLDEN_SEEDS = {
-    (ProblemContext.DARP, ScenarioSize.XS, 42): (2, 3, 123.14604578002167, "Feasible"),
-    (ProblemContext.VRPB, ScenarioSize.XS, 42): (1, 6, 102.68202019218616, "Feasible"),
-    (ProblemContext.VRPL, ScenarioSize.XS, 42): (1, 6, 102.68202019218616, "Feasible"),
+    (ProblemContext.DARP, ScenarioSize.XS, 42): (2, 3, 112.88009441830826, "Feasible"),
+    (ProblemContext.VRPB, ScenarioSize.XS, 42): (1, 6, 85.43048435708883, "Feasible"),
+    (ProblemContext.VRPL, ScenarioSize.XS, 42): (1, 6, 85.43048435708883, "Feasible"),
     (ProblemContext.VRPMDP, ScenarioSize.XS, 42): (
-        3,
-        11,
-        238.36523939036988,
+        4,
+        6,
+        253.75875137767574,
         "Feasible",
     ),
-    (ProblemContext.VRPPD, ScenarioSize.XS, 42): (1, 6, 85.66643217657747, "Feasible"),
+    (ProblemContext.VRPPD, ScenarioSize.XS, 42): (1, 6, 84.50925793384077, "Feasible"),
 }
 
 
@@ -128,27 +128,27 @@ class TestReproducibility:
 # existing RANDOM-only parametrization at all.
 SPATIAL_GOLDEN_SEEDS = {
     (ProblemContext.DARP, ScenarioSize.XS, ScenarioType.CLUSTERED, 42): (
-        2,
+        1,
         3,
-        130.33151059683297,
+        72.6787500472318,
         "Feasible",
     ),
     (ProblemContext.VRPB, ScenarioSize.XS, ScenarioType.CLUSTERED, 42): (
         1,
         6,
-        74.56968062519763,
+        73.67275619138267,
         "Feasible",
     ),
     (ProblemContext.DARP, ScenarioSize.XS, ScenarioType.MIXED, 42): (
-        1,
+        2,
         3,
-        67.12446341646714,
+        106.79098004843374,
         "Feasible",
     ),
     (ProblemContext.VRPB, ScenarioSize.XS, ScenarioType.MIXED, 42): (
         1,
         6,
-        96.53410288643153,
+        88.16102759916814,
         "Feasible",
     ),
 }

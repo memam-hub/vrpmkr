@@ -185,4 +185,4 @@ class TestFleetGrowthCapacityPreCheck:
             seed=5,
         )
         instance.solution.validate_solution_feasibility()
-        assert instance.scenario.generation_data["nr_agents"] == 2
+        assert instance.scenario.generation_data["nr_agents"] == 4
