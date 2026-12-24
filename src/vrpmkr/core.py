@@ -236,8 +236,7 @@ class Validator:
                 else " | ".join(t.__name__ for t in expected_type)
             )
             raise ValueError(  # noqa: TRY004 -- Validator raises ValueError uniformly
-                f"{n} must be an instance of {expected_name}, "
-                f"got {type(v).__name__}"
+                f"{n} must be an instance of {expected_name}, got {type(v).__name__}"
             )
 
     @staticmethod

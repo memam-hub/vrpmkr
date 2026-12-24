@@ -58,6 +58,6 @@ def test_example_runs_successfully(script, tmp_path, monkeypatch) -> None:
         text=True,
         timeout=120,
     )
-    assert (
-        result.returncode == 0
-    ), f"{script.name} failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    assert result.returncode == 0, (
+        f"{script.name} failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    )

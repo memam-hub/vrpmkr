@@ -37,6 +37,9 @@ jobs:
       - name: Lint
         run: ruff check .
 
+      - name: Format check
+        run: ruff format --check .
+
       - name: Fast test suite
         run: pytest -m "not slow"
 
@@ -64,6 +67,9 @@ jobs:
 
       - name: Lint
         run: ruff check .
+
+      - name: Format check
+        run: ruff format --check .
 
       - name: Full test suite (including slow tests)
         run: pytest

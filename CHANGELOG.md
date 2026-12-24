@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Applied `ruff format` to the whole codebase and enforce it in CI (ruff is
+  pinned to one minor version so that its style cannot change unannounced).
+
 ## [0.3.0] - 2026-12-03
 
 ### Changed
