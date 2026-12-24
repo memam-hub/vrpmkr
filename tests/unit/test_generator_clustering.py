@@ -10,7 +10,7 @@ import pytest
 
 from vrpmkr import DepotNode, InstanceMaker
 from vrpmkr.generator import ScenarioStress, ScenarioType
-from vrpmkr.instance import RequestDistanceClass
+from vrpmkr.spec import RequestDistanceClass
 
 pytestmark = pytest.mark.unit
 

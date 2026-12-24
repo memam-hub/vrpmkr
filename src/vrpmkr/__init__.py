@@ -57,41 +57,65 @@ from .core import (
 # --- generator: the InstanceMaker entry point --------------------------------------
 from .generator import InstanceGenerationError, InstanceMaker
 
-# --- instance: scenario/solution data model, contexts, feasibility errors ---------
+# --- instance: a scenario with its solution ----------------------------------
 from .instance import (
-    PROBLEM_CONTEXT_CONFIG,
+    InstanceCompatibilityError,
+    ProblemInstance,
+)
+
+# --- journey: the visited nodes of each agent --------------------------------
+from .journey import (
     BaseJourney,
     BaseSolutionNode,
     FinalSolutionNode,
     FreightJourney,
     InitialSolutionNode,
-    InstanceCompatibilityError,
     JourneyFeasibilityError,
-    ObjectiveComponents,
-    ObjectiveCostParameters,
     PassengerJourney,
-    ProblemContext,
-    ProblemContextConfig,
-    ProblemInstance,
-    ProblemScenario,
-    ProblemSolution,
     RequestSolutionNode,
-    ScenarioArrival,
-    ScenarioFeasibilityError,
-    ScenarioSize,
-    ScenarioSpec,
-    ScenarioStress,
-    ScenarioTiming,
-    ScenarioType,
-    SolutionFeasibilityError,
-    SolutionGenerationError,
-    SolutionInfo,
-    SolutionStatus,
     StationSolutionNode,
 )
 
 # --- network: nodes, driving cycles, distance/time matrices -----------------------
 from .network import DrivingCycle, Network, NetworkNode, NodeName, NodeType
+
+# --- scenario: the problem to solve ------------------------------------------
+from .scenario import (
+    ObjectiveComponents,
+    ObjectiveCostParameters,
+    ProblemScenario,
+    ScenarioFeasibilityError,
+)
+
+# --- solution: journeys plus solver information ------------------------------
+from .solution import (
+    ProblemSolution,
+    SolutionGenerationError,
+    SolutionInfo,
+    SolutionStatus,
+)
+
+# --- solvers: solution algorithms -----------------------------------------------
+from .solvers import ConstructiveHeuristic
+
+# --- spec: scenario vocabulary, contexts, and specification ------------------
+from .spec import (
+    PROBLEM_CONTEXT_CONFIG,
+    ProblemContext,
+    ProblemContextConfig,
+    ScenarioArrival,
+    ScenarioSize,
+    ScenarioSpec,
+    ScenarioStress,
+    ScenarioTiming,
+    ScenarioType,
+)
+
+# --- validation: feasibility checks for any solution -------------------------
+from .validation import (
+    SolutionFeasibilityError,
+    validate_solution,
+)
 
 __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "__version__",
@@ -125,36 +149,44 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "NetworkNode",
     "NodeName",
     "NodeType",
-    # instance
-    "BaseJourney",
-    "BaseSolutionNode",
-    "FinalSolutionNode",
-    "FreightJourney",
-    "InitialSolutionNode",
-    "InstanceCompatibilityError",
-    "JourneyFeasibilityError",
-    "ObjectiveComponents",
-    "ObjectiveCostParameters",
+    # spec
     "PROBLEM_CONTEXT_CONFIG",
-    "PassengerJourney",
     "ProblemContext",
     "ProblemContextConfig",
-    "ProblemInstance",
-    "ProblemScenario",
-    "ProblemSolution",
-    "RequestSolutionNode",
     "ScenarioArrival",
-    "ScenarioFeasibilityError",
     "ScenarioSize",
     "ScenarioSpec",
     "ScenarioStress",
     "ScenarioTiming",
     "ScenarioType",
-    "SolutionFeasibilityError",
+    # scenario
+    "ObjectiveComponents",
+    "ObjectiveCostParameters",
+    "ProblemScenario",
+    "ScenarioFeasibilityError",
+    # journey
+    "BaseJourney",
+    "BaseSolutionNode",
+    "FinalSolutionNode",
+    "FreightJourney",
+    "InitialSolutionNode",
+    "JourneyFeasibilityError",
+    "PassengerJourney",
+    "RequestSolutionNode",
+    "StationSolutionNode",
+    # solution
+    "ProblemSolution",
     "SolutionGenerationError",
     "SolutionInfo",
     "SolutionStatus",
-    "StationSolutionNode",
+    # validation
+    "SolutionFeasibilityError",
+    "validate_solution",
+    # instance
+    "InstanceCompatibilityError",
+    "ProblemInstance",
+    # solvers
+    "ConstructiveHeuristic",
     # generator
     "InstanceGenerationError",
     "InstanceMaker",

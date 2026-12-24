@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** Split `instance.py` into `spec.py`, `scenario.py`, `journey.py`,
+  `solution.py`, `validation.py`, `plotting.py`, and `solvers/`. Names are still
+  importable from `vrpmkr`; `ProblemSolution.build_feasible_solution()` is replaced by
+  `ConstructiveHeuristic().solve(scenario)`. Generated instances are unchanged.
 - Applied `ruff format` to the whole codebase and enforce it in CI (ruff is
   pinned to one minor version so that its style cannot change unannounced).
 - **BREAKING:** `Network.from_data()` no longer takes `request_kind`; it is read from

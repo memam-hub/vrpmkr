@@ -22,7 +22,7 @@ catching, and clear traceability back to the public API and to every
 **Non-Goals**
 
 - This plan does not test heuristic *optimality* (e.g., "is the objective
-  within X% of optimal?"). `build_feasible_solution` is a constructive
+  within X% of optimal?"). `ConstructiveHeuristic` is a constructive
   heuristic; tests check *feasibility* and *stability*, not solution quality
   against a lower bound.
 - This plan does not include load/performance testing beyond basic generation
@@ -177,7 +177,7 @@ under a few seconds).
     `DrivingCycle.time_from_dist` computation for a few node pairs.
   - `to_dict()`/`from_dict()` round-trip.
 
-#### 4.1.3 `instance.py`
+#### 4.1.3 Contexts, journeys, scenarios, and solutions
 
 - **`ProblemContext` / `PROBLEM_CONTEXT_CONFIG`:** every context maps to a
   consistent config (request/agent class pair is one of the two valid
@@ -227,7 +227,7 @@ under a few seconds).
     raises on SoC below `soc_min`, on load exceeding `load_model` or negative
     load, on a time-window violation encoded incorrectly, and on exceeding
     `max_drive_time_h`. Does not raise on a correct hand-built solution.
-  - `_agent_soc_load_series` produces a freight-stop (`NodeType.freight`) step
+  - `plotting._agent_soc_load_series` produces a freight-stop (`NodeType.freight`) step
     with the correct intermediate (post-delivery, pre-pickup) load value.
 
 #### 4.1.4 `generator.py`

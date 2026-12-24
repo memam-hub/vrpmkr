@@ -186,7 +186,7 @@ def _make_dummy_journey(scenario: ProblemScenario, agent_name: str):
     """
     Build a minimal [initial -> hub] BaseJourney (PassengerJourney or
     FreightJourney, dispatched via BaseJourney.new) for a given agent,
-    mirroring ProblemSolution._build_dummy_routes, for white-box journey
+    mirroring the dummy routes of ConstructiveHeuristic, for white-box journey
     unit tests that Do not need the full constructive heuristic.
     """
     from vrpmkr import BaseJourney, FinalSolutionNode, InitialSolutionNode

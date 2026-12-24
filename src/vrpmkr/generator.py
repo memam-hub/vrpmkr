@@ -33,25 +33,31 @@ from .core import (
     Validator,
 )
 from .instance import (
+    ProblemInstance,
+)
+from .network import DrivingCycle, Network
+from .scenario import (
+    ProblemScenario,
+    ScenarioFeasibilityError,
+)
+from .solution import (
+    SolutionGenerationError,
+)
+from .spec import (
     PROBLEM_CONTEXT_CONFIG,
     ProblemContext,
     ProblemContextConfig,
-    ProblemInstance,
-    ProblemScenario,
     RequestDistanceClass,
     RequestLoadClass,
     RequestTimeWindowClass,
     RequestTimingClass,
     ScenarioArrival,
-    ScenarioFeasibilityError,
     ScenarioSize,
     ScenarioSpec,
     ScenarioStress,
     ScenarioTiming,
     ScenarioType,
-    SolutionGenerationError,
 )
-from .network import DrivingCycle, Network
 
 
 class InstanceGenerationError(RuntimeError):
@@ -998,7 +1004,7 @@ class InstanceMaker:
         # with no physical stations at all, agents must return to depot after
         # energy depletion (i.e., new agents disptach from depot), so
         # the CS-copy-vs-fleet-size sufficiency check below doesn't apply.
-        # note: build_feasible_solution's hub-reachability fallback
+        # note: ConstructiveHeuristic's hub-reachability fallback
         if counts["stations"] > 0:
             nr_cs_copies = counts["stations"] * (counts["duplicates"] + 1)
             if nr_cs_copies < counts["max_agents"]:
@@ -1388,7 +1394,7 @@ class InstanceMaker:
 
         nr_gen=0 is valid and natively supported: a scenario with no stations
         at all, where agents can must return to depot after depletion (see
-        ProblemSolution.build_feasible_solution's hub-reachability
+        ConstructiveHeuristic's hub-reachability
         fallback).
 
         Args:
