@@ -3,7 +3,7 @@ Unit tests for the zero-CS heuristic internals: the hub-round-trip
 fallback tier used when no charging station is reachable (or none exist at
 all) -- _soc_after_passenger_request, _soc_after_freight_stop,
 _can_do_request_then_reach_hub, _can_do_freight_stop_then_reach_hub,
-_insert_request_before_hub, _insert_freight_stop_before_hub. All curated
+_insert_before_hub. All curated
 against hand-built, zero-station scenarios (stations={}), matching how a
 genuinely zero-CS scenario looks.
 """
@@ -316,14 +316,14 @@ class TestInsertRequestBeforeHub:
         scenario = _zero_cs_passenger_scenario(soc_beg=1.0, soc_min=0.0)
         builder = _builder(scenario)
         assert builder.agent_journeys["agent_1"].is_unused
-        ok = builder._insert_request_before_hub("agent_1", "request_1")
+        ok = builder._insert_before_hub("agent_1", "request_1")
         assert ok is True
         assert "request_1" in builder.agent_journeys["agent_1"].assigned_requests
 
     def test_infeasible_insert_leaves_journey_unchanged(self):
         scenario = _zero_cs_passenger_scenario(soc_beg=0.25, soc_min=0.25)
         builder = _builder(scenario)
-        ok = builder._insert_request_before_hub("agent_1", "request_1")
+        ok = builder._insert_before_hub("agent_1", "request_1")
         assert ok is False
         assert builder.agent_journeys["agent_1"].is_unused
 
@@ -333,13 +333,13 @@ class TestInsertFreightStopBeforeHub:
         scenario = _zero_cs_freight_scenario(soc_beg=1.0, soc_min=0.0)
         builder = _builder(scenario)
         assert builder.agent_journeys["agent_1"].is_unused
-        ok = builder._insert_freight_stop_before_hub("agent_1", "request_1")
+        ok = builder._insert_before_hub("agent_1", "request_1")
         assert ok is True
         assert "request_1" in builder.agent_journeys["agent_1"].assigned_requests
 
     def test_infeasible_insert_leaves_journey_unchanged(self) -> None:
         scenario = _zero_cs_freight_scenario(soc_beg=0.25, soc_min=0.25)
         builder = _builder(scenario)
-        ok = builder._insert_freight_stop_before_hub("agent_1", "request_1")
+        ok = builder._insert_before_hub("agent_1", "request_1")
         assert ok is False
         assert builder.agent_journeys["agent_1"].is_unused

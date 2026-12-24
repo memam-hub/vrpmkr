@@ -287,7 +287,7 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
         -1,
     )
     # as_needed dispatch loading applies at ConstructiveHeuristic's
-    # insertion-helper level (_insert_freight_stop_before_hub), not to a bare
+    # insertion-helper level (_insert_before_hub), not to a bare
     # insert_freight_stop call on a manually-built dummy route (which starts
     # at load 0 by construction) -- so this must be rejected here
     assert ok is False

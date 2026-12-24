@@ -233,9 +233,6 @@ Built-in agents, _generated_.
 - **Small fleets are capped tightly.** Up to size M (DARP: up to L), `max_agents` often
   decides whether an attempt succeeds, mainly with hard time windows. Failed attempts are
   resampled, which favors instances that are easier to serve.
-- **The built-in algorithm only charges at the nearest station,** and never plans a stop
-  after a request in advance. This is rarely needed in generated instances, but it cannot
-  solve 53 of the 92 instances of Schneider et al. (2014).
 - **Charging is rare outside `STRESS`,** and in DARP also with it, as the limits lead to
   larger fleets that drive less each. It depends on the instance size, the fleet, and
   the solution algorithm.

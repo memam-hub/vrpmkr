@@ -5,7 +5,6 @@ scenarios (see InstanceMaker._grow_fleet).
 
 from __future__ import annotations
 
-import copy
 from dataclasses import dataclass, field
 
 from ..core import PassengerRequest
@@ -47,19 +46,15 @@ class ConstructiveHeuristic(SolutionAlgorithm):
         Requests are processed in ascending order of their earliest (pickup, or
         single-stop) time. For each request, compatible agents are ranked by their
         expected arrival time from the last (service) node of their current journey.
-        Three tiers are tried in order, stopping at the first agent/tier that
-        satisfies SoC feasibility:
-          1. Some agent can serve the request and reach a (charging-station) CS
-             copy directly afterwards.
-          2. Some agent can first recharge at a CS copy, then serve the request
-             and reach a CS copy again afterwards.
-          3. Some agent can serve the request and reach its own hub (depot)
-             directly afterwards -- tried whenever tiers 1-2 fail, not only when
-             the scenario has no charging stations at all. This is what makes
-             scenarios with zero (or exhausted) charging stations natively
-             supported: a request is feasible for an agent if it can be served
-             from a CS round-trip OR a hub round-trip.
-        If no current agent can serve a request via either round-trips, the caller
+        The following is tried in order, for every agent, until the route is feasible:
+          1. Serve the request; a (charging-station) CS copy is reachable afterwards.
+          2. Recharge at a CS copy first, then serve the request. All reachable stations
+             are tried, the one with the smallest detour first.
+          3. Recharge after the request, and also before it if necessary. This serves
+             requests from which the hub cannot be reached directly.
+          4. Serve the request and reach the hub directly afterwards. This supports
+             scenarios without any (available) charging stations.
+        If no current agent can serve a request, the caller
         (InstanceMaker._build_candidate) grows the fleet by one agent and retries
         from scratch.
 
@@ -118,6 +113,37 @@ class _RouteBuilder:
             NodeName.make_station_dpl_name(dpl_idx, NodeName.index(cs_name))
             for cs_name, (dpl_idx, limit) in self._station_usage.items()
             if dpl_idx <= limit
+        ]
+
+    def _usable_stations(self, a_name: str, taken: str | None = None) -> list[str]:
+        """
+        Available station copies that the agent can use.
+
+        Args:
+            a_name: Agent name.
+            taken: Station copy the agent is about to visit, if any. The next copy of
+                the same station is returned in its place.
+
+        Returns:
+            list[str]: Names of the station copies, at most one per station.
+        """
+        network = self.scenario.network
+        agent = self.scenario.agents[a_name]
+        names = self._available_stations
+        if taken is not None:
+            names.remove(taken)
+            cs_name = network.node(taken).creator
+            next_idx, limit = self._station_usage[cs_name]
+            if next_idx < limit:
+                names.append(
+                    NodeName.make_station_dpl_name(
+                        next_idx + 1, NodeName.index(cs_name)
+                    )
+                )
+        return [
+            f
+            for f in names
+            if agent.can_use_station(self.scenario.stations[network.node(f).creator])
         ]
 
     def _soc_after_passenger_request(
@@ -325,13 +351,7 @@ class _RouteBuilder:
                 soc_min.
         """
         agent = self.scenario.agents[a_name]
-        candidates = [
-            f
-            for f in self._available_stations
-            if agent.can_use_station(
-                self.scenario.stations[self.scenario.network.node(f).creator]
-            )
-        ]
+        candidates = self._usable_stations(a_name)
         candidates.sort(key=lambda f: self.scenario.trip_dist[n_beg, f])
         for f in candidates:
             soc_drop = self.scenario.travel_soc_drop_agent(
@@ -358,88 +378,249 @@ class _RouteBuilder:
         start = journey.node(0)
         start.load_arr = start.load_dep = self._effective_load_beg(a_name, r_name)
 
-    def _insert_request_before_hub(self, a_name: str, r_name: str) -> bool:
+    def _station_visit(self, s_name: str) -> StationSolutionNode:
+        """Visit to a station copy, with a full recharge."""
+        node = self.scenario.network.node(s_name)
+        return StationSolutionNode(
+            name=node.name,
+            type=NodeType.station,
+            location=node.location,
+            cs_name=node.creator,
+            soc_target=1.0,
+        )
+
+    def _insert_before_hub(
+        self,
+        a_name: str,
+        r_name: str,
+        station_before: str | None = None,
+        station_after: str | None = None,
+    ) -> bool:
         """
-        Insert a passenger request's pickup+delivery pair right before a_name's
-        hub visit (delaying its departure first if it's currently unused). Rolls
-        back to the pre-attempt route if the result is infeasible.
+        Insert a request right before a_name's hub visit, optionally with a station
+        visit before and after it. An unused agent also departs as late as possible.
+        Rolls back to the pre-attempt route if the result is infeasible.
 
         Args:
             a_name: Agent name, the journey of this agent is manipulated.
-            r_name: Passenger request name to insert.
+            r_name: Request name to insert.
+            station_before: Station copy to visit right before the request, if any.
+            station_after: Station copy to visit right after the request, if any.
 
         Returns:
             bool: True if the request was inserted feasibly; False otherwise (the
                 journey is left unchanged).
         """
         journey = self.agent_journeys[a_name]
-        if not isinstance(journey, PassengerJourney):
-            raise JourneyFeasibilityError(f"{a_name} cannot serve {r_name}")
-        snapshot = journey.nodes
-        was_unused = journey.is_unused
-        p_node, d_node = self.scenario.network.pickup_delivery_nodes(r_name)
-        ok = journey._insert_request(
-            RequestSolutionNode(
-                name=p_node.name,
-                type=NodeType.pickup,
-                location=p_node.location,
-                request_name=r_name,
-            ),
-            RequestSolutionNode(
-                name=d_node.name,
-                type=NodeType.delivery,
-                location=d_node.location,
-                request_name=r_name,
-            ),
-            -1,
-            -1,
-        )
-        if was_unused:
-            ok = journey._depart_just_in_time()
-        if not ok:
-            self.agent_journeys[a_name] = BaseJourney.new(
-                self.scenario, a_name, snapshot
-            )
-        return ok
-
-    def _insert_freight_stop_before_hub(self, a_name: str, r_name: str) -> bool:
-        """
-        Insert a single freight stop right before a_name's hub visit (delaying
-        its departure first if it's currently unused). Rolls back to the
-        pre-attempt route if the result is infeasible.
-
-        Args:
-            a_name: Agent name, the journey of this agent is manipulated.
-            r_name: Freight-stop request name to insert.
-
-        Returns:
-            bool: True if the stop was inserted feasibly; False otherwise (the
-                journey is left unchanged).
-        """
-        journey = self.agent_journeys[a_name]
-        if not isinstance(journey, FreightJourney):
-            raise JourneyFeasibilityError(f"{a_name} cannot serve {r_name}")
+        network = self.scenario.network
         snapshot = journey.nodes
         was_unused = journey.is_unused
         self._load_if_unused(a_name, r_name)
-        s_node = self.scenario.network.single_node(r_name)
-        ok = journey._insert_freight_stop(
-            RequestSolutionNode(
-                name=s_node.name,
-                type=NodeType.freight,
-                location=s_node.location,
-                request_name=r_name,
-            ),
-            -1,
-        )
+        if station_before is not None:
+            journey._insert_station(self._station_visit(station_before), -1)
+        if isinstance(journey, PassengerJourney):
+            p_node, d_node = network.pickup_delivery_nodes(r_name)
+            journey._insert_request(
+                RequestSolutionNode(
+                    name=p_node.name,
+                    type=NodeType.pickup,
+                    location=p_node.location,
+                    request_name=r_name,
+                ),
+                RequestSolutionNode(
+                    name=d_node.name,
+                    type=NodeType.delivery,
+                    location=d_node.location,
+                    request_name=r_name,
+                ),
+                -1,
+                -1,
+            )
+        elif isinstance(journey, FreightJourney):
+            s_node = network.single_node(r_name)
+            journey._insert_freight_stop(
+                RequestSolutionNode(
+                    name=s_node.name,
+                    type=NodeType.freight,
+                    location=s_node.location,
+                    request_name=r_name,
+                ),
+                -1,
+            )
+        else:
+            raise JourneyFeasibilityError(f"{a_name} cannot serve {r_name}")
+        if station_after is not None:
+            journey._insert_station(self._station_visit(station_after), -1)
+        # each insertion only checks the nodes from its position on, and the start load
+        # of an unused agent can have changed
+        if was_unused or station_before is not None or station_after is not None:
+            journey._full_update(1)
         if was_unused:
-            journey._full_update(1)  # the start load can have changed
-            ok = journey._depart_just_in_time()
-        if not ok:
+            journey._depart_just_in_time()
+        if not journey.is_feasible:
             self.agent_journeys[a_name] = BaseJourney.new(
                 self.scenario, a_name, snapshot
             )
-        return ok
+            return False
+        for s_name in (station_before, station_after):
+            if s_name is not None:
+                self._station_usage[network.node(s_name).creator][0] += 1
+        return True
+
+    def _after_serving(
+        self, a_name: str, n_beg: str, soc_beg: float, r_name: str
+    ) -> tuple[str, float, float] | None:
+        """
+        Compute the state of an agent after serving a request from a given node.
+
+        Args:
+            a_name: Agent name.
+            n_beg: Node the agent leaves from.
+            soc_beg: SoC when leaving.
+            r_name: Request name to be serviced.
+
+        Returns:
+            tuple[str, float, float] | None: (last node of the request, SoC, load), or
+                None if the request cannot be served.
+        """
+        request = self.scenario.requests[r_name]
+        if isinstance(request, PassengerRequest):
+            result = self._soc_after_passenger_request(a_name, n_beg, soc_beg, r_name)
+            load = 0.0
+        else:
+            load_beg = self._effective_load_beg(a_name, r_name)
+            result = self._soc_after_freight_stop(
+                a_name, n_beg, soc_beg, load_beg, r_name
+            )
+            load = load_beg + request.net_load_delta
+        return None if result is None else (*result, load)
+
+    def _can_reach(
+        self, a_name: str, n_beg: str, soc_beg: float, n_end: str, load: float
+    ) -> bool:
+        """Check whether a trip keeps the agent at or above its minimum SoC."""
+        soc_drop = self.scenario.travel_soc_drop_agent(a_name, n_beg, n_end, load)
+        return soc_beg - soc_drop >= self.scenario.agents[a_name].soc_min
+
+    def _stations_before(self, a_name: str, r_name: str) -> list[str]:
+        """
+        Station copies that the agent can visit on the way to a request.
+
+        Args:
+            a_name: Agent name.
+            r_name: Request name to be serviced afterwards.
+
+        Returns:
+            list[str]: Names of the station copies, smallest detour first.
+        """
+        scenario = self.scenario
+        last = self.agent_journeys[a_name].node(-2)
+        if (
+            last.type == NodeType.station
+            and not scenario.limits.allows_consecutive_stations
+        ):
+            return []
+        if isinstance(scenario.requests[r_name], PassengerRequest):
+            load = 0.0
+            first = scenario.network.pickup_delivery_nodes(r_name)[0].name
+        else:
+            load = self._effective_load_beg(a_name, r_name)
+            first = scenario.network.single_node(r_name).name
+        reachable = [
+            f
+            for f in self._usable_stations(a_name)
+            if self._can_reach(a_name, last.name, last.soc_dep, f, load)
+        ]
+        dist = scenario.trip_dist
+        return sorted(reachable, key=lambda f: dist[last.name, f] + dist[f, first])
+
+    def _station_after(
+        self,
+        a_name: str,
+        n_beg: str,
+        soc_beg: float,
+        load: float,
+        station_before: str | None,
+    ) -> str | None:
+        """
+        Station copy with the smallest detour on the way from a request to the hub.
+
+        Args:
+            a_name: Agent name.
+            n_beg: Last node of the request.
+            soc_beg: SoC when leaving it.
+            load: Load when leaving it.
+            station_before: Station copy visited right before the request, if any.
+
+        Returns:
+            str | None: Name of the station copy, or None if there is none from which
+                the hub can be reached.
+        """
+        h_name = self.agent_journeys[a_name].node(-1).name
+        dist = self.scenario.trip_dist
+        return min(
+            (
+                f
+                for f in self._usable_stations(a_name, taken=station_before)
+                if self._can_reach(a_name, n_beg, soc_beg, f, load)
+                and self._can_reach(a_name, f, 1.0, h_name, load)
+            ),
+            key=lambda f: dist[n_beg, f] + dist[f, h_name],
+            default=None,
+        )
+
+    def _serve_after_charging(self, agents: list[str], r_name: str) -> bool:
+        """
+        Insert a request together with one station visit right before it. The first
+        feasible combination of agent and station is used.
+
+        Args:
+            agents: Names of the agents to try, in this order.
+            r_name: Request name to insert.
+
+        Returns:
+            bool: True if the request was inserted; False otherwise.
+        """
+        for a_name in agents:
+            h_name = self.agent_journeys[a_name].node(-1).name
+            for station in self._stations_before(a_name, r_name):
+                state = self._after_serving(a_name, station, 1.0, r_name)
+                if state is None:
+                    continue
+                end, soc, load = state
+                if self._can_reach(
+                    a_name, end, soc, h_name, load
+                ) and self._insert_before_hub(a_name, r_name, station_before=station):
+                    return True
+        return False
+
+    def _serve_then_charge(self, agents: list[str], r_name: str) -> bool:
+        """
+        Insert a request together with a station visit right after it, and another one
+        right before it if necessary. The first feasible combination is used.
+
+        Args:
+            agents: Names of the agents to try, in this order.
+            r_name: Request name to insert.
+
+        Returns:
+            bool: True if the request was inserted; False otherwise.
+        """
+        for a_name in agents:
+            last = self.agent_journeys[a_name].node(-2)
+            for before in (None, *self._stations_before(a_name, r_name)):
+                n_beg, soc_beg = (
+                    (last.name, last.soc_dep) if before is None else (before, 1.0)
+                )
+                state = self._after_serving(a_name, n_beg, soc_beg, r_name)
+                if state is None:
+                    continue
+                after = self._station_after(a_name, *state, station_before=before)
+                if after is not None and self._insert_before_hub(
+                    a_name, r_name, station_before=before, station_after=after
+                ):
+                    return True
+        return False
 
     def _insert_station_before_hub(self, a_name: str) -> bool:
         """
@@ -462,20 +643,12 @@ class _RouteBuilder:
         )
         if s_name is None:
             return False
-        s_node = self.scenario.network.node(s_name)
-        sol_node = StationSolutionNode(
-            name=s_node.name,
-            type=NodeType.station,
-            location=s_node.location,
-            cs_name=s_node.creator,
-            soc_target=1.0,
-        )
-        if not journey._insert_station(sol_node, -1):
+        if not journey._insert_station(self._station_visit(s_name), -1):
             self.agent_journeys[a_name] = BaseJourney.new(
                 self.scenario, a_name, snapshot
             )
             return False
-        self._station_usage[s_node.creator][0] += 1
+        self._station_usage[self.scenario.network.node(s_name).creator][0] += 1
         return True
 
     def _build_dummy_routes(self) -> None:
@@ -596,7 +769,6 @@ class _RouteBuilder:
                     if self.scenario.agents[a_name].can_carry(request.peak_load)
                 ]
                 expected_arrival = _expected_arrival_at_pickup
-                insert_before_hub = self._insert_request_before_hub
 
                 def can_do_then_reach_cs(a_name: str, r_name: str = r_name) -> bool:
                     last = self.agent_journeys[a_name].node(-2)
@@ -619,7 +791,6 @@ class _RouteBuilder:
                     if self.scenario.agents[a_name].can_carry(request.peak_load)
                 ]
                 expected_arrival = _expected_arrival_at_freight_stop
-                insert_before_hub = self._insert_freight_stop_before_hub
 
                 def can_do_then_reach_cs(a_name: str, r_name: str = r_name) -> bool:
                     last = self.agent_journeys[a_name].node(-2)
@@ -644,38 +815,28 @@ class _RouteBuilder:
                 )
 
             r_served = False
-            # tier 1: serve then reach a CS directly
+            # 1. serve, a CS is reachable afterwards
             for a_name in compatible_agents:
                 if not self._available_stations:
                     break
-                if can_do_then_reach_cs(a_name) and insert_before_hub(a_name, r_name):
+                if can_do_then_reach_cs(a_name) and self._insert_before_hub(
+                    a_name, r_name
+                ):
                     r_served = True
                     break
-            # tier 2: recharge at a CS first, then serve and reach a CS again
-            if not r_served and self._available_stations:
-                for a_name in compatible_agents:
-                    snapshot = self.agent_journeys[a_name].nodes
-                    usage = copy.deepcopy(self._station_usage)
-                    if not self._insert_station_before_hub(a_name):
-                        continue
-                    if can_do_then_reach_cs(a_name) and insert_before_hub(
-                        a_name, r_name
-                    ):
-                        r_served = True
-                        break
-                    # recharging did not help: drop the visit, free its CS copy
-                    self.agent_journeys[a_name] = BaseJourney.new(
-                        self.scenario, a_name, snapshot
-                    )
-                    self._station_usage = usage
-            # tier 3: no CS round-trip available (none left, or none exist at
-            # all) -- fall back to reaching the agent's own hub directly.
+            # 2. and 3. recharge before and/or after serving
+            r_served = (
+                r_served
+                or self._serve_after_charging(compatible_agents, r_name)
+                or self._serve_then_charge(compatible_agents, r_name)
+            )
+            # 4. serve, only the agent's own hub is reachable afterwards
             if not r_served:
                 for a_name in compatible_agents:
                     h_name = self.agent_journeys[a_name].node(-1).name
-                    if can_do_then_reach_hub(a_name, h_name) and insert_before_hub(
-                        a_name, r_name
-                    ):
+                    if can_do_then_reach_hub(
+                        a_name, h_name
+                    ) and self._insert_before_hub(a_name, r_name):
                         r_served = True
                         break
             if not r_served:

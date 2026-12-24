@@ -198,3 +198,65 @@ class TestSave:
         scenario = _generate(ProblemContext.VRPL, nr_depots=2).scenario
         with pytest.raises(ValueError, match="one depot"):
             save_evrptw(scenario, tmp_path / "x.txt", True)
+
+
+_HEADER = "StringID Type x y demand ReadyTime DueDate ServiceTime\n"
+_VEHICLE = """
+Q Vehicle fuel tank capacity /70.0/
+C Vehicle load capacity /100.0/
+r fuel consumption rate /1.0/
+g inverse refueling rate /0.5/
+v average Velocity /1.0/
+"""
+
+
+class TestBuiltInAlgorithmChargesOnTheWay:
+    """
+    The battery lasts for 70, and the station nearest to the unused agent is the one at
+    the depot, where charging does not help.
+    """
+
+    @staticmethod
+    def _solve(tmp_path: Path, *locations: str) -> tuple[ProblemInstance, list[str]]:
+        rows = ["D0 d 0 0 0 0 1000 0", "S0 f 0 0 0 0 1000 0", *locations]
+        path = tmp_path / "far.txt"
+        path.write_text(_HEADER + "\n".join(rows) + "\n" + _VEHICLE)
+        instance = load_evrptw(path, nr_agents=1)
+        instance.solution.validate_solution_feasibility()
+        names = instance.scenario.generation_data["source_names"]
+        journey = instance.solution.agent_journeys["agent_1"]
+        visits = [
+            names[instance.scenario.network.node(n.name).creator]
+            for n in journey.nodes[1:-1]
+        ]
+        return instance, visits
+
+    def test_other_station_than_the_nearest(self, tmp_path: Path) -> None:
+        # S2 is nearer to the depot than S1, but lies in the wrong direction
+        instance, visits = self._solve(
+            tmp_path,
+            "S1 f 30 0 0 0 1000 0",
+            "S2 f 0 -20 0 0 1000 0",
+            "C1 c 45 0 10 0 1000 10",
+        )
+        assert visits == ["S1", "C1"]
+        assert instance.solution.solution_info.objective == pytest.approx(90.0)
+
+    def test_same_station_before_and_after(self, tmp_path: Path) -> None:
+        instance, visits = self._solve(
+            tmp_path, "S1 f 50 0 0 0 1000 0", "C1 c 80 0 10 0 1000 10"
+        )
+        assert visits == ["S1", "C1", "S1"]
+        assert instance.solution.solution_info.objective == pytest.approx(160.0)
+
+    def test_station_only_after(self, tmp_path: Path) -> None:
+        # the direct trip takes 55; charging first would miss the window
+        _, visits = self._solve(
+            tmp_path, "S1 f 55 10 0 0 1000 0", "C1 c 55 0 10 0 60 10"
+        )
+        assert visits == ["C1", "S1"]
+
+    def test_station_after_does_not_hide_a_late_request(self, tmp_path: Path) -> None:
+        # as before, but the window closes before the agent can arrive
+        with pytest.raises(SolutionFeasibilityError, match="does not serve every"):
+            self._solve(tmp_path, "S1 f 55 10 0 0 1000 0", "C1 c 55 0 10 0 50 10")

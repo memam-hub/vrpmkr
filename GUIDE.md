@@ -143,8 +143,8 @@ windows. One unit of distance becomes 1 km and one unit of time 1 min, and the o
 is the total distance. Two things are not part of the format and can be set:
 
 - **Number of agents** (`nr_agents`): by default, a small fleet for which the built-in
-  algorithm finds a solution. It solves 39 of the 92 instances of Schneider et al.
-  (2014). For the others, the solution is empty, with one agent per customer.
+  algorithm finds a solution, which it does for all 92 instances of Schneider et al.
+  (2014). If it finds none, the solution is empty, with one agent per customer.
 - **Visits per station** (`station_copies`): 5 by default.
 
 `save_evrptw(scenario, path)` writes `VRPL` or `VRPB` scenarios with one depot. The format
