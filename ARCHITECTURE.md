@@ -183,6 +183,7 @@ Built-in agents, _generated_.
 | Rule | Enforced by |
 |---|---|
 | The same seed and parameters give the same scenario and solution. All randomness comes from `InstanceMaker._rng`. | `tests/regression/test_golden_seeds.py::test_fresh_instance_makers_reproduce_identical_output` |
+| Every request fits into a fixed working day: more requests make an instance denser, not longer. | `tests/unit/test_generator_working_day.py::test_all_requests_fit_into_the_working_day` |
 | Saving an instance to JSON and loading it again loses nothing. | `tests/integration/test_json_persistence.py::test_to_json_from_json_round_trip` |
 | Generated solutions pass `validate_solution_feasibility()`. | `tests/integration/test_generate_one_per_context.py::test_generate_one_succeeds_and_validates` |
 | A failed insertion leaves the journey unchanged. | `tests/unit/test_instance_zero_cs_heuristic.py::test_infeasible_insert_leaves_journey_unchanged` |
@@ -210,6 +211,8 @@ Built-in agents, _generated_.
 
 ## Known limitations
 
+- **Fleet size ignores delays.** The fleet stops growing once capacity, SoC, and drive
+  time are feasible, so many visits can be late, mainly in DARP instances.
 - **Time windows are soft.** Arriving early means waiting, and starting service after
   the window closes is penalized in the objective. Neither the heuristic nor the validator rejects a late visit.
 - **Charging is rare outside `STRESS`.** It depends on the instance size, the fleet, and

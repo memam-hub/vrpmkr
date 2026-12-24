@@ -22,6 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** Request sampling is calibrated against public instances (Solomon 1987,
+  Cordeau 2006), so almost every seed gives a different instance, and nine of the ten
+  golden objectives changed:
+  - All requests fit into a fixed working day (8 h passenger, 10 h freight). Before, each
+    request started 10-40 min after the previous one, so large instances spanned more
+    than a day and needed very large fleets.
+  - Freight windows are 30-60 min (TIGHT) or 60-240 min (LOOSE) wide, and about 75% of
+    the stops have one (`InstanceMaker.freight_window_share`).
+  - Passenger service takes 1 min per passenger.
+- The constructive heuristic serves requests with equal opening times in the order in
+  which they were generated.
 - **BREAKING:** The solution validator now also rejects routes that do not start at the
   agent and end at its depot, start with the wrong SoC, skip service or charging time,
   report too little delay or waiting, never deliver a passenger request, or visit a

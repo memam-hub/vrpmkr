@@ -81,11 +81,7 @@ request creates 2 network nodes (pickup + delivery), a VRP-like (`FREIGHT`)
 request creates 1, so at the same nominal request count a DARP instance would
 have roughly double the graph complexity of a freight one. Freight's
 `"requests"` bounds are set to double the passenger table's at every size to
-compensate; freight also needs a substantially higher `"max_agents"` ceiling
-at `L`+ sizes than a naive doubling would suggest, since more stops need more
-schedule/time-window capacity regardless of how light each one is --
-empirically measured (see `tests/regression/test_golden_seeds.py`'s history
-for the exact numbers), not a rule of thumb.
+compensate. `"max_agents"` is only an upper limit for fleet growth.
 
 Request load (light/medium/heavy) is sampled (rounded-up) as a percentage of a
 reference agent capacity, and that percentage range is also `RequestKind`-specific:
@@ -101,17 +97,23 @@ figures (not just the general "small share of capacity" convention) --
 R101's demand/capacity ratios span 1-14.5%, closely matching the 2-16% range
 above.
 
-Service time and time-window width also differ by `RequestKind`. Passenger's
-service time is continuous-by-load (a fixed boarding overhead plus a
-per-passenger share); freight's is flat per load-class, uniformly sampled
-within each class's range (light 2-5, medium 5-10, heavy 10-20 minutes) --
-matching Solomon's own convention of one flat service time per instance,
-verified directly against R101's data. Freight time windows also get their
-own width range, separate from passenger's (TIGHT 30-45 min, LOOSE 45-90
-min vs. passenger's 10-15/15-30 min) -- grounded in Solomon's
-roughly-constant window-to-scheduling-horizon ratio (~1/23, checked against
-both a short- and long-horizon real instance) applied to freight's own
-`max_drive_time_h`.
+**Working day.** Every request fits into a fixed working day: 8 h for passenger and
+10 h for freight contexts, including the way back to the depot. More requests therefore
+make an instance denser, not longer. The arrival pattern sets the gaps between requests;
+if they run past the end of the day, all of them are moved closer together. Small
+instances can end earlier.
+
+**Time windows.** Passenger windows are 10-15 min (TIGHT) or 15-30 min (LOOSE) wide,
+around the 15 min of the Cordeau (2006) instances. Freight windows are 30-60 min (TIGHT)
+or 60-240 min (LOOSE) wide, i.e., 5-10% or 10-40% of the working day. In the type-1
+instances of Solomon (1987), 80% of the windows cover 4-47% of the horizon. About 75% of
+the freight stops have a window, and the others can be served all day; in Solomon's
+instances, it is 78%. Set `InstanceMaker.freight_window_share` to change this.
+
+**Service time.** Passenger service takes 1 min per passenger, like set b of Cordeau
+(2006). Freight service is flat per load class (light 2-5, medium 5-10, heavy 10-20
+min per operation). That suits freight deliveries; parcel deliveries are much shorter,
+at about 2.5 min per stop.
 
 ## Project Structure
 
@@ -181,20 +183,17 @@ practice, single-depot, across the full size range:
 
 | Size | Mean requests (N) | Mean fleet, TIGHT | Mean fleet, LOOSE |
 |---|---|---|---|
-| XS | ~4 | 1.1 | 1.0 |
-| S | ~7 | 1.0 | 1.2 |
-| M | ~13 | 1.4 | 1.6 |
-| L | ~22 | 3.2 | 5.4 |
-| XL | ~40 | 15.3 | 20.3 |
-| XXL | ~63 | 34.0 | 36.0 |
+| XS | ~4 | 1.3 | 1.2 |
+| S | ~7 | 1.3 | 1.3 |
+| M | ~13 | 1.8 | 1.9 |
+| L | ~23 | 2.4 | 2.6 |
+| XL | ~42 | 4.3 | 4.5 |
+| XXL | ~70 | 7.0 | 6.5 |
 
-Fleet size grows roughly in step with request count through `M`, then climbs
-more steeply from `L` onward -- consistent with more stops needing more
-schedule/time-window capacity regardless of how light each one is (see
-"Instance sizing and demand realism" above). `LOOSE` timing consistently
-needs a somewhat larger fleet than `TIGHT` at the same size: wider windows
-spread requests across a longer effective day, and a single agent's
-`max_drive_time_h` shift can only cover so much of that span.
+Fleet size grows roughly in proportion to the number of requests, since all of them fall
+into the same working day. It does not account for delays: time windows are soft, so the
+fleet stops growing as soon as capacity, SoC, and drive time are feasible, even if many
+visits are late.
 
 
 ## Examples
@@ -213,7 +212,7 @@ directly on the following:
   problems with time window constraints. *Operations Research*, *35*(2),
   254--265. https://doi.org/10.1287/opre.35.2.254 -- the foundational
   VRPTW benchmark family (customer distribution, time-window structure);
-  this project's load-percentage bands and freight time-window widths were
+  this project's load-percentage bands and freight time windows were
   checked directly against real Solomon instance data, not just the general
   convention (see "Instance sizing and demand realism" above).
 - Schneider, M., Stenger, A., & Goeke, D. (2014). The electric
@@ -247,11 +246,15 @@ directly on the following:
   benchmarking. *arXiv*. https://arxiv.org/abs/2603.03230 -- the direct
   inspiration for this project's spatial-family generation approach
   (random/clustered/mixed layouts, a cluster-mix ratio, feasibility
-  screening before accepting an instance). At the time of writing,
-  SynthCharge's methodology is described in the paper but no public code
-  release (PyPI or GitHub) is available -- to our knowledge, our package
-  is the first open-source implementation of this general class of
-  feasibility-screened EV routing instance generator.
+  screening before accepting an instance). To our knowledge, our package is the
+  first open-source implementation of this general class of feasibility-screened EV
+  routing instance generator: it was released on 2026-08-06, before the authors
+  published their own code (https://github.com/Merdo305/SynthCharge_v1.0) on
+  2026-08-27.
+- Cordeau, J.-F. (2006). A branch-and-cut algorithm for the dial-a-ride problem.
+  *Operations Research*, *54*(3), 573--586. https://doi.org/10.1287/opre.1060.0283 --
+  the standard DARP benchmark instances; our passenger time windows and service times
+  follow them.
 - Akbay, M. A., & Blum, C. (2025). EVRPGen: A web-based instance generator
   for the electric vehicle routing problem with road junctions and road types.
   Software Impacts, 25, 100778. https://doi.org/10.1016/j.simpa.2025.100778 --

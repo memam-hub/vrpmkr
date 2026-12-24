@@ -222,6 +222,7 @@ class InstanceMaker:
             ScenarioSize.XXL: 40_000,
             ScenarioSize.CUSTOM: 12_345,
         }
+        self.freight_window_share = 0.75
         self._rng = random.Random(seed)
         self._used_locations: list[tuple[float, float]] = []
         self._type: ScenarioType = ScenarioType.RANDOM
@@ -280,6 +281,21 @@ class InstanceMaker:
                         f"{prefix}[{key}][0]", lo, f"{prefix}[{key}][1]", hi
                     )
         self._size_ranges = copy.deepcopy(value)
+
+    @property
+    def freight_window_share(self) -> float:
+        """
+        Expected share (0 to 1) of freight requests with their own time window. The
+        others can be served all day. Defaults to 0.75, close to the average over the
+        instances of Solomon (1987).
+        """
+        return self._freight_window_share
+
+    @freight_window_share.setter
+    def freight_window_share(self, value: float) -> None:
+        """Setter (with validation) to accept a user-defined share."""
+        Validator.is_between("freight_window_share", value, 0.0, 1.0)
+        self._freight_window_share = value
 
     @property
     def seed_step_by_size(self) -> dict[ScenarioSize, int]:
@@ -710,10 +726,19 @@ class InstanceMaker:
 
         Returns:
             ProblemInstance: The regenerated scenario and its heuristic solution.
+
+        Raises:
+            ValueError: If the file was generated with another freight_window_share.
         """
         with open(file_json, "r", encoding="utf-8") as fh:
             data = json.load(fh)
         g = data["scenario"]["generation_data"]
+        share = g.get("freight_window_share")
+        if share is not None and share != self._freight_window_share:
+            raise ValueError(
+                f"the file was generated with freight_window_share={share}, but this "
+                f"maker uses {self._freight_window_share}"
+            )
         custom_counts = None
         if ScenarioSize(g["size"]) == ScenarioSize.CUSTOM:
             custom_counts = {
@@ -844,6 +869,12 @@ class InstanceMaker:
                     "block_size_m": self.BLOCK_SIZE,
                     "nr_blocks": self._nr_blocks,
                 },
+                "workday_min": self.WORKDAY_MIN[cfg.request_cls.KIND],
+                "freight_window_share": (
+                    self._freight_window_share
+                    if cfg.request_cls is FreightRequest
+                    else None
+                ),
                 "clusters": self._clusters,
                 "mix_ratio": (
                     self._mix_ratio if spec.type == ScenarioType.MIXED else None
@@ -1092,7 +1123,8 @@ class InstanceMaker:
         distance/timing/time-window classes (passenger contexts) or load/time-window
         classes (freight contexts) while keeping random choices inside each class.
         Every request's earliest-service time follows the same arrival-time
-        scheduling (increasing or overlapping sections) regardless of context.
+        scheduling (increasing or overlapping sections) regardless of context, and
+        every request fits into the working day (see WORKDAY_MIN).
 
         Args:
             reference_max_load: Reference capacity (in the context's agent
@@ -1105,24 +1137,43 @@ class InstanceMaker:
         Validator.is_positive("nr_gen", nr_gen)
         arrival = ScenarioArrival(arrival)
         timing = ScenarioTiming(timing)
-        e_starts = self._sample_arrival_times(nr_gen, arrival, timing)
         cfg = PROBLEM_CONTEXT_CONFIG[context]
+        service_end = self._latest_service_end(cfg.request_cls.KIND, driving_cycle)
+        e_starts = self._sample_arrival_times(
+            nr_gen, arrival, timing, service_end - self.LATEST_START_BUFFER_MIN
+        )
         if reference_max_load is None:
             reference_max_load = cfg.agent_cls(location=(0.0, 0.0), node_idx=0).max_load
         if cfg.request_cls is PassengerRequest:
             return self._sample_passenger_requests(
-                nr_gen, timing, driving_cycle, e_starts, reference_max_load
+                nr_gen,
+                timing,
+                driving_cycle,
+                e_starts,
+                reference_max_load,
+                service_end,
             )
         return self._sample_freight_requests(
-            nr_gen, timing, e_starts, cfg.stop_policy, reference_max_load
+            nr_gen, timing, e_starts, cfg.stop_policy, reference_max_load, service_end
         )
 
     def _sample_arrival_times(
-        self, nr_gen: int, arrival: ScenarioArrival, timing: ScenarioTiming
+        self,
+        nr_gen: int,
+        arrival: ScenarioArrival,
+        timing: ScenarioTiming,
+        latest: float,
     ) -> list[float]:
         """
         Sample nr_gen earliest-service times, monotonically increasing or in
-        overlapping chunks.
+        overlapping chunks. If they run past the latest allowed time, all of them are
+        moved closer together, so that they still fit into the working day.
+
+        Args:
+            nr_gen: Number of requests.
+            arrival: Arrival pattern.
+            timing: Timing class, sets the typical gap between requests.
+            latest: Latest allowed earliest-service time (min).
         """
 
         def timing_delay(t_spec: ScenarioTiming) -> float:
@@ -1152,7 +1203,18 @@ class InstanceMaker:
                     current += timing_delay(timing)
                     e_starts.append(current)
             e_starts = e_starts[:nr_gen]
-        return e_starts
+        scale = min(1.0, latest / max(e_starts))
+        return [float(math.floor(e * scale)) for e in e_starts]
+
+    def _latest_service_end(
+        self, request_kind: RequestKind, driving_cycle: DrivingCycle
+    ) -> float:
+        """
+        Latest time (min) at which service may end, so that the agent can still cross
+        the whole grid to its depot within the working day.
+        """
+        diagonal = math.hypot(1.0, 1.0) * self._nr_blocks * self.BLOCK_SIZE
+        return self.WORKDAY_MIN[request_kind] - driving_cycle.time_from_dist(diagonal)
 
     def _sample_tw_class(self, timing: ScenarioTiming) -> RequestTimeWindowClass:
         """
@@ -1174,32 +1236,42 @@ class InstanceMaker:
     ) -> float:
         """
         Sample a RequestKind-specific time-window width (minutes) for a TW class.
-        VRP-like freight time windows (cf. Solomon (1987)) are wider than DARP-like
-        passenger TWs. Also, freight horizon (max_drive_time_h) is meaningfully
-        longer than a DARP shift, so its windows scale up accordingly.
+        See TW_WIDTH_MIN_BY_CLASS.
         """
-        if request_kind == RequestKind.FREIGHT:
-            return float(
-                round(
-                    self._rng.uniform(30, 45)
-                    if req_tw_class == RequestTimeWindowClass.TIGHT
-                    else self._rng.uniform(45, 90)
-                )
-            )
-        return float(
-            round(
-                self._rng.uniform(10, 15)
-                if req_tw_class == RequestTimeWindowClass.TIGHT
-                else self._rng.uniform(15, 30)
-            )
-        )
+        lo, hi = self.TW_WIDTH_MIN_BY_CLASS[request_kind][req_tw_class]
+        return float(round(self._rng.uniform(lo, hi)))
+
+    # Working day (minutes): every request can be served, and its agent can be back at
+    # any depot, within this time. More requests make an instance denser, not longer.
+    WORKDAY_MIN: ClassVar[dict[RequestKind, float]] = {
+        RequestKind.PASSENGER: 480.0,
+        RequestKind.FREIGHT: 600.0,
+    }
+    # Room (minutes) kept after the latest window opening: the longest service (two heavy
+    # freight operations) plus the narrowest LOOSE freight window.
+    LATEST_START_BUFFER_MIN: ClassVar[float] = 100.0
+
+    # Time-window widths (minutes). Passenger windows follow the 15-minute windows of
+    # Cordeau (2006). Freight windows cover 5-10% (TIGHT) and 10-40% (LOOSE) of the
+    # working day, like most type-1 instances of Solomon (1987).
+    TW_WIDTH_MIN_BY_CLASS: ClassVar[
+        dict[RequestKind, dict[RequestTimeWindowClass, tuple[float, float]]]
+    ] = {
+        RequestKind.PASSENGER: {
+            RequestTimeWindowClass.TIGHT: (10.0, 15.0),
+            RequestTimeWindowClass.LOOSE: (15.0, 30.0),
+        },
+        RequestKind.FREIGHT: {
+            RequestTimeWindowClass.TIGHT: (30.0, 60.0),
+            RequestTimeWindowClass.LOOSE: (60.0, 240.0),
+        },
+    }
 
     # Base and scaling parameters for request service times.
-    # DARP-like is continuous-by-load (fixed boarding overhead + share per-passenger)
+    # DARP-like is proportional to the number of passengers, cf. set b of Cordeau (2006).
     # VRP-like is reliant on demand: ~2-5 min for a light parcel up to ~10-20 min
     # for a large delivery.
-    PASSENGER_SERVICE_BASE_MIN: ClassVar[float] = 0.5
-    PASSENGER_SERVICE_PER_PSG_MIN: ClassVar[float] = 0.15
+    PASSENGER_SERVICE_PER_PSG_MIN: ClassVar[float] = 1.0
     FREIGHT_SERVICE_MIN_BY_CLASS: ClassVar[
         dict[RequestLoadClass, tuple[float, float]]
     ] = {
@@ -1250,6 +1322,7 @@ class InstanceMaker:
         driving_cycle: DrivingCycle,
         e_pickups: list[float],
         reference_max_load: float,
+        service_end: float,
     ) -> dict[str, PassengerRequest]:
         """Generate PassengerRequests (DARP-like: two-nodes, pickup + delivery)."""
         req_loads = list(RequestLoadClass)
@@ -1268,17 +1341,10 @@ class InstanceMaker:
                     req_load_class, reference_max_load, RequestKind.PASSENGER
                 )
             )
-            # Service time tied to the actual load (boarding overhead + a
-            # per-passenger share), not a coarse per-class step -- two
-            # "medium" requests with different passenger counts get
-            # proportionally different service times.
-            service = (
-                self.PASSENGER_SERVICE_BASE_MIN
-                + load * self.PASSENGER_SERVICE_PER_PSG_MIN
-            )
+            service = load * self.PASSENGER_SERVICE_PER_PSG_MIN
             p_loc, d_loc = self._sample_request_locations(req_dist_class)
-            e_p = e_pickups[i]
-            l_p = e_p + self._sample_tw_width(req_tw_class, RequestKind.PASSENGER)
+            p_width = self._sample_tw_width(req_tw_class, RequestKind.PASSENGER)
+            d_width = self._sample_tw_width(req_tw_class, RequestKind.PASSENGER)
             travel_pd = driving_cycle.time_from_dist(math.dist(p_loc, d_loc))
             if req_timing_class == RequestTimingClass.EXACT:
                 factor = 1.0
@@ -1286,8 +1352,13 @@ class InstanceMaker:
                 factor = self._rng.uniform(1.2, 1.5)
             else:
                 factor = self._rng.uniform(1.8, 2.5)
-            e_d = float(round(l_p + factor * travel_pd))
-            l_d = e_d + self._sample_tw_width(req_tw_class, RequestKind.PASSENGER)
+            # time from the opening of the pickup window to the closing of the delivery
+            # window; a long trip late in the day is moved forward to fit
+            duration = p_width + math.ceil(factor * travel_pd) + d_width
+            e_p = min(e_pickups[i], float(math.floor(service_end - service - duration)))
+            l_p = e_p + p_width
+            l_d = e_p + duration
+            e_d = l_d - d_width
             request = PassengerRequest(
                 pickup_location=p_loc,
                 delivery_location=d_loc,
@@ -1310,6 +1381,7 @@ class InstanceMaker:
         e_starts: list[float],
         stop_policy: str,
         reference_max_load: float,
+        service_end: float,
     ) -> dict[str, FreightRequest]:
         """
         Generate FreightRequests (single-node, delivery-then-pickup), restricted per
@@ -1345,7 +1417,12 @@ class InstanceMaker:
             return load, service
 
         requests: dict[str, FreightRequest] = {}
-        order = sorted(range(nr_gen), key=lambda i: e_starts[i])
+        # stops without a time window are open all day, i.e., from t = 0
+        has_window = [
+            self._rng.random() < self._freight_window_share for _ in range(nr_gen)
+        ]
+        openings = [e if w else 0.0 for e, w in zip(e_starts, has_window, strict=True)]
+        order = sorted(range(nr_gen), key=lambda i: openings[i])
         pool = 0.0  # running proxy for plausibly-accumulated, not-yet-delivered load
         for i in order:
             req_load_class = req_loads[i % len(req_loads)]
@@ -1367,8 +1444,11 @@ class InstanceMaker:
                 load_delivery, service_delivery = 0.0, 0.0
             pool += load_pickup - load_delivery
             loc = self._random_location()
-            e = e_starts[i]
-            width = self._sample_tw_width(req_tw_class, RequestKind.FREIGHT)
+            e = openings[i]
+            latest = float(math.floor(service_end - service_pickup - service_delivery))
+            if has_window[i]:
+                width = self._sample_tw_width(req_tw_class, RequestKind.FREIGHT)
+                latest = min(latest, e + width)
             request = FreightRequest(
                 location=loc,
                 node_idx=0,
@@ -1377,7 +1457,7 @@ class InstanceMaker:
                 service_time_pickup=service_pickup,
                 service_time_delivery=service_delivery,
                 tw_early=e,
-                tw_late=e + width,
+                tw_late=latest,
             )
             requests[request.make_name(i + 1)] = request
         return requests
