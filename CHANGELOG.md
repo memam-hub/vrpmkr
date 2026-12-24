@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- Larger fleets are allowed for sizes XS to M, and for L in DARP (`max_agents` in
+  `InstanceMaker.size_ranges`). The old limits rejected many instances, most of all in
+  DARP with hard time windows, where size M needed 29 attempts on average and now needs
+  2.4. The same seed gives different instances for these sizes, so nine golden seeds
+  changed.
 - The constructive heuristic tries every reachable station before a request, smallest
   detour first, instead of only the nearest one. If this fails, it also charges after the
   request. It now solves all 92 instances of Schneider et al. (2014), instead of 39.

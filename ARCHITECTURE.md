@@ -163,15 +163,15 @@ growth, not a target.
 <!-- generated:sizes -->
 | Kind | Size | requests | stations | duplicates | max_agents |
 |---|---|---|---|---|---|
-| passenger | XS | 3-6 | 0-1 | 0-1 | 2-3 |
-| passenger | S | 5-8 | 0-2 | 0-1 | 2-4 |
-| passenger | M | 10-15 | 2-3 | 1-3 | 3-6 |
-| passenger | L | 20-25 | 4-5 | 3-4 | 6-12 |
+| passenger | XS | 3-6 | 0-1 | 0-1 | 3-5 |
+| passenger | S | 5-8 | 0-2 | 0-1 | 3-6 |
+| passenger | M | 10-15 | 2-3 | 1-3 | 5-9 |
+| passenger | L | 20-25 | 4-5 | 3-4 | 9-18 |
 | passenger | XL | 30-50 | 4-5 | 4-8 | 10-45 |
 | passenger | XXL | 60-80 | 4-5 | 4-10 | 16-80 |
-| freight | XS | 6-12 | 0-1 | 0-1 | 2-3 |
-| freight | S | 10-16 | 0-2 | 0-1 | 2-4 |
-| freight | M | 20-30 | 2-3 | 1-3 | 3-6 |
+| freight | XS | 6-12 | 0-1 | 0-1 | 3-5 |
+| freight | S | 10-16 | 0-2 | 0-1 | 3-6 |
+| freight | M | 20-30 | 2-3 | 1-3 | 5-9 |
 | freight | L | 40-50 | 5-6 | 9-12 | 25-60 |
 | freight | XL | 60-100 | 6-8 | 13-18 | 70-110 |
 | freight | XXL | 120-160 | 7-9 | 18-24 | 130-180 |
