@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 - **BREAKING:** Request sampling is calibrated against public instances (Solomon 1987,
-  Cordeau 2006), so every seed gives a different instance, and all golden objectives
-  changed:
+  Cordeau 2006), so almost every seed gives a different instance, and nine of the ten
+  golden objectives changed:
   - All requests fit into a fixed working day (8 h passenger, 10 h freight). Before, each
     request started 10-40 min after the previous one, so large instances spanned more
     than a day and needed very large fleets.
