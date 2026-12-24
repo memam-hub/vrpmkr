@@ -21,7 +21,7 @@ class TestPassengerAgentDefaults:
         assert a.load_model.min_load == 0.0
         assert a.battery_capacity_kWh == 77.0
         assert a.mass_no_load == 2500.0
-        assert a.max_drive_time_h == 8.0
+        assert a.max_shift_h == 8.0
         assert a.KIND == AgentKind.PASSENGER
         assert a.LOAD_UNIT_LABEL == "passengers"
 
@@ -30,10 +30,10 @@ class TestPassengerAgentDefaults:
             location=(1.0, 2.0),
             node_idx=3,
             depot_name="depot_9",
-            max_drive_time_h=6.0,
+            max_shift_h=6.0,
         )
         assert a.depot_name == "depot_9"
-        assert a.max_drive_time_h == 6.0
+        assert a.max_shift_h == 6.0
 
 
 class TestFreightAgentDefaults:
@@ -97,7 +97,7 @@ class TestAgentSerialization:
 class TestAgentValidation:
     def test_negative_max_drive_time_raises(self) -> None:
         with pytest.raises(ValueError):
-            PassengerAgent(location=(0.0, 0.0), node_idx=0, max_drive_time_h=-1.0)
+            PassengerAgent(location=(0.0, 0.0), node_idx=0, max_shift_h=-1.0)
 
     def test_soc_min_out_of_range_raises(self) -> None:
         with pytest.raises(ValueError):

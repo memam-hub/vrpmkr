@@ -145,7 +145,7 @@ def agents_block() -> str:
                 f"{agent.max_load:g} {agent.LOAD_UNIT_LABEL}",
                 f"{agent.battery_capacity_kWh:g} kWh",
                 f"{agent.soc_min:g}",
-                f"{agent.max_drive_time_h:g} h",
+                f"{agent.max_shift_h:g} h",
             )
         )
     header = ("Agent", "Max load", "Battery", "Minimum SoC", "Max drive time")

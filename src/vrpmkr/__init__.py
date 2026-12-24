@@ -85,6 +85,7 @@ from .scenario import (
     ObjectiveCostParameters,
     ProblemScenario,
     ScenarioFeasibilityError,
+    ScenarioLimits,
 )
 
 # --- solution: journeys plus solver information ------------------------------
@@ -164,6 +165,7 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "ObjectiveCostParameters",
     "ProblemScenario",
     "ScenarioFeasibilityError",
+    "ScenarioLimits",
     # journey
     "BaseJourney",
     "BaseSolutionNode",

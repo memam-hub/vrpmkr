@@ -2,7 +2,7 @@
 Unit tests for validate_basic_feasibility and validate_solution_feasibility.
 
 Uses hand-built scenarios (via conftest fixtures and local variants) so specific
-violations (SoC, load, time, max_drive_time_h) can be deterministically injected,
+violations (SoC, load, time, max_shift_h) can be deterministically injected,
 rather than relying on the generator to *"happen"* to produce them.
 """
 
@@ -78,7 +78,7 @@ class TestValidateSolutionFeasibilityNegative:
         journey = next(iter(solution.agent_journeys.values()))
         agent = passenger_scenario.agents[next(iter(solution.agent_journeys))]
         journey.node(-1).t_arr = (
-            journey.node(0).t_dep + agent.max_drive_time_h * 60.0 + 1000.0
+            journey.node(0).t_dep + agent.max_shift_h * 60.0 + 1000.0
         )
         with pytest.raises(SolutionFeasibilityError):
             solution.validate_solution_feasibility()

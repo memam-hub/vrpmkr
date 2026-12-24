@@ -39,6 +39,7 @@ from .network import DrivingCycle, Network
 from .scenario import (
     ProblemScenario,
     ScenarioFeasibilityError,
+    ScenarioLimits,
 )
 from .solution import (
     SolutionGenerationError,
@@ -446,6 +447,7 @@ class InstanceMaker:
         agent_pool: list[tuple[BaseAgent, str]] | None = None,
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
+        limits: ScenarioLimits | None = None,
     ) -> ProblemInstance:
         """
         Generate one reproducible instance; a scenario and its heuristic solution.
@@ -492,6 +494,10 @@ class InstanceMaker:
             driving_cycle: Optional. driving cycle override, applied to every agent
                 in the instance. Defaults to DrivingCycle.cadc_urban() for DARP-like
                 DrivingCycle.cadc_freight() for VRP-like contexts.
+            limits: Optional. Hard limits on delay and ride time. Defaults to
+                ScenarioLimits.default(context): up to 15 min of delay for DARP, and
+                soft time windows without a limit for freight. For hard time windows,
+                use ScenarioLimits(max_delay_min=0.0).
 
         Returns:
             ProblemInstance: The generated instance (scenario and heuristic solution).
@@ -553,6 +559,7 @@ class InstanceMaker:
                     agent_pool,
                     station_pool,
                     driving_cycle,
+                    limits,
                 )
             except (
                 InstanceGenerationError,
@@ -579,6 +586,7 @@ class InstanceMaker:
         agent_pool: list[tuple[BaseAgent, str]] | None = None,
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
+        limits: ScenarioLimits | None = None,
     ) -> list[dict[str, Any]]:
         """
         Generate a balanced scenario suite for a single problem context.
@@ -607,6 +615,8 @@ class InstanceMaker:
             agent_pool: Optional list of (agent_template, depot_name) pairs to sample
                 agents from; see generate_one.
             driving_cycle: Optional speed profile override; see generate_one.
+            limits: Optional hard limits on delay and ride time; see generate_one.
+
         Returns:
             list[dict[str, Any]]: Manifest rows, one per generated scenario.
         """
@@ -658,6 +668,7 @@ class InstanceMaker:
                     agent_pool=agent_pool,
                     station_pool=station_pool,
                     driving_cycle=driving_cycle,
+                    limits=limits,
                 )
                 generation_time_s = time.perf_counter() - t0
 
@@ -758,6 +769,7 @@ class InstanceMaker:
             custom_counts=custom_counts,
             context=ProblemContext(g.get("context", ProblemContext.DARP)),
             nr_depots=int(g.get("nr_depots", 1)),
+            limits=ScenarioLimits.from_dict(data["scenario"]["limits"]),
         )
 
     def load_from_json(self, file_json: str | Path) -> ProblemInstance:
@@ -783,6 +795,7 @@ class InstanceMaker:
         agent_pool: list[tuple[BaseAgent, str]] | None = None,
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
+        limits: ScenarioLimits | None = None,
     ) -> ProblemInstance:
         """
         Build one instance (scenario) candidate with its constructive solution.
@@ -799,6 +812,7 @@ class InstanceMaker:
         """
         cfg = PROBLEM_CONTEXT_CONFIG[spec.context]
         driving_cycle = driving_cycle or self._default_driving_cycle(spec.context)
+        limits = limits or ScenarioLimits.default(spec.context)
         counts = self._sample_counts(spec.size, spec.context, custom_counts)
         # Depots/stations are always placed on the full grid, independent of the
         # request spatial family. stress-mode clusters are biased to be far from
@@ -890,6 +904,7 @@ class InstanceMaker:
                     nr_duplicates=nr_duplicates,
                     network=network,
                     generation_data=generation_data,
+                    limits=limits,
                 )
                 return ProblemInstance(scenario=scenario, make_solution_in=True), ""
             except (ScenarioFeasibilityError, SolutionGenerationError) as excp:
@@ -1138,9 +1153,16 @@ class InstanceMaker:
         arrival = ScenarioArrival(arrival)
         timing = ScenarioTiming(timing)
         cfg = PROBLEM_CONTEXT_CONFIG[context]
-        service_end = self._latest_service_end(cfg.request_cls.KIND, driving_cycle)
+        # every agent can reach the first request in time from any depot, and be back at
+        # any depot after the last one before the working day ends
+        longest_trip = self._longest_trip_min(driving_cycle)
+        service_end = self.WORKDAY_MIN[cfg.request_cls.KIND] - longest_trip
         e_starts = self._sample_arrival_times(
-            nr_gen, arrival, timing, service_end - self.LATEST_START_BUFFER_MIN
+            nr_gen,
+            arrival,
+            timing,
+            longest_trip,
+            service_end - self.LATEST_START_BUFFER_MIN,
         )
         if reference_max_load is None:
             reference_max_load = cfg.agent_cls(location=(0.0, 0.0), node_idx=0).max_load
@@ -1162,6 +1184,7 @@ class InstanceMaker:
         nr_gen: int,
         arrival: ScenarioArrival,
         timing: ScenarioTiming,
+        earliest: float,
         latest: float,
     ) -> list[float]:
         """
@@ -1173,6 +1196,7 @@ class InstanceMaker:
             nr_gen: Number of requests.
             arrival: Arrival pattern.
             timing: Timing class, sets the typical gap between requests.
+            earliest: Start of the pattern (min).
             latest: Latest allowed earliest-service time (min).
         """
 
@@ -1203,18 +1227,13 @@ class InstanceMaker:
                     current += timing_delay(timing)
                     e_starts.append(current)
             e_starts = e_starts[:nr_gen]
-        scale = min(1.0, latest / max(e_starts))
-        return [float(math.floor(e * scale)) for e in e_starts]
+        scale = min(1.0, (latest - earliest) / max(e_starts))
+        return [float(math.floor(earliest + e * scale)) for e in e_starts]
 
-    def _latest_service_end(
-        self, request_kind: RequestKind, driving_cycle: DrivingCycle
-    ) -> float:
-        """
-        Latest time (min) at which service may end, so that the agent can still cross
-        the whole grid to its depot within the working day.
-        """
+    def _longest_trip_min(self, driving_cycle: DrivingCycle) -> float:
+        """Travel time (min) across the whole grid, from corner to corner."""
         diagonal = math.hypot(1.0, 1.0) * self._nr_blocks * self.BLOCK_SIZE
-        return self.WORKDAY_MIN[request_kind] - driving_cycle.time_from_dist(diagonal)
+        return driving_cycle.time_from_dist(diagonal)
 
     def _sample_tw_class(self, timing: ScenarioTiming) -> RequestTimeWindowClass:
         """

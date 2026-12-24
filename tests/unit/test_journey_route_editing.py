@@ -3,7 +3,12 @@ insert_*, remove_*, copy) and for ProblemSolution.from_routes."""
 
 import pytest
 
-from vrpmkr import BaseJourney, JourneyFeasibilityError, ProblemSolution
+from vrpmkr import (
+    BaseJourney,
+    JourneyFeasibilityError,
+    ProblemSolution,
+    ScenarioLimits,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -15,6 +20,8 @@ def freight_journey(freight_scenario) -> BaseJourney:
 
 @pytest.fixture
 def passenger_journey(passenger_scenario) -> BaseJourney:
+    # these tests are about positions, also of long shared rides
+    passenger_scenario.limits = ScenarioLimits(max_ride_factor=None)
     return BaseJourney.from_route(passenger_scenario, "agent_1", ["p_1", "d_1"])
 
 

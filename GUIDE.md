@@ -54,11 +54,13 @@ runnable quickstart.
   cycle (`agent.driving_cycle = ...`), overriding the network's nominal one.
   Nonetheless, request time windows are always inferred from the nominal cycle
   for consistent instance generation (cf. `examples/07_driving_cycles.py`).
-- **Realistic duty-cycle constraint.** Agents have a `max_drive_time_h` cap
-  (default: 8h for passenger and 10h for freight) on total elapsed time
-  (workday) after departing from depot. Initial delays are supported to model
-  work shifts, where an agent can idle at its depot to delay the workday start
-  rather than always starting at t=0.
+- **Hard limits per agent.** `max_shift_h` (default: 8h for passenger and 10h for
+  freight agents) limits the total elapsed time after leaving the depot, including
+  waiting and charging. Agents can leave later to start their shift just in time.
+  `max_cost` (default: no limit) limits the cost of dispatch, operation, and charging.
+- **Hard limits per scenario.** `ScenarioLimits` sets the maximum delay and passenger
+  ride time, e.g., `generate_one(..., limits=ScenarioLimits(max_delay_min=0.0))` for
+  hard time windows. See [Limits](#limits).
 - **Dynamic fleet-size growth.** Fleet size is not sampled up front: instances
   start from a minimal fleet and grow it (via exponential-probe + binary
   search over the constructive heuristic's own feasibility outcome) until it
@@ -115,6 +117,21 @@ instances, it is 78%. Set `InstanceMaker.freight_window_share` to change this.
 min per operation). That suits freight deliveries; parcel deliveries are much shorter,
 at about 2.5 min per stop.
 
+### Limits
+
+| | DARP default | Freight default | Meaning |
+|---|---|---|---|
+| `max_delay_min` | 15 | None | How late service may start after its window has closed. None: delays are only penalized (soft windows). 0: hard windows. |
+| `max_ride_factor` | 2.5 | 2.5 (no effect) | Longest time on board, as a multiple of the direct trip. |
+
+The limits hold for every algorithm: journeys report a violation as infeasible, and the
+validator rejects it. The fleet grows until they hold.
+
+Ride time counts from leaving the pickup until service starts at the delivery. It exceeds
+the direct trip if passengers share the vehicle, or if they wait on board until their
+delivery window opens. In the second case, the agent picks the passenger up later, within
+the pickup window. Every generated request can be served within 2.5 times the direct trip.
+
 ## Project Structure
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the modules, the generation pipeline, and
@@ -161,9 +178,9 @@ without paying for a full scenario build.
 
 **Generation efficiency.** Mean number of constructive-heuristic attempts
 before a scenario is accepted as feasible, by spatial family and timing
-regime (marginalized over load class and stress level). Every family stays
-close to a single attempt on average -- generation rarely needs to retry at
-all, even under `TIGHT` time windows:
+regime (marginalized over load class and stress level). An attempt fails if the largest
+allowed fleet (`max_agents`) cannot serve all requests within the limits, which mostly
+happens in small DARP instances:
 
 <p align="center">
   <img src="assets/generation_efficiency.png"
@@ -183,17 +200,16 @@ practice, single-depot, across the full size range:
 
 | Size | Mean requests (N) | Mean fleet, TIGHT | Mean fleet, LOOSE |
 |---|---|---|---|
-| XS | ~4 | 1.3 | 1.2 |
-| S | ~7 | 1.3 | 1.3 |
-| M | ~13 | 1.8 | 1.9 |
-| L | ~23 | 2.4 | 2.6 |
-| XL | ~42 | 4.3 | 4.5 |
-| XXL | ~70 | 7.0 | 6.5 |
+| XS | ~4 | 2.3 | 2.1 |
+| S | ~7 | 3.1 | 2.5 |
+| M | ~12 | 4.1 | 3.8 |
+| L | ~23 | 6.1 | 6.1 |
+| XL | ~42 | 9.5 | 9.3 |
+| XXL | ~70 | 12.3 | 13.3 |
 
-Fleet size grows roughly in proportion to the number of requests, since all of them fall
-into the same working day. It does not account for delays: time windows are soft, so the
-fleet stops growing as soon as capacity, SoC, and drive time are feasible, even if many
-visits are late.
+Fleet size grows a little more slowly than the number of requests, since all of them fall
+into the same working day, and a denser day has fewer gaps. These are DARP instances,
+where the maximum delay of 15 min decides the fleet size.
 
 
 ## Examples
@@ -214,7 +230,7 @@ directly on the following:
   VRPTW benchmark family (customer distribution, time-window structure);
   this project's load-percentage bands and freight time windows were
   checked directly against real Solomon instance data, not just the general
-  convention (see "Instance sizing and demand realism" above).
+  convention (see "Instance Sizing and Demand Specifications" above).
 - Schneider, M., Stenger, A., & Goeke, D. (2014). The electric
   vehicle-routing problem with time windows and recharging stations.
   *Transportation Science*, *48*(4), 500--520.

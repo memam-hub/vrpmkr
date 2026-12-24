@@ -1,7 +1,7 @@
 """
 Regression tests: a broader (context, size, seed) sufficiency sweep.
 
-Guards against the class of bug where a new constraint (like max_drive_time_h)
+Guards against the class of bug where a new constraint (like max_shift_h)
 or a change to request/agent defaults quietly makes some size/context
 combination infeasible for most seeds -- which has happended before.
 Marked slow: intended for nightly CI, not every push (see TESTING_PLAN.md
@@ -24,6 +24,7 @@ from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ScenarioArrival,
+    ScenarioLimits,
     ScenarioSize,
     ScenarioStress,
     ScenarioTiming,
@@ -34,12 +35,16 @@ pytestmark = [pytest.mark.regression, pytest.mark.slow]
 
 FAST_SIZES = [ScenarioSize.XS, ScenarioSize.S, ScenarioSize.M, ScenarioSize.L]
 SEEDS = [1, 2, 3]
+HARD_WINDOWS = ScenarioLimits(max_delay_min=0.0)
 LARGE_SIZE_MAX_ATTEMPTS = 60  # bounded explicitly; see module docstring
 
 
+@pytest.mark.parametrize("limits", [None, HARD_WINDOWS], ids=["default", "hard"])
 @pytest.mark.parametrize("context", list(ProblemContext))
 @pytest.mark.parametrize("size", FAST_SIZES)
-def test_generation_succeeds_for_every_size_context_combo(context, size) -> None:
+def test_generation_succeeds_for_every_size_context_combo(
+    context, size, limits
+) -> None:
     for seed in SEEDS:
         maker = InstanceMaker(seed=seed)
         try:
@@ -51,6 +56,7 @@ def test_generation_succeeds_for_every_size_context_combo(context, size) -> None
                 ScenarioStress.NORMAL,
                 context=context,
                 seed=seed,
+                limits=limits,
             )
         except InstanceGenerationError as exc:
             pytest.fail(
