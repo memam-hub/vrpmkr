@@ -184,6 +184,7 @@ Built-in agents, _generated_.
 | A freight stop delivers before it picks up, and only what is on board. | `tests/regression/test_known_bugs_stay_fixed.py::test_freight_stop_cannot_deliver_more_than_currently_carried` |
 | A visit is late only if its service starts after the window closes. | `tests/regression/test_known_bugs_stay_fixed.py::test_delay_counts_from_service_start_not_service_end` |
 | An agent's drive time counts from its departure, not from `t = 0`. | `tests/regression/test_known_bugs_stay_fixed.py::test_agent_delays_departure_instead_of_clocking_in_at_zero` |
+| Agents only visit stations that they can use (`BaseAgent.can_use_station()`). | `tests/regression/test_known_bugs_stay_fixed.py::test_agents_only_charge_at_compatible_stations` |
 | Scenarios without charging stations are supported. | `tests/integration/test_zero_stations.py::test_zero_station_generation_succeeds_and_validates` |
 | Custom agent classes survive a JSON round trip through the maker's registry. | `tests/integration/test_pluggable_agents.py::test_custom_agent_json_round_trip_via_maker_registry` |
 
@@ -200,8 +201,6 @@ Built-in agents, _generated_.
 
 - **Time windows are soft.** Arriving early means waiting, and starting service after
   the window closes is penalized in the objective. Neither the heuristic nor the validator rejects a late visit.
-- **`compatible_station_kinds` is stored but not enforced.** Neither the heuristic nor
-  the validator checks it, so an agent can be sent to an incompatible station.
 - **The validator does not check how often a station copy is used.**
 - **Charging is rare outside `STRESS`.** It depends on the instance size, the fleet, and
   the solution algorithm.

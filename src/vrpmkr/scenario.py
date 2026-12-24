@@ -300,10 +300,10 @@ class ProblemScenario:
         Validate capacity compatibility and basic energy reachability.
 
         A request is considered reachable for a given agent if it can be served
-        via a CS round-trip (nearest station before/after) OR a hub round-trip
+        via a CS round-trip (nearest compatible station before/after) OR a hub round-trip
         (the agent's own depot before/after, assuming a full charge); relaxing
-        SoC is never an option. With no charging stations at all (station_nodes
-        empty), only the hub round-trip is checked -- this is what makes
+        SoC is never an option. With no compatible charging station at
+        all, only the hub round-trip is checked -- this is what makes
         zero-CS scenarios natively supported: agents that cannot vist any station
         are still feasible as long as every request fits in a single full-charge
         trip from some agent's depot.
@@ -323,7 +323,24 @@ class ProblemScenario:
         Raises:
             ScenarioFeasibilityError: If any request or agent fails the check.
         """
-        station_nodes = [network.single_node(cs).name for cs in stations]
+        # each agent's own stations: only those that it can be replenished at
+        station_nodes = {
+            a_name: [
+                network.single_node(cs_name).name
+                for cs_name, station in stations.items()
+                if agent.can_use_station(station)
+            ]
+            for a_name, agent in agents.items()
+        }
+
+        def _nearest_station(a_name: str, n_name: str) -> str | None:
+            """Return the agent's nearest compatible station to a node, if any."""
+            return min(
+                station_nodes[a_name],
+                key=lambda n: network.dist(n, n_name),
+                default=None,
+            )
+
         for r_name, request in requests.items():
             if isinstance(request, PassengerRequest):
                 load = request.peak_load
@@ -336,20 +353,12 @@ class ProblemScenario:
                     )
                 p_node, d_node = network.pickup_delivery_nodes(r_name)
                 p_name, d_name = p_node.name, d_node.name
-                s_near_p = (
-                    min(station_nodes, key=lambda n: network.dist(n, p_name))
-                    if station_nodes
-                    else None
-                )
-                s_near_d = (
-                    min(station_nodes, key=lambda n: network.dist(d_name, n))
-                    if station_nodes
-                    else None
-                )
                 feasible = False
                 for a_name in a_compatible:
                     agent = agents[a_name]
                     hub_name = network.single_node(agent.depot_name).name
+                    s_near_p = _nearest_station(a_name, p_name)
+                    s_near_d = _nearest_station(a_name, d_name)
                     for n_beg, n_end in ((s_near_p, s_near_d), (hub_name, hub_name)):
                         if n_beg is None or n_end is None:
                             continue  # no CS round-trip possible: skip that option
@@ -383,16 +392,11 @@ class ProblemScenario:
                         f"{r_name} load is incompatible with every agent"
                     )
                 s_name = network.single_node(r_name).name
-                s_near = (
-                    min(station_nodes, key=lambda n: network.dist(n, s_name))
-                    if station_nodes
-                    else None
-                )
                 feasible = False
                 for a_name in a_compatible:
                     agent = agents[a_name]
                     hub_name = network.single_node(agent.depot_name).name
-                    for anchor in (s_near, hub_name):
+                    for anchor in (_nearest_station(a_name, s_name), hub_name):
                         if anchor is None:
                             continue  # no CS round-trip possible: skip that option
                         # assume the round trip starts fully charged (SoC=1.0),
@@ -419,7 +423,7 @@ class ProblemScenario:
                     )
         for a_name, agent in agents.items():
             a_node = network.single_node(a_name).name
-            for node_name in station_nodes:
+            for node_name in station_nodes[a_name]:
                 soc_drop = agent.energy_per_trip(
                     network.segments(a_node, node_name, a_name), 0
                 )

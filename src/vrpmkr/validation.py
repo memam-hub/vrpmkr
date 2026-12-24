@@ -26,7 +26,8 @@ class SolutionFeasibilityError(RuntimeError):
 
 def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
     """
-    Validate route continuity, loads, capacity, SoC, and served requests.
+    Validate route continuity, loads, capacity, SoC, station compatibility, and served
+    requests.
 
     Args:
         tol: Optional. Tolerance for floating-point comparisons. Default is 1e-6.
@@ -82,6 +83,11 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
                 )
             if isinstance(node, StationSolutionNode):
                 station = solution.scenario.stations[node.cs_name]
+                if not agent.can_use_station(station):
+                    raise SolutionFeasibilityError(
+                        f"{a_name} cannot use station kind {station.kind!r} at "
+                        f"{node.name}"
+                    )
                 soc_exp = station.replenish_value(node.soc_arr, node.charge_time)
                 if abs(node.soc_dep - soc_exp) > tol:
                     raise SolutionFeasibilityError(

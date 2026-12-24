@@ -304,7 +304,8 @@ class _RouteBuilder:
         self, a_name: str, n_beg: str, soc_beg: float, load_native: float = 0.0
     ) -> str | None:
         """
-        Return the nearest reachable station with an available copy.
+        Return the nearest reachable station that the agent can use and that has an
+        available copy.
 
         Args:
             a_name: Agent name.
@@ -317,10 +318,17 @@ class _RouteBuilder:
 
         Returns:
             str: Nearest reachable station (if any); None if there are no
-                stations at all, or none are reachable within soc_min.
+                stations at all, or none are both compatible and reachable within
+                soc_min.
         """
         agent = self.scenario.agents[a_name]
-        candidates = self._available_stations
+        candidates = [
+            f
+            for f in self._available_stations
+            if agent.can_use_station(
+                self.scenario.stations[self.scenario.network.node(f).creator]
+            )
+        ]
         candidates.sort(key=lambda f: self.scenario.trip_dist[n_beg, f])
         for f in candidates:
             soc_drop = self.scenario.travel_soc_drop_agent(
