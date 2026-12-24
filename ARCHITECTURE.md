@@ -33,8 +33,9 @@ classDiagram
   ProblemInstance *-- ProblemScenario
   ProblemInstance *-- ProblemSolution
   ProblemSolution --> ProblemScenario : reads
-  ConstructiveHeuristic ..> ProblemSolution : creates
-  ProblemInstance ..> ConstructiveHeuristic : uses
+  SolutionAlgorithm <|-- ConstructiveHeuristic
+  SolutionAlgorithm ..> ProblemSolution : creates
+  ProblemInstance ..> SolutionAlgorithm : solve_with
   ProblemSolution *-- BaseJourney : one per agent
   BaseJourney <|-- PassengerJourney
   BaseJourney <|-- FreightJourney
@@ -48,8 +49,9 @@ classDiagram
 - `ProblemSolution` is data: one journey per agent, plus solver information. Its
   `validate_solution_feasibility()` and `plot_*()` methods are shortcuts to the
   functions in `validation.py` and `plotting.py`.
-- `ConstructiveHeuristic` is the built-in solution algorithm. Nothing else in the package
-  builds routes.
+- `SolutionAlgorithm` is the interface of every solution algorithm.
+  `ConstructiveHeuristic` is the built-in one. `ProblemInstance.solve_with()` runs any of
+  them on a finished instance, validates the result, and stores it.
 - `BaseJourney` is an ordered list of visits. Changing it recomputes time, load, and SoC
   for every later visit.
 
@@ -69,6 +71,7 @@ _Generated._
 | `registry.py` | Registries mapping AGENT_TYPE/STATION_TYPE strings to concrete classes, used to resolve which class to instantiate when deserializing an agent/station from a dict. | `UnknownAgentTypeError`, `UnknownStationTypeError` |
 | `scenario.py` | The problem to solve: agents, requests, stations, depots, and network, with the travel and objective functions, and the learning-feature export. | `ScenarioFeasibilityError`, `ObjectiveComponents`, `ObjectiveCostParameters`, `ProblemScenario` |
 | `solution.py` | The solution to a scenario: one journey per agent, plus solver information. | `SolutionStatus`, `SolutionInfo`, `SolutionGenerationError`, `ProblemSolution` |
+| `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
 | `spec.py` | Scenario vocabulary: sizes, spatial/temporal/stress classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ScenarioStress`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
@@ -88,6 +91,7 @@ flowchart LR
   generator --> solution
   generator --> spec
   instance --> core
+  instance --> journey
   instance --> scenario
   instance --> solution
   instance --> solvers
@@ -95,6 +99,7 @@ flowchart LR
   journey --> core
   journey --> network
   journey -.-> scenario
+  journey --> spec
   network --> core
   plotting --> core
   plotting --> journey
@@ -120,6 +125,7 @@ flowchart LR
   validation --> core
   validation --> journey
   validation --> network
+  validation -.-> scenario
   validation -.-> solution
 ```
 <!-- /generated -->
@@ -184,6 +190,9 @@ Built-in agents, _generated_.
 | A freight stop delivers before it picks up, and only what is on board. | `tests/regression/test_known_bugs_stay_fixed.py::test_freight_stop_cannot_deliver_more_than_currently_carried` |
 | A visit is late only if its service starts after the window closes. | `tests/regression/test_known_bugs_stay_fixed.py::test_delay_counts_from_service_start_not_service_end` |
 | An agent's drive time counts from its departure, not from `t = 0`. | `tests/regression/test_known_bugs_stay_fixed.py::test_agent_delays_departure_instead_of_clocking_in_at_zero` |
+| `solve_with()` never changes the scenario, and the same routes get the same objective whichever algorithm returns them. | `tests/integration/test_pluggable_algorithms.py::test_routes_alone_reproduce_the_built_in_solution` |
+| An infeasible result is rejected, and the previous solution is kept. | `tests/integration/test_pluggable_algorithms.py::test_infeasible_result_is_rejected_and_the_old_solution_kept` |
+| The validator does not trust the algorithm: it checks every rule itself. | `tests/unit/test_validation_rejects_malformed_solutions.py::test_broken_rule_is_rejected` |
 | Agents only visit stations that they can use (`BaseAgent.can_use_station()`). | `tests/regression/test_known_bugs_stay_fixed.py::test_agents_only_charge_at_compatible_stations` |
 | Scenarios without charging stations are supported. | `tests/integration/test_zero_stations.py::test_zero_station_generation_succeeds_and_validates` |
 | Custom agent classes survive a JSON round trip through the maker's registry. | `tests/integration/test_pluggable_agents.py::test_custom_agent_json_round_trip_via_maker_registry` |
@@ -191,7 +200,9 @@ Built-in agents, _generated_.
 ## Design decisions
 
 - **Fleet size is an outcome, not an input.** The heuristic's success decides how many
-  agents a scenario gets, so the scenario depends on the solution algorithm.
+  agents a scenario gets. Only the built-in algorithm does this, so that a seed gives the
+  same scenario for every algorithm. It is a deliberately simple baseline: other
+  algorithms may leave agents unused.
 - **Energy use is computed on demand.** Agents are pluggable and may use any consumption
   formula, so only distances and times are precomputed.
 - **Agents and stations are interfaces.** Other modules use only the `BaseAgent` and
@@ -201,6 +212,5 @@ Built-in agents, _generated_.
 
 - **Time windows are soft.** Arriving early means waiting, and starting service after
   the window closes is penalized in the objective. Neither the heuristic nor the validator rejects a late visit.
-- **The validator does not check how often a station copy is used.**
 - **Charging is rare outside `STRESS`.** It depends on the instance size, the fleet, and
   the solution algorithm.

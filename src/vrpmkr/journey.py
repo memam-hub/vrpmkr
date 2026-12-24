@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import copy
 from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
 from dataclasses import InitVar, asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-from .core import AgentKind
-from .network import NodeType
+from .core import AgentKind, FreightRequest
+from .network import NetworkNode, NodeType
+from .spec import PROBLEM_CONTEXT_CONFIG
 
 if TYPE_CHECKING:
     from .scenario import ProblemScenario
@@ -168,7 +170,9 @@ class BaseJourney(ABC):
             delivery node names and their respective indices are stored.
         _stations: Dict of currently visited stations. For each station, its index
             in the agent route is stored.
+        _feasible: Result of the last route propagation.
     Properties:
+        is_feasible: True if capacity, SoC, and drive time hold along the route.
         is_unused: True if route does not serve any requests; False otherwise.
         is_valid: A preliminary check if the route passes basic validity.
         assigned_requests: List of currently served requests.
@@ -184,6 +188,17 @@ class BaseJourney(ABC):
     _nodes: list[SolutionNode] = field(init=False, default_factory=list)
     _requests: dict[str, dict[str, int]] = field(init=False, default_factory=dict)
     _stations: dict[str, int] = field(init=False, default_factory=dict)
+    _feasible: bool = field(init=False, default=True)
+
+    @property
+    def is_feasible(self) -> bool:
+        """
+        True if capacity, SoC, and drive time hold along the route, as of its last
+        change. A journey created from given nodes (e.g., loaded from a file) counts as
+        feasible until it is changed. Late visits do not count, as time windows are
+        soft. A complete solution is checked by validation.validate_solution.
+        """
+        return self._feasible
 
     @property
     def is_unused(self) -> bool:
@@ -270,6 +285,256 @@ class BaseJourney(ABC):
         return target_cls(
             scenario_in=scenario_in, agent_name_in=agent_name_in, nodes_in=nodes_in
         )
+
+    @classmethod
+    def from_route(
+        cls,
+        scenario: ProblemScenario,
+        agent_name: str,
+        visits: Sequence[str],
+        *,
+        t_dep: float | None = None,
+        load: float | None = None,
+        soc_targets: Mapping[str, float] | None = None,
+    ) -> BaseJourney:
+        """
+        Build a journey from the node names that an agent visits, in order. Times, loads,
+        and SoC are computed. The result can be infeasible; see is_feasible.
+
+        Args:
+            scenario: The problem scenario.
+            agent_name: The agent name.
+            visits: Names of the visited network nodes, without the agent's start and
+                its depot, which are added.
+            t_dep: Optional. Departure time (min) from the start. Defaults to just in
+                time for the first request.
+            load: Optional. Load when leaving the start. Defaults to the start_load of
+                the problem context (see ProblemContextConfig); for "as_needed", to
+                the smallest load that covers every delivery on the route.
+            soc_targets: Optional. Desired SoC on departure per visited station node.
+                Defaults to a full charge.
+
+        Raises:
+            JourneyFeasibilityError: If the visits are malformed: a repeated node, an
+                agent or depot node, or a passenger request that is not picked up and
+                then delivered.
+        """
+        network = scenario.network
+        nodes = [network.node(name) for name in visits]
+        cls._check_visits(nodes)
+        agent = scenario.agents[agent_name]
+        if load is None:
+            load = cls._default_start_load(scenario, agent_name, nodes)
+        a_node = network.single_node(agent_name)
+        hub = network.single_node(agent.depot_name)
+        targets = soc_targets or {}
+        start = InitialSolutionNode(
+            name=a_node.name,
+            type=NodeType.initial,
+            location=a_node.location,
+            t_dep=t_dep or 0.0,
+            load_arr=load,
+            load_dep=load,
+            soc_arr=agent.soc_beg,
+            soc_dep=agent.soc_beg,
+        )
+        final = FinalSolutionNode(
+            name=hub.name, type=NodeType.final, location=hub.location
+        )
+        middle: list[SolutionNode] = [
+            StationSolutionNode(
+                name=n.name,
+                type=n.type,
+                location=n.location,
+                cs_name=n.creator,
+                soc_target=targets.get(n.name, 1.0),
+            )
+            if n.type == NodeType.station
+            else RequestSolutionNode(
+                name=n.name, type=n.type, location=n.location, request_name=n.creator
+            )
+            for n in nodes
+        ]
+        journey = cls.new(scenario, agent_name, [start, *middle, final])
+        feasible = journey._full_update(1)
+        first = next(
+            (n for n in journey._nodes if isinstance(n, RequestSolutionNode)), None
+        )
+        if t_dep is None and first is not None and first.t_wtg > 0.0:
+            journey._nodes[0].t_dep = first.t_wtg  # wait at the start instead
+            feasible = journey._full_update(1)
+        journey._feasible = (
+            feasible
+            and journey.is_valid
+            and agent.can_carry(load)
+            and all(
+                agent.can_use_station(scenario.stations[n.creator])
+                for n in nodes
+                if n.type == NodeType.station
+            )
+        )
+        return journey
+
+    @staticmethod
+    def _check_visits(nodes: Sequence[NetworkNode]) -> None:
+        """Raise JourneyFeasibilityError if from_route cannot use the visits."""
+        position = {n.name: i for i, n in enumerate(nodes)}
+        if len(position) != len(nodes):
+            raise JourneyFeasibilityError("a node is visited more than once")
+        pickups: dict[str, int] = {}
+        deliveries: dict[str, int] = {}
+        for i, n in enumerate(nodes):
+            if n.type in (NodeType.initial, NodeType.final):
+                raise JourneyFeasibilityError(f"{n.name} is not a request or station")
+            if n.type == NodeType.pickup:
+                pickups[n.creator] = i
+            elif n.type == NodeType.delivery:
+                deliveries[n.creator] = i
+        for r_name in pickups.keys() | deliveries.keys():
+            if pickups.get(r_name, len(nodes)) > deliveries.get(r_name, -1):
+                raise JourneyFeasibilityError(
+                    f"{r_name} must be picked up and then delivered"
+                )
+
+    @staticmethod
+    def _default_start_load(
+        scenario: ProblemScenario, agent_name: str, nodes: Sequence[NetworkNode]
+    ) -> float:
+        """Return the start load that the problem context asks for (see from_route)."""
+        policy = PROBLEM_CONTEXT_CONFIG[scenario.spec.context].start_load
+        if policy == "empty":
+            return 0.0
+        max_load = scenario.agents[agent_name].max_load
+        if policy == "full":
+            return max_load
+        needed = on_board = 0.0
+        for n in nodes:
+            request = scenario.requests.get(n.creator)
+            if isinstance(request, FreightRequest):
+                needed = max(needed, request.load_delivery - on_board)
+                on_board += request.net_load_delta
+        return min(needed, max_load)
+
+    def copy(self) -> BaseJourney:
+        """Return an independent copy that shares the scenario."""
+        journey = self.new(self._scenario, self._agent_name, self._nodes)
+        journey._feasible = self._feasible
+        return journey
+
+    def insert_request(
+        self, r_name: str, idx: int, delivery_idx: int | None = None
+    ) -> bool:
+        """
+        Insert a request before the given position in route, if the result is feasible.
+        The departure time and start load are chosen again, as in from_route.
+
+        Args:
+            r_name: Name of the request.
+            idx: Position in route, from 1 (first visit) to -1 (last, before the depot).
+            delivery_idx: Optional. For a passenger request, the position before which
+                it is delivered, also counted in the current route. Defaults to idx:
+                directly after the pickup.
+
+        Returns:
+            bool: True if the request was inserted; False if the result would be
+                infeasible (the journey is left unchanged).
+        """
+        if r_name in self._requests:
+            raise JourneyFeasibilityError(f"{r_name} is already served")
+        visits = self.route[1:-1]
+        i = self._visit_position(idx)
+        if isinstance(self._scenario.requests[r_name], FreightRequest):
+            visits.insert(i, self._scenario.network.single_node(r_name).name)
+        else:
+            pickup, delivery = self._scenario.network.pickup_delivery_nodes(r_name)
+            j = i if delivery_idx is None else self._visit_position(delivery_idx)
+            if j < i:
+                raise JourneyFeasibilityError(f"{r_name} is delivered before pickup")
+            visits.insert(j, delivery.name)
+            visits.insert(i, pickup.name)
+        return self._replace_visits(visits)
+
+    def insert_station(self, name: str, idx: int, soc_target: float = 1.0) -> bool:
+        """
+        Insert a station visit before the given position in route, if the result is
+        feasible. The departure time and start load are chosen again, as in from_route.
+
+        Args:
+            name: Name of the station node, i.e., of one copy (see
+                Network.station_copies).
+            idx: Position in route, from 1 (first visit) to -1 (last, before the depot).
+            soc_target: Optional. Desired SoC on departure. Defaults to a full charge.
+
+        Returns:
+            bool: True if the visit was inserted; False if the result would be
+                infeasible (the journey is left unchanged).
+        """
+        if self._scenario.network.node(name).type != NodeType.station:
+            raise JourneyFeasibilityError(f"{name} is not a station")
+        visits = self.route[1:-1]
+        visits.insert(self._visit_position(idx), name)
+        return self._replace_visits(visits, {name: soc_target})
+
+    def remove_request(self, r_name: str) -> bool:
+        """
+        Remove a request, if the result is feasible. The departure time and start load
+        are chosen again, as in from_route.
+
+        Args:
+            r_name: Name of the request.
+
+        Returns:
+            bool: True if the request was removed; False if the result would be
+                infeasible (the journey is left unchanged).
+        """
+        if r_name not in self._requests:
+            raise JourneyFeasibilityError(f"{r_name} is not served")
+        removed = self._requests[r_name]
+        return self._replace_visits([n for n in self.route[1:-1] if n not in removed])
+
+    def remove_station(self, name: str) -> bool:
+        """
+        Remove a station visit, if the result is feasible. The departure time and start
+        load are chosen again, as in from_route.
+
+        Args:
+            name: Name of the station node, as in visited_stations.
+
+        Returns:
+            bool: True if the visit was removed; False if the result would be infeasible
+                (the journey is left unchanged).
+        """
+        if name not in self._stations:
+            raise JourneyFeasibilityError(f"{name} is not visited")
+        return self._replace_visits([n for n in self.route[1:-1] if n != name])
+
+    def _visit_position(self, idx: int) -> int:
+        """Return the position among the visits (without the start) of a route index."""
+        position = self._fix_idx(idx) - 1
+        if not 0 <= position <= len(self._nodes) - 2:
+            raise IndexError(
+                f"route index {idx} is not between the start and the depot"
+            )
+        return position
+
+    def _replace_visits(
+        self, visits: list[str], soc_targets: Mapping[str, float] | None = None
+    ) -> bool:
+        """Switch to the given visits if feasible; keep other stations' SoC targets."""
+        targets = {
+            n.name: n.soc_target
+            for n in self._nodes
+            if isinstance(n, StationSolutionNode)
+        }
+        targets |= soc_targets or {}
+        new = self.from_route(
+            self._scenario, self._agent_name, visits, soc_targets=targets
+        )
+        if not new.is_feasible:
+            return False
+        self._nodes, self._requests = new._nodes, new._requests
+        self._stations, self._feasible = new._stations, new._feasible
+        return True
 
     def _fix_idx(self, idx: int) -> int:
         """
@@ -359,7 +624,11 @@ class BaseJourney(ABC):
             )
             n_curr.load_arr = n_prev.load_dep
             n_curr.soc_arr = n_prev.soc_dep - self._scenario.travel_soc_drop_agent(
-                a_name, n_prev.name, n_curr.name, n_prev.load_dep
+                # a negative load is already infeasible (see can_carry below)
+                a_name,
+                n_prev.name,
+                n_curr.name,
+                max(0.0, n_prev.load_dep),
             )
             if (n_curr.soc_arr - tol) < self._agent.soc_min:
                 soc_feasible = False
@@ -414,7 +683,8 @@ class BaseJourney(ABC):
             bool: True if route is SoC feasible after propagation; False otherwise.
         """
         self._refresh_indices(i_beg)
-        return self._update_route(i_beg, tol)
+        self._feasible = self._update_route(i_beg, tol)
+        return self._feasible
 
     def _remove_request(self, r_name: str) -> tuple[bool, bool]:
         """

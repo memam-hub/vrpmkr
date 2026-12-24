@@ -6,14 +6,16 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 from dataclasses import InitVar, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .core import BaseAgent, BaseStation
+from .journey import BaseJourney
 from .scenario import ProblemScenario
-from .solution import ProblemSolution
-from .solvers import ConstructiveHeuristic
+from .solution import ProblemSolution, SolutionStatus
+from .solvers import ConstructiveHeuristic, SolutionAlgorithm
 from .spec import ScenarioSize
 
 
@@ -75,7 +77,53 @@ class ProblemInstance:
             )
         self.solution.scenario = self.scenario
         self.solution.solution_info = copy.deepcopy(solution_in.solution_info)
-        self.solution.agent_journeys = copy.deepcopy(solution_in.agent_journeys)
+        self.solution.agent_journeys = {
+            a_name: BaseJourney.new(self.scenario, a_name, journey.nodes)
+            for a_name, journey in solution_in.agent_journeys.items()
+        }
+
+    def solve_with(self, algorithm: SolutionAlgorithm) -> ProblemSolution:
+        """
+        Solve the scenario with the given algorithm, validate the result, and store it as
+        the instance solution. The scenario, including its fleet, is not changed. If
+        anything fails, the previous solution is kept.
+
+        The objective is always recomputed, so that algorithms are compared on equal
+        terms, and the solver name and solution time are recorded. An Unknown status
+        becomes Feasible; any other status and the bounds are kept as given.
+
+        Args:
+            algorithm: The solution algorithm, built-in or custom.
+
+        Returns:
+            ProblemSolution: The stored solution.
+
+        Raises:
+            InstanceCompatibilityError: If the algorithm does not support the scenario,
+                or returns a solution to another one.
+            SolutionGenerationError: If the algorithm finds no feasible solution.
+            SolutionFeasibilityError: If the returned solution is infeasible.
+        """
+        if not algorithm.supports(self.scenario):
+            raise InstanceCompatibilityError(
+                f"{algorithm.name} does not support {self.scenario.spec.name}"
+            )
+        t_beg = time.perf_counter()
+        solution = algorithm.solve(self.scenario)
+        solution_time = time.perf_counter() - t_beg
+        if solution.scenario is not self.scenario:
+            raise InstanceCompatibilityError(
+                f"{algorithm.name} returned a solution to another scenario"
+            )
+        solution.validate_solution_feasibility()
+        info = solution.solution_info
+        info.objective, _, _ = self.scenario.evaluate_objective(solution.agent_journeys)
+        info.solver_name = algorithm.name
+        info.solution_time = solution_time
+        if info.status == SolutionStatus.UNKNOWN:
+            info.status = SolutionStatus.FEASIBLE
+        self.solution = solution
+        return solution
 
     def plot(self, outdir: str | Path, legend: bool | None = None) -> dict[str, str]:
         """

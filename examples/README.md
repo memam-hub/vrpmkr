@@ -26,6 +26,7 @@ instead.
 | 09 | `09_json_persistence.py` | Saving/loading a full instance (scenario + solution) to/from JSON. |
 | 10 | `10_learning_features_export.py` | `to_learning_features()`: a flat, normalized export for learning-based (neural) solvers. |
 | 11 | `11_pluggable_agents.py` | Fully custom (non-electric!) agent and station classes, `InstanceMaker` context binding, class registration, `link_agent_stations`, and JSON round-tripping of custom classes. |
-| 12 | `12_pyvrp_roundtrip.py` | Generate an instance, solve it with [PyVRP](https://github.com/PyVRP/PyVRP), import the solution back, and plot it with our own methods. Requires the optional `pyvrp` package (`pip install pyvrp`) -- not a dependency of this package. |
+| 12 | `12_pyvrp_roundtrip.py` | An external solver as a solution algorithm: solve an instance with [PyVRP](https://github.com/PyVRP/PyVRP), validate the result, and plot it with our own methods. Requires the optional `pyvrp` package (`pip install pyvrp`) -- not a dependency of this package. |
+| 13 | `13_custom_algorithm.py` | Your own solution algorithm: `SolutionAlgorithm`, `ProblemInstance.solve_with()`, and changing routes with `insert_request()`/`remove_request()` in a small local search. |
 
 Each script's docstring explains the specific API it exercises in more detail.

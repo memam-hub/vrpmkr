@@ -25,6 +25,11 @@ runnable quickstart.
   a VW E-Crafter-like delivery truck), or supply your own pool of
   `(agent_template, depot_name)` pairs to mix vehicle models/capacities and
   control dispatching depots.
+- **Pluggable solution algorithms.** Subclass `SolutionAlgorithm`, implement
+  `solve(scenario)`, and run it with `ProblemInstance.solve_with(algorithm)`. The result
+  is validated, and the objective is computed the same way for every algorithm. See
+  `examples/13_custom_algorithm.py`, and `examples/12_pyvrp_roundtrip.py` for an
+  external solver.
 - **Multiple replenishment kinds.** Beyond SoC-curve `ChargingStation`,
   built-in `BatterySwapStation` (near-fixed swap duration, resets to full)
   and `RefuelStation` (near-instant, proportional) cover other

@@ -42,7 +42,7 @@ dev = [
     "mypy>=2.5,<2.6",
 ]
 examples = [
-    "pyvrp>=0.13",  # only examples/12_pyvrp_roundtrip.py needs this
+    "pyvrp>=0.14",  # only examples/12_pyvrp_roundtrip.py needs this
 ]
 
 [project.urls]

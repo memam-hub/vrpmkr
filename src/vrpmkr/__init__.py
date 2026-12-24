@@ -96,7 +96,7 @@ from .solution import (
 )
 
 # --- solvers: solution algorithms -----------------------------------------------
-from .solvers import ConstructiveHeuristic
+from .solvers import ConstructiveHeuristic, SolutionAlgorithm
 
 # --- spec: scenario vocabulary, contexts, and specification ------------------
 from .spec import (
@@ -187,6 +187,7 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "ProblemInstance",
     # solvers
     "ConstructiveHeuristic",
+    "SolutionAlgorithm",
     # generator
     "InstanceGenerationError",
     "InstanceMaker",

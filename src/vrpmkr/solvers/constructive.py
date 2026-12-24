@@ -28,10 +28,13 @@ from ..solution import (
     SolutionStatus,
 )
 from ..spec import PROBLEM_CONTEXT_CONFIG
+from .base import SolutionAlgorithm
 
 
-class ConstructiveHeuristic:
+class ConstructiveHeuristic(SolutionAlgorithm):
     """Greedy insertion of requests, in order of their earliest service time."""
+
+    name = "Constructive"
 
     def solve(self, scenario: ProblemScenario) -> ProblemSolution:
         """
@@ -722,7 +725,9 @@ class _RouteBuilder:
         return ProblemSolution(
             scenario=self.scenario,
             solution_info=SolutionInfo(
-                status=SolutionStatus.FEASIBLE, objective=objective
+                status=SolutionStatus.FEASIBLE,
+                objective=objective,
+                solver_name=ConstructiveHeuristic.name,
             ),
             agent_journeys=self.agent_journeys,
         )
