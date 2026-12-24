@@ -101,6 +101,8 @@ for the full index.
   vehicle/station classes round-trip through JSON with a dedicated registry.
 - **Pluggable solution algorithms** -- run your own algorithm on any instance and
   compare it with the built-in heuristic on equal terms.
+- **Street maps** -- optional generated road networks (grid city, old European
+  town, small town) with fastest routes instead of straight lines
 - **Physics-based energy modeling** -- a linearized, load-aware battery
   discharge model plus configurable driving cycles and charging.
 - **Dynamic fleet-size growth** -- no fixed fleet count sampled up front; the

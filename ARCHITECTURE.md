@@ -75,6 +75,8 @@ _Generated._
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
 | `spec.py` | Scenario vocabulary: sizes, spatial/temporal/stress classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ScenarioStress`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
+| `street_presets.py` | Procedural street maps: a large grid city, an old European town, and a small town. | `StreetPreset` |
+| `streets.py` | Street maps: road networks, and the fastest routes on them. | `RoadClass`, `Street`, `StreetPosition`, `StreetRoute`, `StreetMap` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
 
@@ -98,6 +100,8 @@ flowchart LR
   generator --> scenario
   generator --> solution
   generator --> spec
+  generator --> street_presets
+  generator --> streets
   instance --> core
   instance --> journey
   instance --> scenario
@@ -109,6 +113,7 @@ flowchart LR
   journey -.-> scenario
   journey --> spec
   network --> core
+  network --> streets
   plotting --> core
   plotting --> journey
   plotting --> network
@@ -130,6 +135,9 @@ flowchart LR
   solvers --> solution
   solvers --> spec
   spec --> core
+  street_presets --> core
+  street_presets --> streets
+  streets --> core
   validation --> core
   validation --> journey
   validation --> network
@@ -209,6 +217,8 @@ Built-in agents, _generated_.
 | Scenarios without charging stations are supported. | `tests/integration/test_zero_stations.py::test_zero_station_generation_succeeds_and_validates` |
 | Custom agent classes survive a JSON round trip through the maker's registry. | `tests/integration/test_pluggable_agents.py::test_custom_agent_json_round_trip_via_maker_registry` |
 | Loading an E-VRPTW file and saving it again loses nothing; what the format cannot express is never dropped silently. | `tests/integration/test_evrptw_format.py::test_exact_round_trip` |
+| With a street map, every location is on a street, and distances and times are those of the fastest route. | `tests/integration/test_street_maps.py::test_every_location_and_trip_is_on_the_streets` |
+| Generated streets only meet at crossings, and every crossing can be reached from all others. | `tests/unit/test_streets.py::test_streets_only_meet_at_crossings` |
 
 ## Design decisions
 
@@ -224,15 +234,22 @@ Built-in agents, _generated_.
 - **Limits belong to the problem, not to the algorithm.** `ScenarioLimits` is part of the
   scenario, so every algorithm has to respect the same rules. Hard time windows are a
   maximum delay of 0, not a separate mode.
+- **Streets set the speed.** On a street map, all agents travel at the average speed of
+  each kind of road, and driving cycles have no effect. The speeds are assumptions
+  (`_SPEED_KM_H` in `streets.py`), chosen so that average travel times in the two cities
+  are close to those of the urban driving cycle in straight lines.
+- **An instance file contains its street map, not the distances.** They are computed again
+  when loading, so that the two can never disagree.
 
 ## Known limitations
 
+- **Turns cost no time,** and an agent can leave a stop in either direction of a two-way
+  street.
+- **Demand ignores the street map.** Locations are sampled as before and then moved to the
+  nearest street, so the center of a town does not attract more requests.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),
   the fleet stops growing once capacity, SoC, and shift are feasible, even if visits are
   late.
-- **Small fleets are capped tightly.** Up to size M (DARP: up to L), `max_agents` often
-  decides whether an attempt succeeds, mainly with hard time windows. Failed attempts are
-  resampled, which favors instances that are easier to serve.
 - **Charging is rare outside `STRESS`,** and in DARP also with it, as the limits lead to
   larger fleets that drive less each. It depends on the instance size, the fleet, and
   the solution algorithm.

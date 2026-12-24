@@ -27,6 +27,7 @@ from .core import (
     FreightRequest,
     Validator,
 )
+from .streets import StreetMap
 
 
 @dataclass
@@ -416,7 +417,8 @@ class NetworkNode:
         Create a NetworkNode from a Dict (e.g., loaded from json).
         Expected keys match the dataclass field names.
         """
-        return cls(**data)
+        x, y = data["location"]  # a list if loaded from json
+        return cls(**{**data, "location": (x, y)})
 
     def to_dict(self) -> dict:
         """
@@ -437,6 +439,7 @@ class Network:
         times_min: None | np.ndarray = None,
         driving_cycle: None | DrivingCycle = None,
         agents: dict[str, BaseAgent] | None = None,
+        streets: StreetMap | None = None,
     ) -> None:
         """
         Initialize network from a given list of nodes and, optionally, from distances
@@ -460,9 +463,13 @@ class Network:
                 nothing extra; agents sharing an identical override cycle share one
                 precomputed table, not one per agent -- most fleets have only a
                 handful of distinct cycles even at large fleet sizes.
+            streets (optional): Street map. Distances and times are then those of the
+                fastest routes on it, and every agent travels at the speed of the roads:
+                driving cycles, including those of the agents, have no effect.
 
         Raises:
-            ValueError: If node indices or data matrices are invalid.
+            ValueError: If node indices or data matrices are invalid, or if streets are
+                combined with distances, times, or a driving cycle.
         """
 
         def _check_node_indices(nodes: list[NetworkNode]) -> np.ndarray:
@@ -521,7 +528,18 @@ class Network:
                 raise ValueError(f"Undefined node type {n.type}")
         self._index_by_name = {n.name: n.index for n in self.nodes}
         indices = _check_node_indices(self.nodes)
-        if distances_m is not None:
+        self.streets = streets
+        if streets is not None:
+            if not (
+                distances_m is None and times_min is None and driving_cycle is None
+            ):
+                raise ValueError(
+                    "a street map sets the distances and travel times: it cannot be "
+                    "combined with distances_m, times_min, or driving_cycle"
+                )
+            self.use_euclidean_dist = False
+            self.distances_m = np.zeros((indices.size, indices.size), dtype=float)
+        elif distances_m is not None:
             # use given distances
             self.use_euclidean_dist = False
             self.distances_m = _check_matrix_size(distances_m, indices.size)
@@ -538,7 +556,19 @@ class Network:
                         self.distances_m[n1.index, n2.index] = dist
                         self.distances_m[n2.index, n1.index] = dist
         self.speed_segments = {}
-        if times_min is not None:
+        if streets is not None:
+            self.use_driving_cycle = False
+            self.times_min = np.zeros((indices.size, indices.size), dtype=float)
+            locations = list(dict.fromkeys(n.location for n in self.nodes))
+            position = {loc: i for i, loc in enumerate(locations)}
+            routes = streets.routes(locations)
+            for n1 in self.nodes:
+                for n2 in self.nodes:
+                    route = routes[position[n1.location]][position[n2.location]]
+                    self.distances_m[n1.index, n2.index] = route.distance_m
+                    self.times_min[n1.index, n2.index] = route.time_min
+                    self.speed_segments[(n1.name, n2.name)] = route.segments
+        elif times_min is not None:
             # use given times, get speed as dist/time (constant velocity over segment)
             self.use_driving_cycle = False
             self.times_min = _check_matrix_size(times_min, indices.size)
@@ -742,6 +772,7 @@ class Network:
         depots: dict[str, DepotNode],
         nr_duplicates: int = 0,
         driving_cycle: DrivingCycle | None = None,
+        streets: StreetMap | None = None,
     ) -> Network:
         """
         Build a network from agents, requests, charging stations, and depots, updating
@@ -837,7 +868,7 @@ class Network:
             d_v.node_idx = idx
             idx += 1
         return cls(
-            nodes=nodes, driving_cycle=driving_cycle or DrivingCycle(), agents=agents
+            nodes=nodes, driving_cycle=driving_cycle, agents=agents, streets=streets
         )
 
     @classmethod
@@ -858,6 +889,8 @@ class Network:
                 none of the agents have one (or you Do not need it recomputed).
         """
         nodes = [NetworkNode.from_dict(n) for n in data["nodes"]]
+        if data["streets"] is not None:
+            return cls(nodes=nodes, streets=StreetMap.from_dict(data["streets"]))
         use_euclidean_dist = data["use_euclidean_dist"]
         distances_m = None if use_euclidean_dist else data["distances_m"]
         use_driving_cycle = data["use_driving_cycle"]
@@ -879,7 +912,8 @@ class Network:
         """
         Convert the network to a serializable Dict structure. Excludes the
         travel speed segments to reduce size, as they can be inferred from speed anchors
-        and travel distances.
+        and travel distances. With a street map, distances and times are left out as
+        well: they are computed again from the map.
 
         Returns:
             dict: Dict containing nodes, travel times, distances, and speed segments.
@@ -912,7 +946,10 @@ class Network:
             "nodes": [n.to_dict() for n in self.nodes],
             "use_euclidean_dist": self.use_euclidean_dist,
             "use_driving_cycle": self.use_driving_cycle,
+            "streets": None if self.streets is None else self.streets.to_dict(),
         }
+        if self.streets is not None:
+            return data_dict
         if not self.use_euclidean_dist:
             data_dict["distances_m"] = self.distances_m.tolist()
         if self.use_driving_cycle:

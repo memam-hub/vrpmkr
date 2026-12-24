@@ -116,6 +116,10 @@ from .spec import (
     ScenarioType,
 )
 
+# --- streets: street maps and the fastest routes on them ---------------------
+from .street_presets import StreetPreset, sample_street_map
+from .streets import RoadClass, Street, StreetMap, StreetRoute
+
 # --- validation: feasibility checks for any solution -------------------------
 from .validation import (
     SolutionFeasibilityError,
@@ -155,6 +159,13 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "NetworkNode",
     "NodeName",
     "NodeType",
+    # streets
+    "RoadClass",
+    "Street",
+    "StreetMap",
+    "StreetPreset",
+    "StreetRoute",
+    "sample_street_map",
     # spec
     "PROBLEM_CONTEXT_CONFIG",
     "ProblemContext",

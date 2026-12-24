@@ -260,6 +260,8 @@ def _exact_parameters(scenario: ProblemScenario) -> dict[str, float]:
         )
     if agent.soc_min > 0.0 or agent.soc_beg < 1.0 or agent.service_time > 0.0:
         raise ValueError("agents must start full, may run empty, and charge at once")
+    if scenario.network.streets is not None:
+        raise ValueError("distances must be straight lines, not routes on a street map")
     if not scenario.limits.has_hard_time_windows:
         raise ValueError("time windows must be hard")
     if not scenario.limits.allows_consecutive_stations:
@@ -290,8 +292,14 @@ def _approximate_parameters(scenario: ProblemScenario) -> dict[str, float]:
     agent = next(iter(scenario.agents.values()))
     network = scenario.network
     names = [n.name for n in network.nodes]
-    pairs = [(a, b) for a in names for b in names if network.dist(a, b) > 1.0]
-    distance_km = sum(network.dist(a, b) for a, b in pairs) / 1_000.0
+    # straight-line distances, as readers of the file compute them
+    length = {
+        (a, b): math.dist(network.node(a).location, network.node(b).location)
+        for a in names
+        for b in names
+    }
+    pairs = [pair for pair, d in length.items() if d > 1.0]
+    distance_km = sum(length[pair] for pair in pairs) / 1_000.0
     minutes = sum(network.time(a, b) for a, b in pairs)
     used = sum(
         agent.energy_per_trip(network.segments(a, b), 0.5 * agent.max_load)

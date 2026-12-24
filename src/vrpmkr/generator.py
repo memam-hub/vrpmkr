@@ -59,6 +59,8 @@ from .spec import (
     ScenarioTiming,
     ScenarioType,
 )
+from .street_presets import StreetPreset, sample_street_map
+from .streets import StreetMap
 
 
 class InstanceGenerationError(RuntimeError):
@@ -232,6 +234,8 @@ class InstanceMaker:
         self._grid_min = self.GRID_MIN
         self._grid_max = self.GRID_MAX
         self._nr_blocks = self.NR_BLOCKS
+        self._streets: StreetMap | None = None
+        self._street_preset: StreetPreset | None = None
 
     @property
     def size_ranges(
@@ -448,6 +452,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
+        streets: StreetPreset | StreetMap | str | None = None,
     ) -> ProblemInstance:
         """
         Generate one reproducible instance; a scenario and its heuristic solution.
@@ -498,6 +503,11 @@ class InstanceMaker:
                 ScenarioLimits.default(context): up to 15 min of delay for DARP, and
                 soft time windows without a limit for freight. For hard time windows,
                 use ScenarioLimits(max_delay_min=0.0).
+            streets: Optional. Street map, or the kind of town to generate one for. All
+                locations are then on its streets, and distances and travel times are
+                those of the fastest routes. By default, agents travel in straight
+                lines, at the speed of the driving cycle. Cannot be combined with
+                driving_cycle.
 
         Returns:
             ProblemInstance: The generated instance (scenario and heuristic solution).
@@ -521,6 +531,8 @@ class InstanceMaker:
         seed = self.seed if seed is None else seed
         if seed is None:
             raise ValueError("A seed must be provided for reproducible generation.")
+        if streets is not None and driving_cycle is not None:
+            raise ValueError("driving_cycle has no effect on a street map: omit one")
         spec = ScenarioSpec(
             size=size,
             type=type,
@@ -532,17 +544,18 @@ class InstanceMaker:
             context=context,
         )
         last_error = ""
+        # change grid size for stress tests
+        if stress == ScenarioStress.STRESS:
+            self._grid_max = self.STRESS_GRID_MAX
+            self._nr_blocks = self.STRESS_NR_BLOCKS
+        else:
+            self._grid_max = self.GRID_MAX
+            self._nr_blocks = self.NR_BLOCKS
+        self._streets = self._make_streets(streets, seed)
         for attempt in range(max_attempts):
             # deterministic retry stream for the same scenario seed
             self._rng = random.Random(seed + 10_000 * attempt)
             self._used_locations = []
-            # change grid size for stress tests
-            if stress == ScenarioStress.STRESS:
-                self._grid_max = self.STRESS_GRID_MAX
-                self._nr_blocks = self.STRESS_NR_BLOCKS
-            else:
-                self._grid_max = self.GRID_MAX
-                self._nr_blocks = self.NR_BLOCKS
             # spatial family: random (full grid) vs clustered/mixed. Cluster
             # geometry itself is set up in _build_candidate (it needs the sampled
             # request count and depot locations, which aren't known yet here);
@@ -587,6 +600,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
+        streets: StreetPreset | StreetMap | str | None = None,
     ) -> list[dict[str, Any]]:
         """
         Generate a balanced scenario suite for a single problem context.
@@ -616,6 +630,8 @@ class InstanceMaker:
                 agents from; see generate_one.
             driving_cycle: Optional speed profile override; see generate_one.
             limits: Optional hard limits on delay and ride time; see generate_one.
+            streets: Optional street map, or the kind of town to generate one for; see
+                generate_one. A kind of town gives another map for every instance.
 
         Returns:
             list[dict[str, Any]]: Manifest rows, one per generated scenario.
@@ -669,6 +685,7 @@ class InstanceMaker:
                     station_pool=station_pool,
                     driving_cycle=driving_cycle,
                     limits=limits,
+                    streets=streets,
                 )
                 generation_time_s = time.perf_counter() - t0
 
@@ -753,6 +770,11 @@ class InstanceMaker:
                 f"the file was generated with freight_window_share={share}, but this "
                 f"maker uses {self._freight_window_share}"
             )
+        streets: StreetPreset | StreetMap | None = None
+        if g["street_preset"] is not None:
+            streets = StreetPreset(g["street_preset"])
+        elif data["scenario"]["network"]["streets"] is not None:
+            streets = StreetMap.from_dict(data["scenario"]["network"]["streets"])
         custom_counts = None
         if ScenarioSize(g["size"]) == ScenarioSize.CUSTOM:
             custom_counts = {
@@ -773,6 +795,7 @@ class InstanceMaker:
             context=ProblemContext(g.get("context", ProblemContext.DARP)),
             nr_depots=int(g.get("nr_depots", 1)),
             limits=ScenarioLimits.from_dict(data["scenario"]["limits"]),
+            streets=streets,
         )
 
     def load_from_json(self, file_json: str | Path) -> ProblemInstance:
@@ -875,9 +898,11 @@ class InstanceMaker:
                 stations,
                 depots,
                 nr_duplicates,
-                driving_cycle,
+                driving_cycle if self._streets is None else None,
+                self._streets,
             )
             generation_data = spec.to_dict() | {
+                "street_preset": self._street_preset,
                 "context": str(spec.context),
                 "attempt": attempt,
                 "nr_agents": len(agents),
@@ -1243,6 +1268,8 @@ class InstanceMaker:
 
     def _longest_trip_min(self, driving_cycle: DrivingCycle) -> float:
         """Travel time (min) across the whole grid, from corner to corner."""
+        if self._streets is not None:
+            return self._streets.longest_trip_min()
         diagonal = math.hypot(1.0, 1.0) * self._nr_blocks * self.BLOCK_SIZE
         return driving_cycle.time_from_dist(diagonal)
 
@@ -1375,7 +1402,7 @@ class InstanceMaker:
             p_loc, d_loc = self._sample_request_locations(req_dist_class)
             p_width = self._sample_tw_width(req_tw_class, RequestKind.PASSENGER)
             d_width = self._sample_tw_width(req_tw_class, RequestKind.PASSENGER)
-            travel_pd = driving_cycle.time_from_dist(math.dist(p_loc, d_loc))
+            travel_pd = self._travel_time_min(p_loc, d_loc, driving_cycle)
             if req_timing_class == RequestTimingClass.EXACT:
                 factor = 1.0
             elif req_timing_class == RequestTimingClass.DETOUR:
@@ -1529,7 +1556,7 @@ class InstanceMaker:
         for i, b in enumerate(blocks):
             template = station_pool[i % len(station_pool)]
             station = copy.deepcopy(template)
-            station.location = self._jitter_within_block(b)
+            station.location = self._on_street(self._jitter_within_block(b))
             station.node_idx = 0
             stations[template.make_name(i + 1)] = station
         return stations
@@ -1544,7 +1571,8 @@ class InstanceMaker:
         blocks = self._sample_separated_blocks(nr_gen, min_chebyshev=4)
         depots: dict[str, DepotNode] = {}
         for i, b in enumerate(blocks):
-            depot = DepotNode(location=self._jitter_within_block(b), node_idx=0)
+            location = self._on_street(self._jitter_within_block(b))
+            depot = DepotNode(location=location, node_idx=0)
             depots[DepotNode.make_name(i + 1)] = depot
         return depots
 
@@ -1711,6 +1739,49 @@ class InstanceMaker:
             min(max(cy, grid_lo), grid_hi),
         )
 
+    def _make_streets(
+        self, streets: StreetPreset | StreetMap | str | None, seed: int
+    ) -> StreetMap | None:
+        """
+        Return the street map of an instance. A preset gives another map for each seed,
+        which stays the same for all generation attempts.
+
+        Raises:
+            ValueError: If a given street map lies outside of the sampling area.
+        """
+        self._street_preset = None
+        if streets is None:
+            return None
+        lo = float(self._grid_min)
+        extent = float(self._nr_blocks * self.BLOCK_SIZE)
+        if isinstance(streets, StreetMap):
+            if not all(
+                lo - 1.0 <= v <= lo + extent + 1.0 for p in streets.crossings for v in p
+            ):
+                raise ValueError(
+                    f"the street map must lie within the sampling area, i.e., between "
+                    f"{lo:g} and {lo + extent:g} m on both axes"
+                )
+            return streets
+        self._street_preset = StreetPreset(streets)
+        self._rng = random.Random(seed)
+        return sample_street_map(self._street_preset, extent, self._rng, (lo, lo))
+
+    def _on_street(self, location: tuple[float, float]) -> tuple[float, float]:
+        """Move a location to the nearest street, if there is a street map."""
+        return location if self._streets is None else self._streets.snap(location)
+
+    def _travel_time_min(
+        self,
+        origin: tuple[float, float],
+        destination: tuple[float, float],
+        driving_cycle: DrivingCycle,
+    ) -> float:
+        """Travel time (min) between two locations, by street if there is a map."""
+        if self._streets is not None:
+            return self._streets.route(origin, destination).time_min
+        return driving_cycle.time_from_dist(math.dist(origin, destination))
+
     def _jitter_within_block(self, block: tuple[int, int]) -> tuple[float, float]:
         """
         Sample a location uniformly within the given grid block. Used for
@@ -1737,6 +1808,7 @@ class InstanceMaker:
                 loc = self._sample_within_cluster()
             else:
                 loc = self._jitter_within_block(self._rng.choice(full_grid))
+            loc = self._on_street(loc)
             if all(
                 math.dist(loc, used) >= self.LOCATION_BUFFER_M
                 for used in self._used_locations
@@ -1781,7 +1853,7 @@ class InstanceMaker:
             x, y = _candidate()
             if not (grid_lo <= x <= grid_hi and grid_lo <= y <= grid_hi):
                 continue
-            d_loc = (round(x), round(y))
+            d_loc = self._on_street((round(x), round(y)))
             if all(
                 math.dist(d_loc, used) >= self.LOCATION_BUFFER_M
                 for used in self._used_locations
@@ -1791,9 +1863,11 @@ class InstanceMaker:
         # fallback: relax the separation buffer but keep the distance range and
         # grid bounds (clip if needed)
         x, y = _candidate()
-        d_loc = (
-            round(min(max(x, grid_lo), grid_hi)),
-            round(min(max(y, grid_lo), grid_hi)),
+        d_loc = self._on_street(
+            (
+                round(min(max(x, grid_lo), grid_hi)),
+                round(min(max(y, grid_lo), grid_hi)),
+            )
         )
         self._used_locations.append(d_loc)
         return p_loc, d_loc
@@ -1883,6 +1957,7 @@ class InstanceMaker:
             ax = axes[i // ncols][i % ncols]
             self._rng = random.Random(base_seed + i)
             self._used_locations = []
+            self._streets = None
             if stress == ScenarioStress.STRESS:
                 self._grid_max = self.STRESS_GRID_MAX
                 self._nr_blocks = self.STRESS_NR_BLOCKS

@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Street maps: `streets=` in `generate_one()` and `generate_suite()` places all locations
+  on a generated road network and uses the fastest routes. There are three presets
+  (`StreetPreset`): a grid city, an old town, and a small town. Straight lines remain the
+  default. See `examples/15_street_maps.py`.
 - Import and export of E-VRPTW files in the format of Schneider et al. (2014):
   `load_evrptw()` and `save_evrptw()`. See `examples/14_evrptw_files.py`.
 - `LinearFreightAgent`, whose energy use depends only on the distance;
@@ -32,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** Instance files must contain `network.streets` and
+  `generation_data.street_preset`; older files no longer load or regenerate.
 - Larger fleets are allowed for sizes XS to M, and for L in DARP (`max_agents` in
   `InstanceMaker.size_ranges`). The old limits rejected many instances, most of all in
   DARP with hard time windows, where size M needed 29 attempts on average and now needs

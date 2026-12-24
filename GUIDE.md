@@ -12,6 +12,9 @@ runnable quickstart.
   `VRPMDP` share the same constructive heuristic, feasibility validator, and
   plotting/reporting stack -- pick a context and the request/agent classes,
   and depot load policy, follow automatically.
+- **Street maps.** `generate_one(..., streets=StreetPreset.OLD_TOWN)` generates a road
+  network, places every location on it, and uses the fastest routes. See
+  [Street Maps](#street-maps).
 - **Multi-depot dispatch.** Any number of depots per instance; each agent is
   assigned to (and returns to) exactly one, at generation time or via a
   user-supplied fleet.
@@ -135,6 +138,36 @@ Ride time counts from leaving the pickup until service starts at the delivery. I
 the direct trip if passengers share the vehicle, or if they wait on board until their
 delivery window opens. In the second case, the agent picks the passenger up later, within
 the pickup window. Every generated request can be served within 2.5 times the direct trip.
+
+## Street Maps
+
+By default, agents travel in straight lines, at the speed of a driving cycle. With
+`streets=`, `generate_one()` and `generate_suite()` use a road network instead. It covers
+the whole sampling area: 10 x 10 km, or 20 x 20 km with `STRESS`.
+
+| `StreetPreset` | Town |
+|---|---|
+| `GRID_CITY` | Large planned city: rectangular blocks, one-way streets, and arterials every kilometer |
+| `OLD_TOWN` | Grown European city: narrow lanes in the center, two ring roads, and radial roads |
+| `SMALL_TOWN` | Small town and villages, joined by country roads and two highways |
+
+<p align="center">
+  <img src="assets/street_maps.png" width="100%"
+  alt="Example street map of each preset, with the route of one agent">
+</p>
+
+Each seed gives another map. To use the same map for several instances, create it with
+`sample_street_map()`, or build a `StreetMap` from your own crossings and streets, and
+pass it as `streets=`.
+
+Average speeds, including stops at crossings, are 12 km/h in lanes, 20 km/h in streets,
+30 km/h on arterials, 40 km/h on country roads, and 60 km/h on highways. In 80 random
+places per map, trips were 1.35 (`GRID_CITY`), 1.22 (`OLD_TOWN`), and 1.23 (`SMALL_TOWN`)
+times as long as a straight line on average.
+
+`network.streets.route(a, b)` returns the route between two coordinates, and
+`network.streets.plot(ax)` draws the map. See `examples/15_street_maps.py`. The other plots
+still show routes as straight lines.
 
 ## E-VRPTW Files
 
