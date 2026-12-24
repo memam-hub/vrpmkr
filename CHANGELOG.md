@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `ARCHITECTURE.md`, with sections generated from the code by
+  `scripts/update_architecture.py` and checked in CI, and `AGENTS.md`.
 - `mypy` type checking of `src/vrpmkr`, enforced in CI.
 - Typed lookups `Network.single_node()`, `Network.pickup_delivery_nodes()`,
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.

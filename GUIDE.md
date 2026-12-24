@@ -1,7 +1,7 @@
 # vrpmkr — Guide
 
 The detailed reference for vrpmkr: the full feature list, the instance
-sizing and demand model, project structure, reproducibility notes, and the
+sizing and demand model, reproducibility notes, and the
 literature used in the development of this project.
 See the root [README](README.md) for a quick overview, installation, and a
 runnable quickstart.
@@ -110,38 +110,8 @@ both a short- and long-horizon real instance) applied to freight's own
 
 ## Project Structure
 
-```
-vrpmkr/
-├── src/vrpmkr/        # the package: core, network, instance, generator modules
-├── benchmarks/         # sampling-, generation-, and data-analysis scripts
-├── examples/           # one runnable script per context / package feature
-├── tests/              # test suite (see TESTING_PLAN.md)
-├── TESTING_PLAN.md      # test strategy: unit / integration / regression
-├── pyproject.toml       # build system, metadata, dependencies
-├── requirements.txt     # pinned runtime dependency floors
-├── requirements-dev.txt # + test/lint tooling
-├── CHANGELOG.md
-└── LICENSE
-```
-
-Within `src/vrpmkr/`:
-
-- **`core.py`** -- requests (`PassengerRequest`, `FreightRequest`), the
-  abstract `BaseAgent`/`BaseStation` interfaces and their built-in
-  implementations (`PassengerAgent`, `FreightAgent`, `ChargingStation`,
-  `BatterySwapStation`, `RefuelStation`), energy/load models, depots. The
-  data layer; no generation logic.
-- **`registry.py`** -- resolves `agent_type`/`station_type` strings to
-  classes when deserializing (a small built-in registry, extended by each
-  `InstanceMaker`'s own registrations).
-- **`network.py`** -- node naming, the `Network` container (distance/time
-  matrices), `DrivingCycle` presets, and network plotting.
-- **`instance.py`** -- `ProblemContext`, `ScenarioSpec`, `ProblemScenario`,
-  the constructive heuristic (`ProblemSolution.build_feasible_solution`),
-  feasibility validation, and all reporting/plotting/learning-feature export.
-- **`generator.py`** -- `InstanceMaker`: the public entry point
-  (`generate_one`, `generate_suite`) tying everything together with
-  reproducible sampling.
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the modules, the generation pipeline, and
+the design rules.
 
 ## Reproducibility
 
