@@ -14,6 +14,7 @@ pip install -e ".[dev]"
 ruff check .
 ruff format --check .
 mypy
+python scripts/update_architecture.py --check   # without --check: update ARCHITECTURE.md
 pytest -m "not slow"   # fast subset (~30s), run this at minimum
 pytest                 # everything, including slow tests (~2-4 min) -- run this too if you touched generation/heuristic code
 ```

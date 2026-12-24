@@ -110,7 +110,7 @@ for the full index.
   SoC (energy), and load.
 
 Check **[`GUIDE.md`](GUIDE.md)** for the complete feature list, the instance
-sizing/demand model, project structure, reproducibility notes, benchmarks,
+sizing/demand model, reproducibility notes, benchmarks,
 and cited literature.
 
 ## Problem Contexts _(At a glance)_
@@ -131,13 +131,14 @@ pytest -m "not slow"   # fast subset (~30s)
 pytest                 # everything, including slow tests (~2 min)
 ```
 
-361 tests across unit/integration/regression categories -- see
+The tests are split into unit, integration, and regression categories -- see
 **[`TESTING_PLAN.md`](TESTING_PLAN.md)** for the strategy and
 **[`tests/README.md`](tests/README.md)** for layout and more run options.
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) -- setup, what to run before
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for how the package is built, and
+[`CONTRIBUTING.md`](CONTRIBUTING.md) -- setup, what to run before
 submitting a PR, and the naming/visibility conventions the codebase follows.
 
 ## Dedication

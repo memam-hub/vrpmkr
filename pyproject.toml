@@ -67,7 +67,7 @@ line-length = 88
 target-version = "py311"
 
 [tool.mypy]
-files = ["src/vrpmkr"]
+files = ["src/vrpmkr", "scripts"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 warn_unused_ignores = true

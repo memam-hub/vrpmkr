@@ -43,6 +43,9 @@ jobs:
       - name: Type check
         run: mypy
 
+      - name: Architecture file is current
+        run: python scripts/update_architecture.py --check
+
       - name: Fast test suite
         run: pytest -m "not slow"
 
@@ -76,6 +79,9 @@ jobs:
 
       - name: Type check
         run: mypy
+
+      - name: Architecture file is current
+        run: python scripts/update_architecture.py --check
 
       - name: Full test suite (including slow tests)
         run: pytest
