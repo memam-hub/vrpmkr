@@ -246,9 +246,11 @@ directly on the following:
   benchmarking. *arXiv*. https://arxiv.org/abs/2603.03230 -- the direct
   inspiration for this project's spatial-family generation approach
   (random/clustered/mixed layouts, a cluster-mix ratio, feasibility
-  screening before accepting an instance). To our knowledge, their code was not
-  public when we developed ours; it is now available at
-  https://github.com/Merdo305/SynthCharge_v1.0.
+  screening before accepting an instance). To our knowledge, our package is the
+  first open-source implementation of this general class of feasibility-screened EV
+  routing instance generator: it was released on 2026-08-06, before the authors
+  published their own code (https://github.com/Merdo305/SynthCharge_v1.0) on
+  2026-08-27.
 - Cordeau, J.-F. (2006). A branch-and-cut algorithm for the dial-a-ride problem.
   *Operations Research*, *54*(3), 573--586. https://doi.org/10.1287/opre.1060.0283 --
   the standard DARP benchmark instances; our passenger time windows and service times
