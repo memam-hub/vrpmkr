@@ -10,6 +10,7 @@ import pytest
 
 from vrpmkr import (
     ChargingStation,
+    ConstructiveHeuristic,
     DepotNode,
     FreightAgent,
     FreightRequest,
@@ -17,7 +18,6 @@ from vrpmkr import (
     PassengerRequest,
     ProblemContext,
     ProblemScenario,
-    ProblemSolution,
     ScenarioArrival,
     ScenarioFeasibilityError,
     ScenarioSize,
@@ -49,20 +49,17 @@ class TestValidateSolutionFeasibilityPositive:
     def test_feasible_passenger_solution_does_not_raise(
         self, passenger_scenario
     ) -> None:
-        solution = ProblemSolution(scenario=passenger_scenario)
-        solution.build_feasible_solution()
+        solution = ConstructiveHeuristic().solve(passenger_scenario)
         solution.validate_solution_feasibility()  # should not raise
 
     def test_feasible_freight_solution_does_not_raise(self, freight_scenario) -> None:
-        solution = ProblemSolution(scenario=freight_scenario)
-        solution.build_feasible_solution()
+        solution = ConstructiveHeuristic().solve(freight_scenario)
         solution.validate_solution_feasibility()  # should not raise
 
 
 class TestValidateSolutionFeasibilityNegative:
     def test_soc_below_minimum_raises(self, passenger_scenario) -> None:
-        solution = ProblemSolution(scenario=passenger_scenario)
-        solution.build_feasible_solution()
+        solution = ConstructiveHeuristic().solve(passenger_scenario)
         journey = next(iter(solution.agent_journeys.values()))
         journey.node(0).soc_arr = -1.0
         journey.node(0).soc_dep = -1.0
@@ -70,16 +67,14 @@ class TestValidateSolutionFeasibilityNegative:
             solution.validate_solution_feasibility()
 
     def test_load_exceeding_capacity_raises(self, freight_scenario) -> None:
-        solution = ProblemSolution(scenario=freight_scenario)
-        solution.build_feasible_solution()
+        solution = ConstructiveHeuristic().solve(freight_scenario)
         journey = next(j for j in solution.agent_journeys.values() if not j.is_unused)
         journey.node(-2).load_dep = 1.0e9  # far beyond any agent's capacity
         with pytest.raises(SolutionFeasibilityError):
             solution.validate_solution_feasibility()
 
     def test_exceeding_max_drive_time_raises(self, passenger_scenario) -> None:
-        solution = ProblemSolution(scenario=passenger_scenario)
-        solution.build_feasible_solution()
+        solution = ConstructiveHeuristic().solve(passenger_scenario)
         journey = next(iter(solution.agent_journeys.values()))
         agent = passenger_scenario.agents[next(iter(solution.agent_journeys))]
         journey.node(-1).t_arr = (
@@ -89,8 +84,7 @@ class TestValidateSolutionFeasibilityNegative:
             solution.validate_solution_feasibility()
 
     def test_unknown_agent_raises(self, passenger_scenario) -> None:
-        solution = ProblemSolution(scenario=passenger_scenario)
-        solution.build_feasible_solution()
+        solution = ConstructiveHeuristic().solve(passenger_scenario)
         solution.agent_journeys["ghost_agent"] = next(
             iter(solution.agent_journeys.values())
         )

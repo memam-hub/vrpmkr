@@ -20,6 +20,7 @@ from vrpmkr import (
     ScenarioTiming,
     ScenarioType,
 )
+from vrpmkr.solvers.constructive import _RouteBuilder
 
 pytestmark = pytest.mark.regression
 
@@ -30,7 +31,7 @@ def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
     while idle waiting for its first assigned stop. For a request whose
     earliest time window is well past t=0, this made generation fail no matter
     how large the fleet was (every agent's clock had already been "ticking"
-    since t=0). ProblemSolution._delay_start_if_unused fixes this by letting an
+    since t=0). ConstructiveHeuristic fixes this by letting an
     unused agent depart just in time for its first stop instead.
     """
     from vrpmkr import (
@@ -89,10 +90,11 @@ def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
         network=network,
         generation_data=spec.to_dict(),
     )
-    from vrpmkr import ProblemSolution
+    from vrpmkr import ConstructiveHeuristic
 
-    solution = ProblemSolution(scenario=scenario)
-    solution.build_feasible_solution()  # must not raise SolutionGenerationError
+    solution = ConstructiveHeuristic().solve(
+        scenario
+    )  # must not raise SolutionGenerationError
     solution.validate_solution_feasibility()
 
     journey = solution.agent_journeys["agent_1"]
@@ -216,7 +218,6 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
         DepotNode,
         FreightRequest,
         ProblemScenario,
-        ProblemSolution,
         ScenarioSpec,
     )
     from vrpmkr.network import DrivingCycle, Network
@@ -266,13 +267,13 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
         network=network,
         generation_data=spec.to_dict(),
     )
-    solution = ProblemSolution(scenario=scenario)
+    builder = _RouteBuilder(scenario)
     # With start_load="as_needed" (VRPMDP's actual policy) this stop *is*
     # feasible (the agent is dispatched pre-loaded with 50kg); the point of
     # this test is the underlying node-level check, exercised directly here by
     # simulating an agent that is (incorrectly, for this test) still empty
-    solution._build_dummy_routes()
-    journey = solution.agent_journeys["agent_1"]
+    builder._build_dummy_routes()
+    journey = builder.agent_journeys["agent_1"]
     from vrpmkr import NodeType, RequestSolutionNode
 
     s_node = network.node_by_creator["request_1"]
@@ -285,7 +286,7 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
         ),
         -1,
     )
-    # as_needed dispatch loading applies at build_feasible_solution's
+    # as_needed dispatch loading applies at ConstructiveHeuristic's
     # insertion-helper level (_insert_freight_stop_before_hub), not to a bare
     # insert_freight_stop call on a manually-built dummy route (which starts
     # at load 0 by construction) -- so this must be rejected here
@@ -381,7 +382,7 @@ def test_link_agent_stations_accepts_default_kind_not_just_registry_key() -> Non
 
 def test_failed_recharge_attempt_leaves_no_station_in_route() -> None:
     """
-    Bug 9: when tier 2 of build_feasible_solution inserted a station visit but
+    Bug 9: when tier 2 of ConstructiveHeuristic inserted a station visit but
     the agent still could not serve the request, the visit stayed in the route
     and kept its station copy occupied. The next tiers then started from that
     detour instead of the original route.
@@ -397,7 +398,6 @@ def test_failed_recharge_attempt_leaves_no_station_in_route() -> None:
         DepotNode,
         FreightRequest,
         ProblemScenario,
-        ProblemSolution,
         ScenarioSpec,
     )
     from vrpmkr.network import DrivingCycle, Network
@@ -449,11 +449,11 @@ def test_failed_recharge_attempt_leaves_no_station_in_route() -> None:
         network=network,
         generation_data=spec.to_dict(),
     )
-    solution = ProblemSolution(scenario=scenario)
-    solution.build_feasible_solution()  # must not raise SolutionGenerationError
+    builder = _RouteBuilder(scenario)
+    solution = builder.build()  # must not raise SolutionGenerationError
     solution.validate_solution_feasibility()
 
     journey = solution.agent_journeys["agent_1"]
     assert journey.assigned_requests == ["request_1"]
     assert journey.visited_stations == []
-    assert solution._station_usage == {"station_1": [1, 1]}
+    assert builder._station_usage == {"station_1": [1, 1]}

@@ -15,7 +15,7 @@ flowchart TD
   call["InstanceMaker.generate_one"] --> world["Sample stations, depots, clusters, requests"]
   world --> fleet["Sample n agents"]
   fleet --> scenario["Build Network and ProblemScenario"]
-  scenario --> solve["ProblemSolution.build_feasible_solution"]
+  scenario --> solve["ConstructiveHeuristic.solve"]
   solve -- "infeasible: try a larger fleet" --> fleet
   solve -- "no fleet up to max_agents works: new attempt" --> world
   solve -- "smallest feasible fleet found" --> instance["ProblemInstance"]
@@ -33,6 +33,8 @@ classDiagram
   ProblemInstance *-- ProblemScenario
   ProblemInstance *-- ProblemSolution
   ProblemSolution --> ProblemScenario : reads
+  ConstructiveHeuristic ..> ProblemSolution : creates
+  ProblemInstance ..> ConstructiveHeuristic : uses
   ProblemSolution *-- BaseJourney : one per agent
   BaseJourney <|-- PassengerJourney
   BaseJourney <|-- FreightJourney
@@ -43,8 +45,11 @@ classDiagram
 ```
 
 - `ProblemScenario` is the problem: who, where, when, and the travel and cost functions.
-- `ProblemSolution` holds one journey per agent. It also contains the constructive
-  heuristic, the feasibility validator, and the solution plots.
+- `ProblemSolution` is data: one journey per agent, plus solver information. Its
+  `validate_solution_feasibility()` and `plot_*()` methods are shortcuts to the
+  functions in `validation.py` and `plotting.py`.
+- `ConstructiveHeuristic` is the built-in solution algorithm. Nothing else in the package
+  builds routes.
 - `BaseJourney` is an ordered list of visits. Changing it recomputes time, load, and SoC
   for every later visit.
 
@@ -57,12 +62,19 @@ _Generated._
 |---|---|---|
 | `core.py` | Basic data classes for EV/generic VRP and DARP problems. | `SpeedUnit`, `TimeUnit`, `PowerUnit`, `Validator`, `RequestKind`, `BaseRequest`, `PassengerRequest`, `FreightRequest`, `EnergyConsumptionModel`, `EnergyChargingModel`, `LoadCapacityModel`, `AgentKind`, `BaseAgent`, `PassengerAgent`, `FreightAgent`, `BaseStation`, `ChargingStation`, `BatterySwapStation`, `RefuelStation`, `DepotNode` |
 | `generator.py` | EV/generic VRP and DARP scenario generator. | `InstanceGenerationError`, `InstanceMaker` |
-| `instance.py` | Scenario classes for EV/generic VRP and DARP instances. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ScenarioStress`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `SolutionStatus`, `ObjectiveComponents`, `ObjectiveCostParameters`, `ScenarioSpec`, `SolutionInfo`, `BaseSolutionNode`, `InitialSolutionNode`, `RequestSolutionNode`, `StationSolutionNode`, `FinalSolutionNode`, `JourneyFeasibilityError`, `BaseJourney`, `PassengerJourney`, `FreightJourney`, `ScenarioFeasibilityError`, `SolutionGenerationError`, `SolutionFeasibilityError`, `InstanceCompatibilityError`, `ProblemScenario`, `ProblemSolution`, `ProblemInstance` |
+| `instance.py` | A problem instance: a scenario together with its solution. | `InstanceCompatibilityError`, `ProblemInstance` |
+| `journey.py` | Agent journeys: the visited nodes of one agent, and the propagation of time, load, and SoC along its route. | `BaseSolutionNode`, `InitialSolutionNode`, `RequestSolutionNode`, `StationSolutionNode`, `FinalSolutionNode`, `JourneyFeasibilityError`, `BaseJourney`, `PassengerJourney`, `FreightJourney` |
 | `network.py` | Road-network utilities for VRP/DARP scenario generation. | `DrivingCycle`, `NodeType`, `NodeName`, `NetworkNode`, `Network` |
+| `plotting.py` | Solution plots: routes, timing, SoC, and load, for every problem context. |  |
 | `registry.py` | Registries mapping AGENT_TYPE/STATION_TYPE strings to concrete classes, used to resolve which class to instantiate when deserializing an agent/station from a dict. | `UnknownAgentTypeError`, `UnknownStationTypeError` |
+| `scenario.py` | The problem to solve: agents, requests, stations, depots, and network, with the travel and objective functions, and the learning-feature export. | `ScenarioFeasibilityError`, `ObjectiveComponents`, `ObjectiveCostParameters`, `ProblemScenario` |
+| `solution.py` | The solution to a scenario: one journey per agent, plus solver information. | `SolutionStatus`, `SolutionInfo`, `SolutionGenerationError`, `ProblemSolution` |
+| `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
+| `spec.py` | Scenario vocabulary: sizes, spatial/temporal/stress classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ScenarioStress`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
+| `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
 
-Imports between modules, _generated_. Dotted arrows are typing-only or inside a function.
+Imports between modules, _generated_, with `solvers/` shown as one box. Dotted arrows are typing-only or inside a function.
 
 <!-- generated:dependencies -->
 ```mermaid
@@ -72,11 +84,43 @@ flowchart LR
   generator --> instance
   generator --> network
   generator --> registry
+  generator --> scenario
+  generator --> solution
+  generator --> spec
   instance --> core
-  instance --> network
-  instance --> registry
+  instance --> scenario
+  instance --> solution
+  instance --> solvers
+  instance --> spec
+  journey --> core
+  journey --> network
+  journey -.-> scenario
   network --> core
+  plotting --> core
+  plotting --> journey
+  plotting --> network
+  plotting -.-> solution
   registry --> core
+  scenario --> core
+  scenario --> journey
+  scenario --> network
+  scenario --> registry
+  scenario --> spec
+  solution --> journey
+  solution --> plotting
+  solution --> scenario
+  solution --> validation
+  solvers --> core
+  solvers --> journey
+  solvers --> network
+  solvers --> scenario
+  solvers --> solution
+  solvers --> spec
+  spec --> core
+  validation --> core
+  validation --> journey
+  validation --> network
+  validation -.-> solution
 ```
 <!-- /generated -->
 

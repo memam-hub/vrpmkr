@@ -19,7 +19,7 @@ from pathlib import Path
 
 from vrpmkr import InstanceMaker
 from vrpmkr.core import FreightAgent, PassengerAgent
-from vrpmkr.instance import PROBLEM_CONTEXT_CONFIG
+from vrpmkr.spec import PROBLEM_CONTEXT_CONFIG
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "ARCHITECTURE.md"
@@ -31,10 +31,12 @@ TEST_LINK = re.compile(r"(tests/[\w/]+\.py)::(\w+)")
 
 
 def _modules() -> dict[str, ast.Module]:
-    """Return the parsed package modules by name, without __init__."""
+    """Return the parsed modules by dotted name, without __init__ files."""
     return {
-        path.stem: ast.parse(path.read_text(encoding="utf-8"))
-        for path in sorted(PACKAGE.glob("*.py"))
+        ".".join(path.relative_to(PACKAGE).with_suffix("").parts): ast.parse(
+            path.read_text(encoding="utf-8")
+        )
+        for path in sorted(PACKAGE.rglob("*.py"))
         if path.stem != "__init__"
     }
 
@@ -62,31 +64,46 @@ def modules_block() -> str:
             for node in module.body
             if isinstance(node, ast.ClassDef) and not node.name.startswith("_")
         ]
-        rows.append((f"`{name}.py`", _first_sentence(module), ", ".join(classes)))
+        rows.append(
+            (
+                f"`{name.replace('.', '/')}.py`",
+                _first_sentence(module),
+                ", ".join(classes),
+            )
+        )
     return _table(("Module", "Purpose", "Public classes"), rows)
 
 
-def _imported_modules(nodes: Iterable[ast.AST], names: set[str]) -> set[str]:
-    """Return which package modules the given nodes import."""
+def _unit(name: str) -> str:
+    """Return the node of a module in the import diagram: itself or its package."""
+    return name.split(".")[0]
+
+
+def _imported_unit(name: str, nodes: Iterable[ast.AST], names: set[str]) -> set[str]:
+    """Return which other modules or packages the given nodes of a module import."""
     found: set[str] = set()
     for node in nodes:
-        if isinstance(node, ast.ImportFrom) and node.level == 1:
+        if isinstance(node, ast.ImportFrom) and node.level > 0:
+            parents = name.split(".")[: -node.level]
             targets = [node.module] if node.module else [a.name for a in node.names]
-            found.update(t for t in targets if t in names)
-    return found
+            found.update(_unit(".".join([*parents, t])) for t in targets)
+    return (found & {_unit(n) for n in names}) - {_unit(name)}
 
 
 def dependencies_block() -> str:
     """Draw the imports between modules; dotted arrows are typing-only or lazy."""
     modules = _modules()
     names = set(modules)
-    lines = ["```mermaid", "flowchart LR"]
+    direct: set[tuple[str, str]] = set()
+    every: set[tuple[str, str]] = set()
     for name, module in modules.items():
-        direct = _imported_modules(module.body, names)
-        lazy = _imported_modules(ast.walk(module), names) - direct
-        lines += [f"  {name} --> {target}" for target in sorted(direct)]
-        lines += [f"  {name} -.-> {target}" for target in sorted(lazy)]
-    return "\n".join([*lines, "```"])
+        unit = _unit(name)
+        direct |= {(unit, t) for t in _imported_unit(name, module.body, names)}
+        every |= {(unit, t) for t in _imported_unit(name, ast.walk(module), names)}
+    lines = [
+        f"  {a} {'-->' if (a, b) in direct else '-.->'} {b}" for a, b in sorted(every)
+    ]
+    return "\n".join(["```mermaid", "flowchart LR", *lines, "```"])
 
 
 def contexts_block() -> str:

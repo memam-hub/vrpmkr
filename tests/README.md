@@ -21,8 +21,7 @@ pytest -m regression           # just regression tests (golden seeds, known-bug 
   (hand-built, not via `InstanceMaker`), `maker` (a seeded `InstanceMaker`),
   `dummy_journey_factory` (a minimal `[initial -> hub]` `BaseJourney`/
   `PassengerJourney`/`FreightJourney` for white-box route-mutation tests).
-- `unit/` -- one file per class/concern in `core.py`/`network.py`/
-  `instance.py`/`generator.py`.
+- `unit/` -- one file per class/concern in the package.
 - `integration/` -- cross-module tests through `InstanceMaker`'s public API,
   including `test_examples_run.py` (every `examples/` script, run as a
   subprocess), `test_benchmarks_run.py` (every `benchmarks/` script, run as a

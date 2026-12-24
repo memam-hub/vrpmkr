@@ -14,10 +14,10 @@ dict. Two tiers:
     given type always takes priority over (or extends) the built-ins.
 
 This module intentionally has no dependency on generator.py (only on core.py),
-so instance.py's standalone (maker-less) deserialization path -- e.g.
+so the standalone (maker-less) deserialization path -- e.g.
 ProblemInstance.from_json() with no InstanceMaker involved -- can resolve
 built-in classes without importing generator.py at all (avoiding an import
-cycle, since generator.py already imports from instance.py).
+cycle, since generator.py already imports from scenario.py).
 """
 
 from __future__ import annotations
