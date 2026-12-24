@@ -46,7 +46,7 @@ class ObjectiveComponents(StrEnum):
         - Operation: Operating cost per km of traveled distance.
         - Charging: Cost of charging at a replenish (charging) station per min.
         - Waiting: Penalized time due to early arrivals (before time window opens).
-        - Delay: Penalized time due to late departures (after time window closes).
+        - Delay: Penalized time due to late service starts (after time window closes).
     """
 
     DISPATCH = "dispatch"
@@ -63,7 +63,7 @@ class ObjectiveCostParameters:
 
     Attributes:
         cost_wtg: Penalized cost of waiting (due to early arrivals) per minute.
-        cost_dly: Penalized cost of delays (due to late departures) per minute.
+        cost_dly: Penalized cost of delays (due to late service starts) per minute.
     """
 
     cost_wtg: float = 0.00
