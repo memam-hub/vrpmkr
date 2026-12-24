@@ -15,12 +15,13 @@ import math
 import random
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
 from . import registry
 from .core import (
+    AnyRequest,
     BaseAgent,
     BaseStation,
     ChargingStation,
@@ -34,6 +35,7 @@ from .core import (
 from .instance import (
     PROBLEM_CONTEXT_CONFIG,
     ProblemContext,
+    ProblemContextConfig,
     ProblemInstance,
     ProblemScenario,
     RequestDistanceClass,
@@ -818,7 +820,6 @@ class InstanceMaker:
                 depots,
                 nr_duplicates,
                 driving_cycle,
-                request_kind=cfg.request_cls.KIND,
             )
             generation_data = spec.to_dict() | {
                 "context": str(spec.context),
@@ -929,7 +930,7 @@ class InstanceMaker:
             # was silently skipped
             if lo_fail < max_agents and probe(max_agents):
                 hi_success = max_agents
-        if hi_success is None:
+        if hi_success is None or best_instance is None:
             raise InstanceGenerationError(
                 f"could not build a feasible fleet within {max_agents} agents "
                 f"(dynamic fleet growth); last error: {last_error}"
@@ -955,7 +956,7 @@ class InstanceMaker:
     def _validate_agent_pool(
         agent_pool: list[tuple[BaseAgent, str]],
         depots: dict[str, DepotNode],
-        cfg,
+        cfg: ProblemContextConfig,
     ) -> None:
         """
         Validate that every pool entry matches the context's expected agent kind and
@@ -1079,7 +1080,7 @@ class InstanceMaker:
         driving_cycle: DrivingCycle,
         context: ProblemContext = ProblemContext.DARP,
         reference_max_load: float | None = None,
-    ) -> dict[str, PassengerRequest] | dict[str, FreightRequest]:
+    ) -> Mapping[str, AnyRequest]:
         """
         Generate a group of requests for the given context, balanced-cycling over
         distance/timing/time-window classes (passenger contexts) or load/time-window
@@ -1118,7 +1119,7 @@ class InstanceMaker:
         overlapping chunks.
         """
 
-        def timing_delay(t_spec) -> float:
+        def timing_delay(t_spec: ScenarioTiming) -> float:
             """Return a random delay based on the scenario timing specification."""
             return (
                 float(round(self._rng.uniform(10, 30)))
@@ -1571,6 +1572,8 @@ class InstanceMaker:
         each cluster's demand-share), as a 2D Gaussian jitter around its center,
         truncated at CLUSTER_TRUNCATION_SIGMAS and clipped to the grid.
         """
+        if not self._clusters:
+            raise ValueError("no clusters are set up for this scenario")
         cluster = self._rng.choices(
             self._clusters, weights=[c["weight"] for c in self._clusters]
         )[0]

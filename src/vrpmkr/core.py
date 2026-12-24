@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import itertools
 from abc import ABC, abstractmethod
+from collections.abc import Collection, Mapping
 from dataclasses import InitVar, asdict, dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar
@@ -157,7 +158,7 @@ class Validator:
             raise ValueError(f"{n} must be positive, but was {v}")
 
     @staticmethod
-    def is_non_empty_dict(n: str, v: dict) -> None:
+    def is_non_empty_dict(n: str, v: Mapping) -> None:
         """Ensure a Dict is not empty.
 
         Args:
@@ -240,7 +241,7 @@ class Validator:
             )
 
     @staticmethod
-    def is_in(n: str, v: object, allowed) -> None:
+    def is_in(n: str, v: object, allowed: Collection[object]) -> None:
         """Ensure a value is a member of the given collection.
 
         Args:
@@ -326,15 +327,13 @@ class BaseRequest:
         """
         data_copy = dict(data)
         kind = RequestKind(data_copy.pop("kind", RequestKind.PASSENGER))
-        target_cls = {
-            RequestKind.PASSENGER: PassengerRequest,
-            RequestKind.FREIGHT: FreightRequest,
-        }[kind]
-        return target_cls(**data_copy)
+        if kind == RequestKind.PASSENGER:
+            return PassengerRequest(**data_copy)
+        return FreightRequest(**data_copy)
 
     def to_dict(self) -> dict:
         """Return a JSON-serializable dict representation of the request."""
-        return {"kind": str(self.KIND), **asdict(self)}
+        raise NotImplementedError
 
 
 @dataclass
@@ -601,7 +600,7 @@ class EnergyConsumptionModel:
             trip_segments = [(v, t * _SEC_TO_H) for v, t in trip_segments]
         return trip_segments
 
-    def _passenger_mass(self, nr_psg: int) -> float:
+    def _passenger_mass(self, nr_psg: float) -> float:
         """
         Mass of the passenger load.
 
@@ -613,7 +612,7 @@ class EnergyConsumptionModel:
         """
         return nr_psg * self.mass_passenger
 
-    def _mass_total(self, nr_psg: int) -> float:
+    def _mass_total(self, nr_psg: float) -> float:
         """
         Total mass of the agent, including passenger and equipment loads.
 
@@ -681,7 +680,7 @@ class EnergyConsumptionModel:
         trip_segments: list[tuple[float, float]],
         speed_unit: SpeedUnit = SpeedUnit.M_S,
         time_unit: TimeUnit = TimeUnit.H,
-        nr_psg: int = 0,
+        nr_psg: float = 0,
     ) -> float:
         """
         Get the consumed normalized energy (SoC drop) for a trip of multiple segments.

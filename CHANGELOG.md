@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- `mypy` type checking of `src/vrpmkr`, enforced in CI.
+- Typed lookups `Network.single_node()`, `Network.pickup_delivery_nodes()`,
+  `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
+
 ### Changed
 - Applied `ruff format` to the whole codebase and enforce it in CI (ruff is
   pinned to one minor version so that its style cannot change unannounced).
+- **BREAKING:** `Network.from_data()` no longer takes `request_kind`; it is read from
+  the requests. `DrivingCycle(anchors=None)` is no longer accepted; omit `anchors` to
+  get the default urban cycle.
 
 ### Fixed
 - The constructive heuristic no longer keeps a charging stop (and its station copy)

@@ -7,7 +7,8 @@ Euclidean distance/travel-time helpers used by InstanceMaker (see generator.py).
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
@@ -19,12 +20,11 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
 from .core import (
+    AnyRequest,
     BaseAgent,
     BaseStation,
     DepotNode,
     FreightRequest,
-    PassengerRequest,
-    RequestKind,
     Validator,
 )
 
@@ -39,14 +39,11 @@ class DrivingCycle:
             (Common Artemis Driving Cycles) and cadc_urban_profile() for more info.
     """
 
-    anchors: list[tuple[float, list[tuple[float, float]]]] | None = None
+    anchors: list[tuple[float, list[tuple[float, float]]]] = field(
+        default_factory=lambda: DrivingCycle.cadc_urban_profile()
+    )
 
     def __post_init__(self) -> None:
-        # if no anchors provided, use default urban profile
-        if self.anchors is None:
-            self.anchors = self.cadc_urban_profile()
-            return
-
         Validator.is_non_empty_list("anchors", self.anchors)
         distances = [a[0] for a in self.anchors]
         Validator.is_numeric_list("anchor distances", distances)
@@ -164,8 +161,6 @@ class DrivingCycle:
 
         if distance_m <= 1.0e-9:
             return [(0.0, 0.0)]
-        if self.anchors is None:
-            self.anchors = self.cadc_urban_profile()
         if distance_m >= self.anchors[-1][0]:
             profile = self.anchors[-1][1].copy()
         else:
@@ -508,7 +503,7 @@ class Network:
         # copy and sort the input network nodes per index
         self.nodes = sorted(nodes, key=lambda n: n.index)
         self.node_by_name = {n.name: n for n in self.nodes}
-        self.node_by_creator = {}
+        self.node_by_creator: dict[str, NetworkNode | list[NetworkNode]] = {}
         for n in self.nodes:
             if n.type in (
                 NodeType.initial,
@@ -518,9 +513,10 @@ class Network:
             ):
                 self.node_by_creator[n.creator] = n
             elif n.type in (NodeType.pickup, NodeType.delivery):
-                if n.creator not in self.node_by_creator:
-                    self.node_by_creator[n.creator] = []
-                self.node_by_creator[n.creator].append(n)
+                pair = self.node_by_creator.setdefault(n.creator, [])
+                if not isinstance(pair, list):
+                    raise ValueError(f"{n.creator} mixes single and paired nodes")
+                pair.append(n)
             else:
                 raise ValueError(f"Undefined node type {n.type}")
         self._index_by_name = {n.name: n.index for n in self.nodes}
@@ -684,39 +680,66 @@ class Network:
         """
         return self.node_by_name[node_name]
 
+    def single_node(self, creator: str) -> NetworkNode:
+        """
+        Return the node of a creator that has exactly one: an agent, depot, station,
+        or freight request. For a station with duplicates, this is its last copy.
+
+        Args:
+            creator: Name of the creator, e.g., "agent_1" or "depot_1".
+
+        Returns:
+            NetworkNode: The corresponding network node.
+
+        Raises:
+            TypeError: If the creator is a passenger request (pickup + delivery).
+        """
+        node = self.node_by_creator[creator]
+        if isinstance(node, list):
+            raise TypeError(f"{creator} has a pickup and a delivery node, not one node")
+        return node
+
+    def pickup_delivery_nodes(self, r_name: str) -> tuple[NetworkNode, NetworkNode]:
+        """
+        Return the two nodes of a passenger request.
+
+        Args:
+            r_name: Passenger request name.
+
+        Returns:
+            tuple[NetworkNode, NetworkNode]: The pickup and delivery nodes.
+
+        Raises:
+            TypeError: If the name does not belong to a passenger request.
+        """
+        nodes = self.node_by_creator[r_name]
+        if not isinstance(nodes, list):
+            raise TypeError(f"{r_name} has one node, not a pickup and a delivery node")
+        pickup = next(n for n in nodes if n.type == NodeType.pickup)
+        delivery = next(n for n in nodes if n.type == NodeType.delivery)
+        return pickup, delivery
+
     @classmethod
     def from_data(
         cls,
         agents: dict[str, BaseAgent],
-        requests: dict[str, PassengerRequest] | dict[str, FreightRequest],
+        requests: Mapping[str, AnyRequest],
         stations: dict[str, BaseStation],
         depots: dict[str, DepotNode],
         nr_duplicates: int = 0,
         driving_cycle: DrivingCycle | None = None,
-        request_kind: RequestKind | None = None,
     ) -> Network:
         """
         Build a network from agents, requests, charging stations, and depots, updating
         (assigning) the corresponding node indices to the given problem-data objects.
 
         Args:
-            request_kind: Which request shape requests holds (PASSENGER: two
-                nodes per request, pickup+delivery; FREIGHT: one node per
-                request). Request kind is uniform across a scenario
-                (problems are exclusive: one kind per instance), so this is
-                a single up-front decision, not a per-request one -- pass it
-                explicitly if already known (e.g., from the calling context)
-                to skip inference entirely; otherwise it's inferred once
-                from an arbitrary request in requests.
         """
         Validator.is_non_empty_dict("agents", agents)
         Validator.is_non_empty_dict("requests", requests)
         Validator.is_instance("stations", stations, dict)  # may be empty: no CS at all
         Validator.is_non_negative("nr_duplicates", nr_duplicates)
         Validator.is_non_empty_dict("depots", depots)
-        if request_kind is None:
-            request_kind = next(iter(requests.values())).KIND
-        is_freight = request_kind == RequestKind.FREIGHT
 
         nodes: list[NetworkNode] = []
         idx = 0
@@ -735,7 +758,7 @@ class Network:
             idx += 1
         for r_k, r_v in requests.items():
             r_idx = NodeName.index(r_k)
-            if is_freight:
+            if isinstance(r_v, FreightRequest):
                 nodes.append(
                     NetworkNode(
                         name=NodeName.make_freight_name(r_idx),

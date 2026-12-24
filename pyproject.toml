@@ -39,6 +39,7 @@ dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",
     "ruff>=0.17.8,<0.18",
+    "mypy>=2.5,<2.6",
 ]
 examples = [
     "pyvrp>=0.13",  # only examples/12_pyvrp_roundtrip.py needs this
@@ -64,3 +65,11 @@ markers = [
 [tool.ruff]
 line-length = 88
 target-version = "py311"
+
+[tool.mypy]
+files = ["src/vrpmkr"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_return_any = true

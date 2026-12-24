@@ -9,6 +9,7 @@ import copy
 import itertools
 import json
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import InitVar, asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -16,11 +17,13 @@ from typing import Any, TypeAlias
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.lines import Line2D
 
 from . import registry
 from .core import (
     AgentKind,
+    AnyRequest,
     BaseAgent,
     BaseRequest,
     BaseStation,
@@ -29,7 +32,6 @@ from .core import (
     FreightRequest,
     PassengerAgent,
     PassengerRequest,
-    RequestKind,
     Validator,
 )
 from .network import (
@@ -141,8 +143,8 @@ class ProblemContextConfig:
             use FreightRequest, i.e., DARP.
     """
 
-    request_cls: type
-    agent_cls: type
+    request_cls: type[PassengerRequest | FreightRequest]
+    agent_cls: type[PassengerAgent | FreightAgent]
     start_load: str
     end_load: str
     stop_policy: str
@@ -401,7 +403,7 @@ class BaseSolutionNode:
         are reconstructed with a single call per node.
         """
         node_type = NodeType(data["type"])
-        target_cls = {
+        target_cls: type[BaseSolutionNode] = {
             NodeType.initial: InitialSolutionNode,
             NodeType.pickup: RequestSolutionNode,
             NodeType.delivery: RequestSolutionNode,
@@ -664,7 +666,6 @@ class BaseJourney(ABC):
     def _request_node_timing_and_load(
         self,
         node: RequestSolutionNode,
-        request: PassengerRequest | FreightRequest,
         tol: float,
     ) -> tuple[float, float, float, bool]:
         """
@@ -679,7 +680,6 @@ class BaseJourney(ABC):
 
         Args:
             node: The request-type node being propagated.
-            request: The request being served at this node.
             tol: Feasibility tolerance, matching _update_route's own.
         """
 
@@ -714,7 +714,7 @@ class BaseJourney(ABC):
             if isinstance(n_curr, RequestSolutionNode):
                 request = self._scenario.requests[n_curr.request_name]
                 tw_early, tw_late, load_delta, extra_feasible = (
-                    self._request_node_timing_and_load(n_curr, request, tol)
+                    self._request_node_timing_and_load(n_curr, tol)
                 )
                 if not extra_feasible:
                     soc_feasible = False
@@ -899,8 +899,9 @@ class PassengerJourney(BaseJourney):
     passenger count."""
 
     def _request_node_timing_and_load(
-        self, node: RequestSolutionNode, request: PassengerRequest, tol: float
+        self, node: RequestSolutionNode, tol: float
     ) -> tuple[float, float, float, bool]:
+        request = self._scenario.passenger_request(node.request_name)
         if node.type == NodeType.pickup:
             return (
                 request.tw_pickup_early,
@@ -966,8 +967,9 @@ class FreightJourney(BaseJourney):
     load is in kg."""
 
     def _request_node_timing_and_load(
-        self, node: RequestSolutionNode, request: FreightRequest, tol: float
+        self, node: RequestSolutionNode, tol: float
     ) -> tuple[float, float, float, bool]:
+        request = self._scenario.freight_request(node.request_name)
         # Delivery happens before pickup at this stop: the agent cannot
         # deliver more than it is currently carrying, even if a
         # simultaneous pickup would bring the *net* change back to
@@ -1054,7 +1056,7 @@ class ProblemScenario:
 
     spec: ScenarioSpec
     agents: dict[str, BaseAgent]
-    requests: dict[str, PassengerRequest] | dict[str, FreightRequest]
+    requests: Mapping[str, AnyRequest]
     stations: dict[str, BaseStation]
     depots: dict[str, DepotNode]
     nr_duplicates: int
@@ -1072,6 +1074,30 @@ class ProblemScenario:
         self.validate_basic_feasibility(
             self.agents, self.requests, self.stations, self.network
         )
+
+    def passenger_request(self, r_name: str) -> PassengerRequest:
+        """
+        Return a passenger request by its name.
+
+        Raises:
+            TypeError: If the request is of another kind.
+        """
+        request = self.requests[r_name]
+        if not isinstance(request, PassengerRequest):
+            raise TypeError(f"{r_name} is not a passenger request")
+        return request
+
+    def freight_request(self, r_name: str) -> FreightRequest:
+        """
+        Return a freight request by its name.
+
+        Raises:
+            TypeError: If the request is of another kind.
+        """
+        request = self.requests[r_name]
+        if not isinstance(request, FreightRequest):
+            raise TypeError(f"{r_name} is not a freight request")
+        return request
 
     @staticmethod
     def _build_trip_dicts(
@@ -1211,7 +1237,7 @@ class ProblemScenario:
     @staticmethod
     def validate_basic_feasibility(
         agents: dict[str, BaseAgent],
-        requests: dict[str, PassengerRequest] | dict[str, FreightRequest],
+        requests: Mapping[str, AnyRequest],
         stations: dict[str, BaseStation],
         network: Network,
     ) -> None:
@@ -1242,9 +1268,9 @@ class ProblemScenario:
         Raises:
             ScenarioFeasibilityError: If any request or agent fails the check.
         """
-        station_nodes = [network.node_by_creator[cs].name for cs in stations]
+        station_nodes = [network.single_node(cs).name for cs in stations]
         for r_name, request in requests.items():
-            if request.KIND == RequestKind.PASSENGER:
+            if isinstance(request, PassengerRequest):
                 load = request.peak_load
                 a_compatible = [
                     a_name for a_name, agent in agents.items() if agent.can_carry(load)
@@ -1253,9 +1279,8 @@ class ProblemScenario:
                     raise ScenarioFeasibilityError(
                         f"{r_name} load is incompatible with every agent"
                     )
-                r_nodes = network.node_by_creator[r_name]
-                p_name = next(n.name for n in r_nodes if n.type == NodeType.pickup)
-                d_name = next(n.name for n in r_nodes if n.type == NodeType.delivery)
+                p_node, d_node = network.pickup_delivery_nodes(r_name)
+                p_name, d_name = p_node.name, d_node.name
                 s_near_p = (
                     min(station_nodes, key=lambda n: network.dist(n, p_name))
                     if station_nodes
@@ -1269,9 +1294,9 @@ class ProblemScenario:
                 feasible = False
                 for a_name in a_compatible:
                     agent = agents[a_name]
-                    hub_name = network.node_by_creator[agent.depot_name].name
+                    hub_name = network.single_node(agent.depot_name).name
                     for n_beg, n_end in ((s_near_p, s_near_d), (hub_name, hub_name)):
-                        if n_beg is None:
+                        if n_beg is None or n_end is None:
                             continue  # no CS round-trip possible: skip that option
                         # assume the round trip starts fully charged (SoC=1.0)
                         soc_curr = 1.0 - agent.energy_per_trip(
@@ -1302,7 +1327,7 @@ class ProblemScenario:
                     raise ScenarioFeasibilityError(
                         f"{r_name} load is incompatible with every agent"
                     )
-                s_name = network.node_by_creator[r_name].name
+                s_name = network.single_node(r_name).name
                 s_near = (
                     min(station_nodes, key=lambda n: network.dist(n, s_name))
                     if station_nodes
@@ -1311,7 +1336,7 @@ class ProblemScenario:
                 feasible = False
                 for a_name in a_compatible:
                     agent = agents[a_name]
-                    hub_name = network.node_by_creator[agent.depot_name].name
+                    hub_name = network.single_node(agent.depot_name).name
                     for anchor in (s_near, hub_name):
                         if anchor is None:
                             continue  # no CS round-trip possible: skip that option
@@ -1338,7 +1363,7 @@ class ProblemScenario:
                         f"{r_name} is unreachable via any CS or hub round-trip"
                     )
         for a_name, agent in agents.items():
-            a_node = network.node_by_creator[a_name].name
+            a_node = network.single_node(a_name).name
             for node_name in station_nodes:
                 soc_drop = agent.energy_per_trip(
                     network.segments(a_node, node_name, a_name), 0
@@ -1480,13 +1505,10 @@ class ProblemScenario:
                 (y - y_min) * y_range_inv,
             )
 
-        is_passenger = any(
-            r.KIND == RequestKind.PASSENGER for r in self.requests.values()
+        tw_max_native = max(
+            r.tw_delivery_late if isinstance(r, PassengerRequest) else r.tw_late
+            for r in self.requests.values()
         )
-        if is_passenger:
-            tw_max_native = max(r.tw_delivery_late for r in self.requests.values())
-        else:
-            tw_max_native = max(r.tw_late for r in self.requests.values())
         tol = 0.05 * tw_max_native
         t_upper = tw_max_native + tol
         t_upper_inv = 1.0 / max(1.0e-9, t_upper)
@@ -1502,7 +1524,7 @@ class ProblemScenario:
 
         requests = []
         for r_name, request in self.requests.items():
-            if request.KIND == RequestKind.PASSENGER:
+            if isinstance(request, PassengerRequest):
                 requests.append(
                     {
                         "name": r_name,
@@ -1594,7 +1616,7 @@ class ProblemSolution:
             for name in self.scenario.stations
         }
         self._hubs = [
-            self.scenario.network.node_by_creator[h] for h in self.scenario.depots
+            self.scenario.network.single_node(h) for h in self.scenario.depots
         ]
 
     @property
@@ -1659,10 +1681,9 @@ class ProblemSolution:
                 it would subceed soc_min at any point.
         """
         agent = self.scenario.agents[a_name]
-        request = self.scenario.requests[r_name]
-        r_nodes = self.scenario.network.node_by_creator[r_name]
-        p_name = next(n.name for n in r_nodes if n.type == NodeType.pickup)
-        d_name = next(n.name for n in r_nodes if n.type == NodeType.delivery)
+        request = self.scenario.passenger_request(r_name)
+        p_node, d_node = self.scenario.network.pickup_delivery_nodes(r_name)
+        p_name, d_name = p_node.name, d_node.name
         soc_p = soc_beg - self.scenario.travel_soc_drop_agent(a_name, n_beg, p_name)
         if soc_p < agent.soc_min:
             return None
@@ -1693,8 +1714,8 @@ class ProblemSolution:
                 None otherwise.
         """
         agent = self.scenario.agents[a_name]
-        request = self.scenario.requests[r_name]
-        s_name = self.scenario.network.node_by_creator[r_name].name
+        request = self.scenario.freight_request(r_name)
+        s_name = self.scenario.network.single_node(r_name).name
         # Delivery happens before pickup: cannot deliver more than currently
         # carried, even if a simultaneous pickup would net out to something
         # that looks capacity-valid (see the matching check in _update_route).
@@ -1781,7 +1802,7 @@ class ProblemSolution:
         if result is None:
             return False
         s_name, soc_s = result
-        request = self.scenario.requests[r_name]
+        request = self.scenario.freight_request(r_name)
         load_after = load_beg + request.net_load_delta
         nearest = self._nearest_reachable_station(a_name, s_name, soc_s, load_after)
         return nearest is not None
@@ -1817,7 +1838,7 @@ class ProblemSolution:
         if result is None:
             return False
         s_name, soc_s = result
-        request = self.scenario.requests[r_name]
+        request = self.scenario.freight_request(r_name)
         load_after = load_beg + request.net_load_delta
         soc_h = soc_s - self.scenario.travel_soc_drop_agent(
             a_name, s_name, h_name, load_after
@@ -1854,9 +1875,7 @@ class ProblemSolution:
                 return f
         return None
 
-    def _delay_start_if_unused(
-        self, a_name: str, r_name: str, is_passenger: bool
-    ) -> bool:
+    def _delay_start_if_unused(self, a_name: str, r_name: str) -> bool:
         """
         If a_name's journey hasn't served any request yet: delay its departure
         from the depot to just-in-time for r_name's earliest service time
@@ -1868,7 +1887,6 @@ class ProblemSolution:
         Args:
             a_name: Agent name.
             r_name: Request (or freight stop) about to be served.
-            is_passenger: Whether r_name is a PassengerRequest (vs FreightRequest).
 
         Returns:
             bool: True if the resulting route is feasible (or nothing needed to
@@ -1878,12 +1896,11 @@ class ProblemSolution:
         if not journey.is_unused:
             return True
         request = self.scenario.requests[r_name]
-        if is_passenger:
-            r_nodes = self.scenario.network.node_by_creator[r_name]
-            stop_name = next(n.name for n in r_nodes if n.type == NodeType.pickup)
+        if isinstance(request, PassengerRequest):
+            stop_name = self.scenario.network.pickup_delivery_nodes(r_name)[0].name
             tw_early = request.tw_pickup_early
         else:
-            stop_name = self.scenario.network.node_by_creator[r_name].name
+            stop_name = self.scenario.network.single_node(r_name).name
             tw_early = request.tw_early
 
         start = journey.node(0)
@@ -1894,7 +1911,7 @@ class ProblemSolution:
         start_load_policy = PROBLEM_CONTEXT_CONFIG[
             self.scenario.spec.context
         ].start_load
-        if start_load_policy == "as_needed" and not is_passenger:
+        if start_load_policy == "as_needed" and isinstance(request, FreightRequest):
             agent = self.scenario.agents[a_name]
             initial_load = min(request.load_delivery, agent.max_load)
             if initial_load != start.load_dep:
@@ -1922,15 +1939,15 @@ class ProblemSolution:
                 journey is left unchanged).
         """
         journey = self.agent_journeys[a_name]
+        if not isinstance(journey, PassengerJourney):
+            raise JourneyFeasibilityError(f"{a_name} cannot serve {r_name}")
         snapshot = journey.nodes
-        if not self._delay_start_if_unused(a_name, r_name, is_passenger=True):
+        if not self._delay_start_if_unused(a_name, r_name):
             self.agent_journeys[a_name] = BaseJourney.new(
                 self.scenario, a_name, snapshot
             )
             return False
-        r_nodes = self.scenario.network.node_by_creator[r_name]
-        p_node = next(n for n in r_nodes if n.type == NodeType.pickup)
-        d_node = next(n for n in r_nodes if n.type == NodeType.delivery)
+        p_node, d_node = self.scenario.network.pickup_delivery_nodes(r_name)
         ok = journey._insert_request(
             RequestSolutionNode(
                 name=p_node.name,
@@ -1968,13 +1985,15 @@ class ProblemSolution:
                 journey is left unchanged).
         """
         journey = self.agent_journeys[a_name]
+        if not isinstance(journey, FreightJourney):
+            raise JourneyFeasibilityError(f"{a_name} cannot serve {r_name}")
         snapshot = journey.nodes
-        if not self._delay_start_if_unused(a_name, r_name, is_passenger=False):
+        if not self._delay_start_if_unused(a_name, r_name):
             self.agent_journeys[a_name] = BaseJourney.new(
                 self.scenario, a_name, snapshot
             )
             return False
-        s_node = self.scenario.network.node_by_creator[r_name]
+        s_node = self.scenario.network.single_node(r_name)
         ok = journey._insert_freight_stop(
             RequestSolutionNode(
                 name=s_node.name,
@@ -2048,7 +2067,7 @@ class ProblemSolution:
             self.scenario.spec.context
         ].start_load
         for a_name, agent in self.scenario.agents.items():
-            a_node = self.scenario.network.node_by_creator[a_name]
+            a_node = self.scenario.network.single_node(a_name)
             load_beg = agent.max_load if start_load_policy == "full" else 0.0
             start = InitialSolutionNode(
                 name=a_node.name,
@@ -2065,7 +2084,7 @@ class ProblemSolution:
                 self.scenario, a_name, [start]
             )
             # each agent is dispatched from, and returns to, its own home depot
-            hub = self.scenario.network.node_by_creator[agent.depot_name]
+            hub = self.scenario.network.single_node(agent.depot_name)
             soc_feasible = self.agent_journeys[a_name]._append(
                 FinalSolutionNode(
                     name=hub.name, type=NodeType.final, location=hub.location
@@ -2095,7 +2114,7 @@ class ProblemSolution:
         policy = PROBLEM_CONTEXT_CONFIG[self.scenario.spec.context].start_load
         if policy != "as_needed":
             return last.load_dep
-        request = self.scenario.requests[r_name]
+        request = self.scenario.freight_request(r_name)
         agent = self.scenario.agents[a_name]
         return min(request.load_delivery, agent.max_load)
 
@@ -2139,7 +2158,7 @@ class ProblemSolution:
         def _request_sort_key(r_name: str) -> float:
             """Earliest-service-time sort key, for either request kind."""
             request = self.scenario.requests[r_name]
-            if request.KIND == RequestKind.PASSENGER:
+            if isinstance(request, PassengerRequest):
                 return request.tw_pickup_early
             return request.tw_early
 
@@ -2154,8 +2173,7 @@ class ProblemSolution:
             a ranking imprecision here cannot produce a wrong result, only a
             possibly-suboptimal try-order."""
             last = self.agent_journeys[a_name].node(-2)  # last service (non-hub) node
-            r_nodes = self.scenario.network.node_by_creator[r_name]
-            p_name = next(n.name for n in r_nodes if n.type == NodeType.pickup)
+            p_name = self.scenario.network.pickup_delivery_nodes(r_name)[0].name
             return last.t_dep + self.scenario.trip_time[(last.name, p_name)]
 
         def _expected_arrival_at_freight_stop(a_name: str, r_name: str) -> float:
@@ -2163,7 +2181,7 @@ class ProblemSolution:
             stop -- same nominal-approximation reasoning as
             _expected_arrival_at_pickup above."""
             last = self.agent_journeys[a_name].node(-2)  # last service (non-hub) node
-            s_name = self.scenario.network.node_by_creator[r_name].name
+            s_name = self.scenario.network.single_node(r_name).name
             return last.t_dep + self.scenario.trip_time[(last.name, s_name)]
 
         r_unassigned = sorted(
@@ -2174,7 +2192,7 @@ class ProblemSolution:
         while r_unassigned:
             r_name = r_unassigned[-1]
             request = self.scenario.requests[r_name]
-            is_passenger = request.KIND == RequestKind.PASSENGER
+            is_passenger = isinstance(request, PassengerRequest)
             if is_passenger:
                 compatible_agents = [
                     a_name
@@ -2241,9 +2259,9 @@ class ProblemSolution:
             if not r_served and self._available_stations:
                 for a_name in compatible_agents:
                     snapshot = self.agent_journeys[a_name].nodes
+                    usage = copy.deepcopy(self._station_usage)
                     if not self._insert_station_before_hub(a_name):
                         continue
-                    cs_name = self.agent_journeys[a_name].node(-2).cs_name
                     if can_do_then_reach_cs(a_name) and insert_before_hub(
                         a_name, r_name
                     ):
@@ -2253,7 +2271,7 @@ class ProblemSolution:
                     self.agent_journeys[a_name] = BaseJourney.new(
                         self.scenario, a_name, snapshot
                     )
-                    self._station_usage[cs_name][0] -= 1
+                    self._station_usage = usage
             # tier 3: no CS round-trip available (none left, or none exist at
             # all) -- fall back to reaching the agent's own hub directly.
             if not r_served:
@@ -2274,7 +2292,7 @@ class ProblemSolution:
         self.solution_info = SolutionInfo(status=SolutionStatus.FEASIBLE)
         self.solution_info.objective = objective
 
-    def validate_solution_feasibility(self, tol=1.0e-6) -> None:
+    def validate_solution_feasibility(self, tol: float = 1.0e-6) -> None:
         """
         Validate route continuity, loads, capacity, SoC, and served requests.
 
@@ -2306,7 +2324,7 @@ class ProblemSolution:
                     )
                 if isinstance(node, RequestSolutionNode):
                     request = self.scenario.requests[node.request_name]
-                    if request.KIND == RequestKind.PASSENGER:
+                    if isinstance(request, PassengerRequest):
                         load_factor = 1.0 if node.type == NodeType.pickup else -1.0
                         load_delta = load_factor * request.load_psg
                     else:
@@ -2374,7 +2392,7 @@ class ProblemSolution:
 
     def _agent_soc_load_series(
         self,
-    ) -> tuple[dict[str, dict[str, list[float]]], float, int]:
+    ) -> tuple[dict[str, dict[str, list[float]]], float, float]:
         """
         Build, per agent, the (time, SoC) and (time, load) step series shared by
         plot_soc and plot_load, so the node-by-node walk over each route is done once.
@@ -2384,7 +2402,7 @@ class ProblemSolution:
         """
         series: dict[str, dict[str, list[float]]] = {}
         t_max = 0.0
-        max_load = 1
+        max_load = 1.0
         for a_name, agent_sol in self.agent_journeys.items():
             if not agent_sol.nodes:
                 continue
@@ -2401,9 +2419,9 @@ class ProblemSolution:
                 elif node.type == NodeType.delivery:
                     t_load.extend([node.t_arr, node.t_arr, node.t_dep])
                     load.extend([node.load_arr, node.load_dep, node.load_dep])
-                elif node.type == NodeType.freight:
+                elif isinstance(node, RequestSolutionNode):  # freight stop
                     # this natively covers all p/d/d-p/m cases, but is a bit verbose
-                    request = self.scenario.requests[node.request_name]
+                    request = self.scenario.freight_request(node.request_name)
                     t_mid = node.t_arr + request.service_time_delivery
                     load_mid = node.load_arr - request.load_delivery
                     t_load.extend([node.t_arr, t_mid, t_mid, node.t_dep, node.t_dep])
@@ -2491,7 +2509,7 @@ class ProblemSolution:
         f_color, f_marker = "tab:green", "D"  # freight (single) stop
         darp_like = False
         for i, r in enumerate(self.scenario.requests.values(), start=1):
-            if r.KIND == RequestKind.PASSENGER:
+            if isinstance(r, PassengerRequest):
                 darp_like = True
                 ax.plot(
                     [r.tw_pickup_early, r.tw_pickup_late],
@@ -2550,7 +2568,7 @@ class ProblemSolution:
         ax.set_ylim(-0.5, len(self.scenario.requests) + 0.5)
         ax.set_yticks(range(len(self.scenario.requests) + 1))
         tw_max = max(
-            (r.tw_delivery_late if r.KIND == RequestKind.PASSENGER else r.tw_late)
+            (r.tw_delivery_late if isinstance(r, PassengerRequest) else r.tw_late)
             for r in self.scenario.requests.values()
         )
         t_max = 1.05 * max(tw_max, t_max)
@@ -2559,6 +2577,7 @@ class ProblemSolution:
         ax.set_xticks(np.arange(0, t_max, tick))
 
         if legend:
+            handles: list[Artist]
             if darp_like:
                 handles = [
                     Line2D(
@@ -2638,7 +2657,8 @@ class ProblemSolution:
         soc_min_values = sorted({a.soc_min for a in self.scenario.agents.values()})
         ax.set_yticks(sorted({0.0, *soc_min_values, 0.5, 0.75, 1.0}))
 
-        handles, labels = [], []
+        handles: list[Artist] = []
+        labels: list[str] = []
         # soc data
         for a_idx, (a_name, a_sol) in enumerate(series.items()):
             (h,) = ax.plot(
@@ -2651,7 +2671,7 @@ class ProblemSolution:
                 label=f"{a_name}",
             )
             handles.append(h)
-            labels.append(h.get_label())
+            labels.append(a_name)
         for i, soc_min in enumerate(soc_min_values):
             min_line = ax.axhline(
                 soc_min,
@@ -2710,7 +2730,8 @@ class ProblemSolution:
         nr_ticks = min(int(max_load) + 1, 10)
         ax.set_yticks(np.linspace(0, int(max_load), nr_ticks))
 
-        handles, labels = [], []
+        handles: list[Artist] = []
+        labels: list[str] = []
         # load data
         for a_idx, (a_name, a_sol) in enumerate(series.items()):
             (h,) = ax.plot(
@@ -2723,7 +2744,7 @@ class ProblemSolution:
                 label=f"{a_name}",
             )
             handles.append(h)
-            labels.append(h.get_label())
+            labels.append(a_name)
 
         if legend:
             ax.legend(
@@ -2781,7 +2802,7 @@ class ProblemInstance:
             return
         self.update_solution(solution_in)
 
-    def update_solution(self, solution_in) -> None:
+    def update_solution(self, solution_in: ProblemSolution) -> None:
         """
         Update instance solution, if the scenario of the given solution is compatible.
 
