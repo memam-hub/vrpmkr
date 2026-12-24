@@ -7,13 +7,17 @@ Sec.4.3.2), even where the same condition is also covered incidentally by a
 unit/integration test elsewhere.
 """
 
+import json
+
 import pytest
 
 from vrpmkr import (
+    DrivingCycle,
     FreightAgent,
     InstanceMaker,
     LoadCapacityModel,
     ProblemContext,
+    ProblemInstance,
     ScenarioArrival,
     ScenarioSize,
     ScenarioStress,
@@ -554,3 +558,27 @@ def test_fleet_grows_with_demand_not_with_the_planning_span(context) -> None:
     load = sum(r.peak_load for r in instance.scenario.requests.values())
     needed_for_load = load / next(iter(agents.values())).max_load
     assert len(agents) <= 2 * needed_for_load + 1
+
+
+def test_own_driving_cycle_of_an_agent_survives_loading() -> None:
+    """
+    Bug 13: loading a scenario ignored the driving cycles of its agents, so travel times
+    differed from the saved ones and the saved solution was rejected.
+    """
+    slow = FreightAgent(
+        location=(0.0, 0.0), node_idx=0, driving_cycle=DrivingCycle.constant(5.0)
+    )
+    instance = InstanceMaker(seed=1).generate_one(
+        ScenarioSize.XS,
+        ScenarioType.RANDOM,
+        ScenarioArrival.INCREASING,
+        ScenarioTiming.LOOSE,
+        ScenarioStress.NORMAL,
+        context=ProblemContext.VRPL,
+        agent_pool=[(slow, "depot_1")],
+    )
+    data = json.loads(json.dumps(instance.to_dict()))
+    loaded = ProblemInstance.from_dict(data)
+    assert loaded.scenario.network.time("a_1", "s_1", "agent_1") == pytest.approx(
+        instance.scenario.network.time("a_1", "s_1", "agent_1")
+    )
