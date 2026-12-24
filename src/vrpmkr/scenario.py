@@ -32,12 +32,8 @@ from .journey import (
 from .network import Network
 from .spec import (
     ProblemContext,
-    ScenarioArrival,
     ScenarioSize,
     ScenarioSpec,
-    ScenarioStress,
-    ScenarioTiming,
-    ScenarioType,
 )
 
 
@@ -100,10 +96,13 @@ class ScenarioLimits:
         max_ride_factor: Maximum time that a passenger spends on board, as a multiple of
             the direct trip: from leaving the pickup until service starts at the
             delivery. None = no limit. Has no effect on freight requests.
+        allows_consecutive_stations: Whether an agent may visit two stations in a row,
+            i.e., without serving a request in between.
     """
 
     max_delay_min: float | None = None
     max_ride_factor: float | None = 2.5
+    allows_consecutive_stations: bool = False
 
     def __post_init__(self) -> None:
         if self.max_delay_min is not None:
@@ -129,7 +128,7 @@ class ScenarioLimits:
     def from_dict(cls, data: dict) -> ScenarioLimits:
         return cls(**data)
 
-    def to_dict(self) -> dict[str, float | None]:
+    def to_dict(self) -> dict[str, float | bool | None]:
         return asdict(self)
 
 
@@ -559,16 +558,7 @@ class ProblemScenario:
         """
         g = data["generation_data"]
         scenario = cls(
-            spec=ScenarioSpec(
-                size=ScenarioSize(g["size"]),
-                type=ScenarioType(g["type"]),
-                arrival=ScenarioArrival(g["arrival"]),
-                timing=ScenarioTiming(g["timing"]),
-                stress=ScenarioStress(g["stress"]),
-                index=int(g["index"]),
-                seed=int(g["seed"]),
-                context=ProblemContext(g.get("context", ProblemContext.DARP)),
-            ),
+            spec=ScenarioSpec.from_dict(g),
             agents={
                 k: registry.agent_from_dict(v, agent_registry)
                 for k, v in data.get("agents", {}).items()
@@ -714,7 +704,7 @@ class ProblemScenario:
             "nr_stations": len(self.stations),
             "nr_depots": len(self.depots),
             "grid_size_m": x_max - x_min if x_max > x_min else y_max - y_min,
-            "spatial_type": str(self.spec.type),
+            "spatial_type": None if self.spec.type is None else str(self.spec.type),
             "mix_ratio": self.generation_data.get("mix_ratio"),
             "limits": self.limits.to_dict(),
             "normalization": {

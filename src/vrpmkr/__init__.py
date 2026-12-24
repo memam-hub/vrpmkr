@@ -43,6 +43,7 @@ from .core import (
     EnergyConsumptionModel,
     FreightAgent,
     FreightRequest,
+    LinearFreightAgent,
     LoadCapacityModel,
     PassengerAgent,
     PassengerRequest,
@@ -53,6 +54,9 @@ from .core import (
     TimeUnit,
     Validator,
 )
+
+# --- evrptw: exchange with E-VRPTW benchmark files ---------------------------------
+from .evrptw import load_evrptw, save_evrptw
 
 # --- generator: the InstanceMaker entry point --------------------------------------
 from .generator import InstanceGenerationError, InstanceMaker
@@ -135,6 +139,7 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "EnergyConsumptionModel",
     "FreightAgent",
     "FreightRequest",
+    "LinearFreightAgent",
     "LoadCapacityModel",
     "PassengerAgent",
     "PassengerRequest",
@@ -190,6 +195,9 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     # solvers
     "ConstructiveHeuristic",
     "SolutionAlgorithm",
+    # evrptw
+    "load_evrptw",
+    "save_evrptw",
     # generator
     "InstanceGenerationError",
     "InstanceMaker",

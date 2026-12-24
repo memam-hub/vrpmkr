@@ -144,3 +144,13 @@ def test_negative_load_is_infeasible_instead_of_an_error(freight_scenario) -> No
         freight_scenario, "agent_1", ["s_1", "s_2"], load=0.0
     )
     assert not journey.is_feasible
+
+
+def test_empty_battery_at_a_station_is_infeasible_instead_of_an_error(
+    freight_scenario,
+) -> None:
+    """Reaching a station with less than no charge must not crash the charging model."""
+    agent = freight_scenario.agents["agent_1"]
+    agent.soc_beg, agent.soc_min = 1.0e-4, 0.0
+    journey = BaseJourney.from_route(freight_scenario, "agent_1", ["f_1_1", "s_1"])
+    assert not journey.is_feasible

@@ -192,6 +192,9 @@ def _validate_route_ends(
         )
     if abs(first.soc_dep - agent.soc_beg) > tol:
         raise SolutionFeasibilityError(f"{a_name} does not start with its own SoC")
+    closing_time = scenario.depots[agent.depot_name].closing_time
+    if closing_time is not None and last.t_arr > closing_time + tol:
+        raise SolutionFeasibilityError(f"{a_name} returns after {last.name} closes")
     if first.t_dep < -tol:
         raise SolutionFeasibilityError(f"{a_name} departs before t = 0")
 

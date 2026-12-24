@@ -1290,8 +1290,65 @@ class FreightAgent(_ElectricAgent):
         )
 
 
+@dataclass
+class LinearFreightAgent(BaseAgent):
+    """
+    Freight agent whose energy use depends only on the distance, neither on its speed nor
+    on its load. This is the usual assumption of E-VRPTW benchmark instances, such as
+    those of Schneider et al. (2014).
+
+    Attributes:
+        load_capacity: Maximum load, in the load unit of the requests.
+        battery_capacity: Usable battery capacity, in any energy unit.
+        consumption_per_km: Energy used per km, in the same energy unit.
+    """
+
+    KIND: ClassVar[AgentKind] = AgentKind.FREIGHT
+    AGENT_TYPE: ClassVar[str] = "freight_linear"
+    LOAD_UNIT_LABEL: ClassVar[str] = "units"
+
+    load_capacity: float = 200.0
+    battery_capacity: float = 100.0
+    consumption_per_km: float = 1.0
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        Validator.is_positive("load_capacity", self.load_capacity)
+        Validator.is_positive("battery_capacity", self.battery_capacity)
+        Validator.is_non_negative("consumption_per_km", self.consumption_per_km)
+
+    def can_carry(self, load: float) -> bool:
+        return 0.0 <= load <= self.load_capacity
+
+    @property
+    def max_load(self) -> float:
+        return self.load_capacity
+
+    def energy_per_trip(
+        self, segments: list[tuple[float, float]], load: float
+    ) -> float:
+        distance_km = sum(speed * minutes * 60.0 for speed, minutes in segments) * 1e-3
+        return distance_km * self.consumption_per_km / self.battery_capacity
+
+    def to_dict(self) -> dict:
+        return self._base_to_dict() | {
+            "load_capacity": self.load_capacity,
+            "battery_capacity": self.battery_capacity,
+            "consumption_per_km": self.consumption_per_km,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> LinearFreightAgent:
+        data = {k: v for k, v in data.items() if k not in ("agent_type", "kind")}
+        if data.get("driving_cycle") is not None:
+            from .network import DrivingCycle as _DrivingCycle
+
+            data["driving_cycle"] = _DrivingCycle.from_dict(data["driving_cycle"])
+        return cls(**data)
+
+
 """Type alias for all agent kinds."""
-AnyAgent = PassengerAgent | FreightAgent
+AnyAgent = PassengerAgent | FreightAgent | LinearFreightAgent
 
 
 # --------------------------------------------------
@@ -1548,13 +1605,18 @@ class DepotNode:
     Attributes:
         location: (x,y) tuple. hub coordinates in meters.
         node_idx: Index (0, 1, 2, ...) of the hub in network (time/distance) matrices.
+        closing_time: Latest time (min) at which agents may return, or None (default)
+            if there is no limit.
     """
 
     location: tuple[float, float]
     node_idx: int
+    closing_time: float | None = None
 
     def __post_init__(self) -> None:
         Validator.is_non_negative("node_idx", self.node_idx)
+        if self.closing_time is not None:
+            Validator.is_non_negative("closing_time", self.closing_time)
 
     @staticmethod
     def make_name(idx: int) -> str:

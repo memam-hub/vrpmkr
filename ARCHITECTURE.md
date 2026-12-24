@@ -62,7 +62,8 @@ _Generated._
 <!-- generated:modules -->
 | Module | Purpose | Public classes |
 |---|---|---|
-| `core.py` | Basic data classes for EV/generic VRP and DARP problems. | `SpeedUnit`, `TimeUnit`, `PowerUnit`, `Validator`, `RequestKind`, `BaseRequest`, `PassengerRequest`, `FreightRequest`, `EnergyConsumptionModel`, `EnergyChargingModel`, `LoadCapacityModel`, `AgentKind`, `BaseAgent`, `PassengerAgent`, `FreightAgent`, `BaseStation`, `ChargingStation`, `BatterySwapStation`, `RefuelStation`, `DepotNode` |
+| `core.py` | Basic data classes for EV/generic VRP and DARP problems. | `SpeedUnit`, `TimeUnit`, `PowerUnit`, `Validator`, `RequestKind`, `BaseRequest`, `PassengerRequest`, `FreightRequest`, `EnergyConsumptionModel`, `EnergyChargingModel`, `LoadCapacityModel`, `AgentKind`, `BaseAgent`, `PassengerAgent`, `FreightAgent`, `LinearFreightAgent`, `BaseStation`, `ChargingStation`, `BatterySwapStation`, `RefuelStation`, `DepotNode` |
+| `evrptw.py` | Import and export of E-VRPTW instances in the text format of Schneider et al. |  |
 | `generator.py` | EV/generic VRP and DARP scenario generator. | `InstanceGenerationError`, `InstanceMaker` |
 | `instance.py` | A problem instance: a scenario together with its solution. | `InstanceCompatibilityError`, `ProblemInstance` |
 | `journey.py` | Agent journeys: the visited nodes of one agent, and the propagation of time, load, and SoC along its route. | `BaseSolutionNode`, `InitialSolutionNode`, `RequestSolutionNode`, `StationSolutionNode`, `FinalSolutionNode`, `JourneyFeasibilityError`, `BaseJourney`, `PassengerJourney`, `FreightJourney` |
@@ -83,6 +84,13 @@ Imports between modules, _generated_, with `solvers/` shown as one box. Dotted a
 ```mermaid
 flowchart LR
   core -.-> network
+  evrptw --> core
+  evrptw --> generator
+  evrptw --> instance
+  evrptw --> network
+  evrptw --> scenario
+  evrptw --> solution
+  evrptw --> spec
   generator --> core
   generator --> instance
   generator --> network
@@ -200,6 +208,7 @@ Built-in agents, _generated_.
 | Agents only visit stations that they can use (`BaseAgent.can_use_station()`). | `tests/regression/test_known_bugs_stay_fixed.py::test_agents_only_charge_at_compatible_stations` |
 | Scenarios without charging stations are supported. | `tests/integration/test_zero_stations.py::test_zero_station_generation_succeeds_and_validates` |
 | Custom agent classes survive a JSON round trip through the maker's registry. | `tests/integration/test_pluggable_agents.py::test_custom_agent_json_round_trip_via_maker_registry` |
+| Loading an E-VRPTW file and saving it again loses nothing; what the format cannot express is never dropped silently. | `tests/integration/test_evrptw_format.py::test_exact_round_trip` |
 
 ## Design decisions
 
@@ -224,6 +233,9 @@ Built-in agents, _generated_.
 - **Small fleets are capped tightly.** Up to size M (DARP: up to L), `max_agents` often
   decides whether an attempt succeeds, mainly with hard time windows. Failed attempts are
   resampled, which favors instances that are easier to serve.
+- **The built-in algorithm only charges at the nearest station,** and never plans a stop
+  after a request in advance. This is rarely needed in generated instances, but it cannot
+  solve 53 of the 92 instances of Schneider et al. (2014).
 - **Charging is rare outside `STRESS`,** and in DARP also with it, as the limits lead to
   larger fleets that drive less each. It depends on the instance size, the fleet, and
   the solution algorithm.

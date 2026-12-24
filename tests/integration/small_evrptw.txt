@@ -1,0 +1,13 @@
+StringID   Type       x          y          demand     ReadyTime  DueDate    ServiceTime 
+D0         d          0.0        0.0        0.0        0.0        400.0      0.0        
+S0         f          0.0        0.0        0.0        0.0        400.0      0.0        
+S7         f          30.0       0.0        0.0        0.0        400.0      0.0        
+C12        c          50.0       0.0        20.0       60.0       120.0      10.0       
+C3         c          30.0       30.0       30.0       0.0        400.0      10.0       
+C5         c          0.0        20.0       10.0       0.0        60.0       10.0       
+
+Q Vehicle fuel tank capacity /70.0/
+C Vehicle load capacity /100.0/
+r fuel consumption rate /1.0/
+g inverse refueling rate /0.5/
+v average Velocity /1.0/
