@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- The constructive heuristic tries every reachable station before a request, smallest
+  detour first, instead of only the nearest one. If this fails, it also charges after the
+  request. It now solves all 92 instances of Schneider et al. (2014), instead of 39.
 - **BREAKING:** DARP instances now allow at most 15 min of delay and a ride time of 2.5
   times the direct trip by default, so they need larger fleets.
 - **BREAKING:** `max_drive_time_h` is renamed to `max_shift_h`, as it includes waiting and
