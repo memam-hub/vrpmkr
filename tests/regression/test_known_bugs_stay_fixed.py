@@ -377,3 +377,83 @@ def test_link_agent_stations_accepts_default_kind_not_just_registry_key() -> Non
     agent = FreightAgent(location=(0.0, 0.0), node_idx=0)
     maker.link_agent_stations(agent, ["diesel"])  # must not raise
     assert agent.compatible_station_kinds == ["diesel"]
+
+
+def test_failed_recharge_attempt_leaves_no_station_in_route() -> None:
+    """
+    Bug 9: when tier 2 of build_feasible_solution inserted a station visit but
+    the agent still could not serve the request, the visit stayed in the route
+    and kept its station copy occupied. The next tiers then started from that
+    detour instead of the original route.
+
+    Setup: the depot is at 0 km, the only request at 20 km, and the only station
+    at -5 km. The battery covers depot -> request -> depot (40 km), but neither
+    depot -> request -> station (45 km) nor station -> request -> depot (45 km).
+    Only the direct hub round trip works, so a leftover station visit makes the
+    request unservable.
+    """
+    from vrpmkr import (
+        ChargingStation,
+        DepotNode,
+        FreightRequest,
+        ProblemScenario,
+        ProblemSolution,
+        ScenarioSpec,
+    )
+    from vrpmkr.network import DrivingCycle, Network
+
+    depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
+    agent = FreightAgent(location=(0.0, 0.0), node_idx=0, depot_name="depot_1")
+    agents = {"agent_1": agent}
+    requests = {
+        "request_1": FreightRequest(
+            location=(20_000.0, 0.0),
+            node_idx=0,
+            load_pickup=10.0,
+            tw_early=0.0,
+            tw_late=300.0,
+        )
+    }
+    stations = {"station_1": ChargingStation(location=(-5_000.0, 0.0), node_idx=0)}
+    network = Network.from_data(
+        agents,
+        requests,
+        stations,
+        depots,
+        nr_duplicates=0,
+        driving_cycle=DrivingCycle.cadc_freight(),
+    )
+    # set the battery range halfway between the 40 km and 45 km trips
+    request_node = network.node_by_creator["request_1"].name
+    depot_node = network.node_by_creator["depot_1"].name
+    soc_20_km = agent.energy_per_trip(network.segments(depot_node, request_node), 10.0)
+    agent.soc_min = 1.0 - soc_20_km * (42.5 / 20.0)
+
+    spec = ScenarioSpec(
+        size=ScenarioSize.XS,
+        type=ScenarioType.RANDOM,
+        arrival=ScenarioArrival.INCREASING,
+        timing=ScenarioTiming.LOOSE,
+        stress=ScenarioStress.NORMAL,
+        index=1,
+        seed=1,
+        context=ProblemContext.VRPB,
+    )
+    scenario = ProblemScenario(
+        spec=spec,
+        agents=agents,
+        requests=requests,
+        stations=stations,
+        depots=depots,
+        nr_duplicates=0,
+        network=network,
+        generation_data=spec.to_dict(),
+    )
+    solution = ProblemSolution(scenario=scenario)
+    solution.build_feasible_solution()  # must not raise SolutionGenerationError
+    solution.validate_solution_feasibility()
+
+    journey = solution.agent_journeys["agent_1"]
+    assert journey.assigned_requests == ["request_1"]
+    assert journey.visited_stations == []
+    assert solution._station_usage == {"station_1": [1, 1]}

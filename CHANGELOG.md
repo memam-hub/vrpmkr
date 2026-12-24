@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Applied `ruff format` to the whole codebase and enforce it in CI (ruff is
   pinned to one minor version so that its style cannot change unannounced).
 
+### Fixed
+- The constructive heuristic no longer keeps a charging stop (and its station copy)
+  when recharging did not make the request servable. Some seeds, mainly DARP under
+  `STRESS`, now produce different solutions with fewer charging stops, and some that
+  failed to generate now succeed. The golden seeds are unaffected.
+
 ## [0.3.0] - 2026-12-03
 
 ### Changed
