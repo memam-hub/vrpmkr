@@ -557,12 +557,13 @@ class ProblemScenario:
                 analogous to agent_registry.
         """
         g = data["generation_data"]
+        agents = {
+            k: registry.agent_from_dict(v, agent_registry)
+            for k, v in data.get("agents", {}).items()
+        }
         scenario = cls(
             spec=ScenarioSpec.from_dict(g),
-            agents={
-                k: registry.agent_from_dict(v, agent_registry)
-                for k, v in data.get("agents", {}).items()
-            },
+            agents=agents,
             requests={
                 k: BaseRequest.from_dict(v) for k, v in data.get("requests", {}).items()
             },
@@ -574,7 +575,7 @@ class ProblemScenario:
                 k: DepotNode.from_dict(v) for k, v in data.get("depots", {}).items()
             },
             nr_duplicates=int(g.get("nr_duplicates_per_cs", 0)),
-            network=Network.from_dict(data["network"]),
+            network=Network.from_dict(data["network"], agents),
             generation_data=g,
             objective_costs=ObjectiveCostParameters.from_dict(
                 data.get("objective_costs")

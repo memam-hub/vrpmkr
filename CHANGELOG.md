@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- Instances whose agents have their own `driving_cycle` can be loaded again: the cycle was
+  ignored when loading, so the saved solution was rejected.
 - Propagating a route that reaches a station with a negative SoC raised `ValueError`; the
   route is now reported as infeasible.
 - Propagating a route with a negative load raised `ValueError`; the route is now reported
