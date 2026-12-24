@@ -72,6 +72,10 @@ runnable quickstart.
 - **Full (de)serialization.** Scenarios and solutions round-trip through JSON;
   a flat, normalized `to_learning_features()` export is also available for
   neural/learning-based solvers.
+- **E-VRPTW benchmark files.** `load_evrptw()` and `save_evrptw()` read and write the text
+  format of Schneider et al. (2014), which SynthCharge uses as well. For 12 instances
+  with five customers, the exact optima of the imported scenarios match the published
+  distances. See [E-VRPTW files](#e-vrptw-files).
 - **Built-in plotting.** Network layout, agent routes, timing diagrams, SoC,
   and load-over-time, all working uniformly across every problem context.
 
@@ -131,6 +135,22 @@ Ride time counts from leaving the pickup until service starts at the delivery. I
 the direct trip if passengers share the vehicle, or if they wait on board until their
 delivery window opens. In the second case, the agent picks the passenger up later, within
 the pickup window. Every generated request can be served within 2.5 times the direct trip.
+
+## E-VRPTW Files
+
+`load_evrptw(path)` returns a `ProblemInstance` in the `VRPL` context with hard time
+windows. One unit of distance becomes 1 km and one unit of time 1 min, and the objective
+is the total distance. Two things are not part of the format and can be set:
+
+- **Number of agents** (`nr_agents`): by default, a small fleet for which the built-in
+  algorithm finds a solution. It solves 39 of the 92 instances of Schneider et al.
+  (2014). For the others, the solution is empty, with one agent per customer.
+- **Visits per station** (`station_copies`): 5 by default.
+
+`save_evrptw(scenario, path)` writes `VRPL` or `VRPB` scenarios with one depot. The format
+assumes a constant speed, linear energy use, and linear charging. Generated scenarios are
+more detailed, so they can only be saved with `approximate=True`, which replaces these
+features by averages. The result is a similar, but different problem.
 
 ## Project Structure
 

@@ -5,11 +5,14 @@ scenario specification.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypeVar
 
 from .core import FreightAgent, FreightRequest, PassengerAgent, PassengerRequest
+
+_T = TypeVar("_T")
 
 
 class ScenarioSize(StrEnum):
@@ -205,7 +208,9 @@ class RequestTimeWindowClass(StrEnum):
 @dataclass
 class ScenarioSpec:
     """
-    Identifies and configures a single scenario generation request.
+    Identifies a scenario and configures its generation. An imported scenario (e.g., from
+    a benchmark file) has only a label, size=CUSTOM, and a context; the generation
+    settings are None.
 
     Attributes:
         context: Problem context (DARP, VRPPD, VRPB, VRPL, VRPMDP), fixing which
@@ -220,19 +225,50 @@ class ScenarioSpec:
             CS/depot reachability.
         index: Scenario index within its (size, type, load, timing) group.
         seed: Random seed, for reproducible generation.
+        label: Name of an imported scenario. None for generated ones, whose name is made
+            from their settings.
     """
 
     size: ScenarioSize
-    type: ScenarioType
-    arrival: ScenarioArrival
-    timing: ScenarioTiming
-    stress: ScenarioStress
-    index: int
-    seed: int
+    type: ScenarioType | None = None
+    arrival: ScenarioArrival | None = None
+    timing: ScenarioTiming | None = None
+    stress: ScenarioStress | None = None
+    index: int | None = None
+    seed: int | None = None
     context: ProblemContext = ProblemContext.DARP
+    label: str | None = None
+
+    def __post_init__(self) -> None:
+        settings = (self.type, self.arrival, self.timing, self.stress)
+        numbers = (self.index, self.seed)
+        if self.label is None and None in (*settings, *numbers):
+            raise ValueError("a scenario needs either a label or all settings")
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ScenarioSpec:
+        """Create a specification from a dict with (at least) the keys of to_dict()."""
+
+        def _get(key: str, convert: Callable[[Any], _T]) -> _T | None:
+            value = data.get(key)
+            return None if value is None else convert(value)
+
+        return cls(
+            size=ScenarioSize(data["size"]),
+            type=_get("type", ScenarioType),
+            arrival=_get("arrival", ScenarioArrival),
+            timing=_get("timing", ScenarioTiming),
+            stress=_get("stress", ScenarioStress),
+            index=_get("index", int),
+            seed=_get("seed", int),
+            context=ProblemContext(data["context"]),
+            label=_get("label", str),
+        )
 
     @property
     def name(self) -> str:
+        if self.label is not None:
+            return self.label
         return (
             f"EMG_{self.context}_{self.size}_{self.index:03d}_{self.type}_"
             f"{self.arrival}_{self.timing}_{self.stress}"

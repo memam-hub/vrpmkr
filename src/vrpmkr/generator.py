@@ -739,11 +739,14 @@ class InstanceMaker:
             ProblemInstance: The regenerated scenario and its heuristic solution.
 
         Raises:
-            ValueError: If the file was generated with another freight_window_share.
+            ValueError: If the file was generated with another freight_window_share, or
+                holds an imported scenario.
         """
         with open(file_json, "r", encoding="utf-8") as fh:
             data = json.load(fh)
         g = data["scenario"]["generation_data"]
+        if g.get("seed") is None:
+            raise ValueError("an imported scenario has no seed to regenerate it from")
         share = g.get("freight_window_share")
         if share is not None and share != self._freight_window_share:
             raise ValueError(
@@ -813,6 +816,14 @@ class InstanceMaker:
         cfg = PROBLEM_CONTEXT_CONFIG[spec.context]
         driving_cycle = driving_cycle or self._default_driving_cycle(spec.context)
         limits = limits or ScenarioLimits.default(spec.context)
+        if (
+            spec.type is None
+            or spec.arrival is None
+            or spec.timing is None
+            or spec.stress is None
+        ):
+            raise ValueError("an imported scenario has no settings to generate from")
+        stress = spec.stress
         counts = self._sample_counts(spec.size, spec.context, custom_counts)
         # Depots/stations are always placed on the full grid, independent of the
         # request spatial family. stress-mode clusters are biased to be far from
@@ -838,7 +849,7 @@ class InstanceMaker:
             """Attempt one fleet size; returns (instance, "") on success, or
             (None, error) if infeasible."""
             agents = self.sample_agents(
-                nr_agents, depots, spec.stress, spec.context, agent_pool
+                nr_agents, depots, stress, spec.context, agent_pool
             )
             # Cheap pre-check: every request needs at least one agent able to
             # carry its peak load, regardless of routing/energy feasibility

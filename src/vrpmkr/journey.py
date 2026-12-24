@@ -195,7 +195,7 @@ class BaseJourney(ABC):
     @property
     def is_feasible(self) -> bool:
         """
-        True if capacity, SoC, and all limits (shift, cost, delay, and ride time) hold
+        True if capacity, SoC, and all limits (shift, depot, cost, delay, ride time) hold
         along the route, as of its last change. A journey created from given nodes
         (e.g., loaded from a file) counts as feasible until it is changed. A complete
         solution is checked by validation.validate_solution.
@@ -211,7 +211,8 @@ class BaseJourney(ABC):
     def is_valid(self) -> bool:
         """
         Check the basic route validity: Starting at an initial agent node, ending at
-        a final node, and having no consecutive station visits.
+        a final node, and having no consecutive station visits (unless the scenario
+        allows them, see ScenarioLimits).
 
         Returns:
             bool: True if route is valid; False otherwise.
@@ -220,6 +221,8 @@ class BaseJourney(ABC):
             return False
         if not isinstance(self.node(-1), FinalSolutionNode):
             return False
+        if self._scenario.limits.allows_consecutive_stations:
+            return True
         for i in self._stations.values():
             if isinstance(self.node(i - 1), StationSolutionNode):
                 return False
@@ -729,7 +732,8 @@ class BaseJourney(ABC):
             elif isinstance(n_curr, StationSolutionNode):
                 soc_dep = min(1.0, max(n_curr.soc_target, n_curr.soc_arr))
                 cs = self._scenario.stations[n_curr.cs_name]
-                t_chg = cs.replenish_time(n_curr.soc_arr, soc_dep)
+                # a negative SoC is already infeasible (see above)
+                t_chg = cs.replenish_time(max(0.0, n_curr.soc_arr), max(0.0, soc_dep))
                 t_dep = n_curr.t_arr + t_chg + self._agent.service_time
                 n_curr.charge_time = t_chg
                 n_curr.t_dep = t_dep
@@ -741,6 +745,11 @@ class BaseJourney(ABC):
                 n_curr.soc_dep = n_curr.soc_arr
                 elapsed_min = n_curr.t_arr - self._nodes[0].t_dep
                 if elapsed_min > (self._agent.max_shift_h * 60.0) + tol:
+                    soc_feasible = False
+                closing_time = self._scenario.depots[
+                    self._agent.depot_name
+                ].closing_time
+                if closing_time is not None and n_curr.t_arr > closing_time + tol:
                     soc_feasible = False
                 if self._agent.max_cost is not None:
                     cost = sum(self._scenario.agent_costs(a_name, self._nodes).values())

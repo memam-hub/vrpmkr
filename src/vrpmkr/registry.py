@@ -28,6 +28,7 @@ from .core import (
     BatterySwapStation,
     ChargingStation,
     FreightAgent,
+    LinearFreightAgent,
     PassengerAgent,
     RefuelStation,
 )
@@ -52,6 +53,7 @@ class UnknownStationTypeError(ValueError):
 BUILTIN_AGENT_REGISTRY: dict[str, type[BaseAgent]] = {
     PassengerAgent.AGENT_TYPE: PassengerAgent,
     FreightAgent.AGENT_TYPE: FreightAgent,
+    LinearFreightAgent.AGENT_TYPE: LinearFreightAgent,
 }
 
 BUILTIN_STATION_REGISTRY: dict[str, type[BaseStation]] = {

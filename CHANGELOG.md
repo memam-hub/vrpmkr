@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Import and export of E-VRPTW files in the format of Schneider et al. (2014):
+  `load_evrptw()` and `save_evrptw()`. See `examples/14_evrptw_files.py`.
+- `LinearFreightAgent`, whose energy use depends only on the distance;
+  `DepotNode.closing_time`, a hard limit for returning to the depot; and
+  `ScenarioLimits.allows_consecutive_stations`.
+- `ScenarioSpec.label` names imported scenarios, whose generation settings are `None`.
 - Hard limits per scenario (`ScenarioLimits`): maximum delay and passenger ride time.
   `ScenarioLimits(max_delay_min=0.0)` gives hard time windows. Pass them as `limits=` to
   `generate_one()` and `generate_suite()`.
@@ -61,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- Propagating a route that reaches a station with a negative SoC raised `ValueError`; the
+  route is now reported as infeasible.
 - Propagating a route with a negative load raised `ValueError`; the route is now reported
   as infeasible.
 - `examples/12_pyvrp_roundtrip.py` assigned every PyVRP stop to the wrong request, since
