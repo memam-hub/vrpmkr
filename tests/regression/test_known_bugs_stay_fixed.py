@@ -457,3 +457,39 @@ def test_failed_recharge_attempt_leaves_no_station_in_route() -> None:
     assert journey.assigned_requests == ["request_1"]
     assert journey.visited_stations == []
     assert builder._station_usage == {"station_1": [1, 1]}
+
+
+@pytest.mark.parametrize(
+    ("late_by", "expected_delay"), [(-5.0, 0.0), (0.0, 0.0), (7.0, 7.0)]
+)
+def test_delay_counts_from_service_start_not_service_end(
+    freight_scenario, dummy_journey_factory, late_by, expected_delay
+) -> None:
+    """
+    Bug 10: a visit counted as late when its service *ended* after the time window
+    closed. A stop whose service takes longer than its window was then always late,
+    even if the agent arrived as the window opened. Service only has to *start* before
+    the window closes.
+    """
+    from vrpmkr import NodeType, RequestSolutionNode
+
+    journey = dummy_journey_factory(freight_scenario, "agent_1")
+    node = freight_scenario.network.single_node("request_1")
+    arrival = freight_scenario.network.time(journey.node(0).name, node.name, "agent_1")
+    request = freight_scenario.freight_request("request_1")
+    request.load_delivery = 0.0
+    request.load_pickup = 10.0
+    request.service_time_pickup = 60.0  # longer than any of the windows below
+    request.tw_early = 0.0
+    request.tw_late = arrival - late_by
+
+    assert journey._insert_freight_stop(
+        RequestSolutionNode(
+            name=node.name,
+            type=NodeType.freight,
+            location=node.location,
+            request_name="request_1",
+        ),
+        1,
+    )
+    assert journey.node(1).t_dly == pytest.approx(expected_delay)

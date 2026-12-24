@@ -182,6 +182,7 @@ Built-in agents, _generated_.
 | A failed insertion leaves the journey unchanged. | `tests/unit/test_instance_zero_cs_heuristic.py::test_infeasible_insert_leaves_journey_unchanged` |
 | A charging stop that does not help is removed again. | `tests/regression/test_known_bugs_stay_fixed.py::test_failed_recharge_attempt_leaves_no_station_in_route` |
 | A freight stop delivers before it picks up, and only what is on board. | `tests/regression/test_known_bugs_stay_fixed.py::test_freight_stop_cannot_deliver_more_than_currently_carried` |
+| A visit is late only if its service starts after the window closes. | `tests/regression/test_known_bugs_stay_fixed.py::test_delay_counts_from_service_start_not_service_end` |
 | An agent's drive time counts from its departure, not from `t = 0`. | `tests/regression/test_known_bugs_stay_fixed.py::test_agent_delays_departure_instead_of_clocking_in_at_zero` |
 | Scenarios without charging stations are supported. | `tests/integration/test_zero_stations.py::test_zero_station_generation_succeeds_and_validates` |
 | Custom agent classes survive a JSON round trip through the maker's registry. | `tests/integration/test_pluggable_agents.py::test_custom_agent_json_round_trip_via_maker_registry` |
@@ -197,8 +198,8 @@ Built-in agents, _generated_.
 
 ## Known limitations
 
-- **Time windows are soft.** Arriving early means waiting and leaving late is penalized
-  in the objective. Neither the heuristic nor the validator rejects a late visit.
+- **Time windows are soft.** Arriving early means waiting, and starting service after
+  the window closes is penalized in the objective. Neither the heuristic nor the validator rejects a late visit.
 - **`compatible_station_kinds` is stored but not enforced.** Neither the heuristic nor
   the validator checks it, so an agent can be sent to an incompatible station.
 - **The validator does not check how often a station copy is used.**

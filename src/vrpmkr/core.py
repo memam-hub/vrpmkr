@@ -353,12 +353,12 @@ class PassengerRequest(BaseRequest):
         service_time: request service time in minutes.
         tw_pickup_early: Time window lower bound, start of service (earliest arrival) at
             pickup.
-        tw_pickup_late: Time window upper bound (>= tw_pickup_early), end of service
-            (latest departure) at pickup.
+        tw_pickup_late: Time window upper bound (>= tw_pickup_early), latest start of
+            service at pickup.
         tw_delivery_early: Time window lower bound, start of service (earliest arrival)
             at delivery.
-        tw_delivery_late: Time window upper bound (>= tw_delivery_early), end of service
-            (latest departure) at delivery.
+        tw_delivery_late: Time window upper bound (>= tw_delivery_early), latest start
+            of service at delivery.
     """
 
     KIND: ClassVar[RequestKind] = RequestKind.PASSENGER
@@ -439,8 +439,8 @@ class FreightRequest(BaseRequest):
         service_time_delivery: Service time (min) for the delivery operation, if any.
         service_time_pickup: Service time (min) for the pickup operation, if any.
         tw_early: Time window lower bound, start of service (earliest arrival).
-        tw_late: Time window upper bound (>= tw_early), end of service (latest
-            departure), accounting for the combined delivery+pickup dwell time.
+        tw_late: Time window upper bound (>= tw_early), latest start of service.
+            Service itself may end later.
     """
 
     KIND: ClassVar[RequestKind] = RequestKind.FREIGHT

@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- **BREAKING:** A visit is now late only if its service *starts* after the time window
+  closes; before, service had to *end* by then. `tw_late`, `tw_pickup_late`, and
+  `tw_delivery_late` therefore mean the latest start of service. Routes are unchanged,
+  but delays and objectives are lower for affected seeds, so three golden objectives
+  (all DARP) were updated.
 - The constructive heuristic no longer keeps a charging stop (and its station copy)
   when recharging did not make the request servable. Some seeds, mainly DARP under
   `STRESS`, now produce different solutions with fewer charging stops, and some that
