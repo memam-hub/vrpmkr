@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `ARCHITECTURE.md`, with sections generated from the code by
   `scripts/update_architecture.py` and checked in CI, and `AGENTS.md`.
 - `mypy` type checking of `src/vrpmkr`, enforced in CI.
+- `BaseAgent.can_use_station()`.
 - Typed lookups `Network.single_node()`, `Network.pickup_delivery_nodes()`,
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
@@ -26,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- `compatible_station_kinds` is now enforced by the constructive heuristic, the solution
+  validator, and the scenario check; before, it was stored but ignored. Saved solutions
+  that visit an incompatible station no longer load. Instances without restrictions are
+  unchanged.
 - **BREAKING:** A visit is now late only if its service *starts* after the time window
   closes; before, service had to *end* by then. `tw_late`, `tw_pickup_late`, and
   `tw_delivery_late` therefore mean the latest start of service. Routes are unchanged,

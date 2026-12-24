@@ -493,3 +493,42 @@ def test_delay_counts_from_service_start_not_service_end(
         1,
     )
     assert journey.node(1).t_dly == pytest.approx(expected_delay)
+
+
+@pytest.mark.parametrize("kinds", [["fast"], []])
+def test_agents_only_charge_at_compatible_stations(kinds) -> None:
+    """
+    Bug 11: compatible_station_kinds was stored but never checked, so the heuristic
+    sent agents to stations that they cannot use, and the validator accepted it.
+    STRESS makes the agents of this instance charge.
+    """
+    from vrpmkr import ChargingStation, PassengerAgent
+
+    def _generate(station_kinds: list[str] | None):
+        agent = PassengerAgent(
+            location=(0.0, 0.0), node_idx=0, compatible_station_kinds=station_kinds
+        )
+        pool = [
+            ChargingStation(location=(0.0, 0.0), node_idx=0, kind=kind)
+            for kind in ("slow", "fast")
+        ]
+        instance = InstanceMaker(seed=2).generate_one(
+            ScenarioSize.M,
+            ScenarioType.CLUSTERED,
+            ScenarioArrival.INCREASING,
+            ScenarioTiming.TIGHT,
+            ScenarioStress.STRESS,
+            context=ProblemContext.DARP,
+            agent_pool=[(agent, "depot_1")],
+            station_pool=pool,
+        )
+        instance.solution.validate_solution_feasibility()
+        return {
+            instance.scenario.stations[node.cs_name].kind
+            for journey in instance.solution.agent_journeys.values()
+            for node in journey.nodes
+            if hasattr(node, "cs_name")
+        }
+
+    assert "slow" in _generate(None)  # unrestricted agents do use "slow" stations
+    assert _generate(kinds) <= set(kinds)

@@ -974,7 +974,7 @@ class BaseAgent(ABC):
             time). Agents may idle at the initial depot to delay departure.
         compatible_station_kinds: Which station kinds (see BaseStation.kind) this
             agent can be replenished at. None (default) = every kind is
-            compatible (today's implicit behavior). An empty list = no station
+            compatible. An empty list = no station
             is compatible at all (e.g., a short-range agent that must always
             return to its depot). A populated list = exactly those kinds.
         driving_cycle: This agent's own driving cycle, overriding the
@@ -1018,6 +1018,17 @@ class BaseAgent(ABC):
         ):
             Validator.is_non_negative(name, getattr(self, name))
         Validator.is_between("soc_min", self.soc_min, 0.0, 1.0)
+
+    def can_use_station(self, station: BaseStation) -> bool:
+        """
+        Whether the agent can be replenished at a station (see
+        compatible_station_kinds).
+
+        Args:
+            station: The station to check.
+        """
+        kinds = self.compatible_station_kinds
+        return kinds is None or station.kind in kinds
 
     @abstractmethod
     def can_carry(self, load: float) -> bool:
