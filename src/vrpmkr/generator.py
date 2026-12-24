@@ -669,7 +669,7 @@ class InstanceMaker:
                 )
                 idx_total += 1
                 print(f"Generated scenario: {instance.scenario.spec.name}")
-                print(f"Progress: {idx+1}/{per_size}, total: {idx_total}/{nr_total}")
+                print(f"Progress: {idx + 1}/{per_size}, total: {idx_total}/{nr_total}")
             print("------------------------------------")
         self._write_manifest(manifest, outdir)
         return manifest

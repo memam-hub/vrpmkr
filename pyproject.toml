@@ -38,7 +38,7 @@ dependencies = [
 dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",
-    "ruff>=0.5",
+    "ruff>=0.17.8,<0.18",
 ]
 examples = [
     "pyvrp>=0.13",  # only examples/12_pyvrp_roundtrip.py needs this

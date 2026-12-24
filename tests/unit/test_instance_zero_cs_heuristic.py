@@ -225,7 +225,11 @@ class TestSocAfterFreightStop:
         solution = _solution(scenario)
         a_node = scenario.network.node_by_creator["agent_1"].name
         result = solution._soc_after_freight_stop(
-            "agent_1", a_node, 1.0, 0.0, "request_1"  # load_beg=0 < load_delivery=50
+            "agent_1",
+            a_node,
+            1.0,
+            0.0,
+            "request_1",  # load_beg=0 < load_delivery=50
         )
         assert result is None
 

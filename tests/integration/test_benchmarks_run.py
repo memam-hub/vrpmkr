@@ -52,6 +52,6 @@ def test_benchmarks_runs_successfully(script, tmp_path, monkeypatch) -> None:
         text=True,
         timeout=600,  # generate_suite_metrics.py alone needs minutes, not seconds
     )
-    assert (
-        result.returncode == 0
-    ), f"{script.name} failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    assert result.returncode == 0, (
+        f"{script.name} failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    )
