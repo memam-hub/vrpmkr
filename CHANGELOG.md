@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Pluggable solution algorithms: subclass `SolutionAlgorithm` and run it with
+  `ProblemInstance.solve_with()`. See `examples/13_custom_algorithm.py`.
+- Routes can be built and changed by name: `ProblemSolution.from_routes()`,
+  `BaseJourney.from_route()`, `insert_request()`, `insert_station()`,
+  `remove_request()`, `remove_station()`, `copy()`, `is_feasible`, and
+  `Network.station_copies()`.
 - `ARCHITECTURE.md`, with sections generated from the code by
   `scripts/update_architecture.py` and checked in CI, and `AGENTS.md`.
 - `mypy` type checking of `src/vrpmkr`, enforced in CI.
@@ -16,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** The solution validator now also rejects routes that do not start at the
+  agent and end at its depot, start with the wrong SoC, skip service or charging time,
+  report too little delay or waiting, never deliver a passenger request, or visit a
+  station copy twice.
+- `SolutionInfo.solver_name` is empty by default instead of `"Constructive"`.
 - **BREAKING:** Split `instance.py` into `spec.py`, `scenario.py`, `journey.py`,
   `solution.py`, `validation.py`, `plotting.py`, and `solvers/`. Names are still
   importable from `vrpmkr`; `ProblemSolution.build_feasible_solution()` is replaced by
@@ -27,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- Propagating a route with a negative load raised `ValueError`; the route is now reported
+  as infeasible.
+- `examples/12_pyvrp_roundtrip.py` assigned every PyVRP stop to the wrong request, since
+  PyVRP 0.14 numbers clients from 0. It now also passes on the maximum drive time, and
+  requires `pyvrp>=0.14`.
 - `compatible_station_kinds` is now enforced by the constructive heuristic, the solution
   validator, and the scenario check; before, it was stored but ignored. Saved solutions
   that visit an incompatible station no longer load. Instances without restrictions are

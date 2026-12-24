@@ -699,6 +699,20 @@ class Network:
             raise TypeError(f"{creator} has a pickup and a delivery node, not one node")
         return node
 
+    def station_copies(self, cs_name: str) -> list[NetworkNode]:
+        """
+        Return all copies of a station. Each copy can be visited once per solution.
+
+        Args:
+            cs_name: Station name, e.g., "station_1".
+
+        Returns:
+            list[NetworkNode]: The nodes of the station, in order of their copy index.
+        """
+        return [
+            n for n in self.nodes if n.type == NodeType.station and n.creator == cs_name
+        ]
+
     def pickup_delivery_nodes(self, r_name: str) -> tuple[NetworkNode, NetworkNode]:
         """
         Return the two nodes of a passenger request.

@@ -4,6 +4,7 @@ The solution to a scenario: one journey per agent, plus solver information.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -34,7 +35,8 @@ class SolutionInfo:
         objective: Objective function value.
         lower_bound: Lower bound of the objective (determined only when solved as MILP).
         upper_bound: Upper bound of the objective (determined only when solved as MILP).
-        solver_name: Name of the user solver. Constructive is the default heuristic.
+        solver_name: Name of the solution algorithm (SolutionAlgorithm.name); empty if
+            unknown.
         solver_options: Additional solver options used by the MILP.
     """
 
@@ -43,7 +45,7 @@ class SolutionInfo:
     objective: float = 1.0e38
     lower_bound: float = -1.0e38
     upper_bound: float = 1.0e38
-    solver_name: str = "Constructive"
+    solver_name: str = ""
     solver_options: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -58,7 +60,7 @@ class SolutionInfo:
 
 
 class SolutionGenerationError(RuntimeError):
-    """Raised when the constructive heuristic cannot generate a feasible solution."""
+    """Raised when a solution algorithm cannot generate a feasible solution."""
 
 
 @dataclass
@@ -85,6 +87,34 @@ class ProblemSolution:
     def scenario_name(self) -> str:
         """Inferred property: scenario name."""
         return self.scenario.spec.name
+
+    @classmethod
+    def from_routes(
+        cls, scenario: ProblemScenario, routes: Mapping[str, Sequence[str]]
+    ) -> ProblemSolution:
+        """
+        Build a solution from the node names that each agent visits, in order. Times,
+        loads, SoC, and the objective are computed; see BaseJourney.from_route. The
+        result is not checked for feasibility, so its status stays Unknown.
+
+        Args:
+            scenario: The problem scenario.
+            routes: Visited node names per agent name, without the start and the depot.
+                Agents that are left out stay unused.
+        """
+        unknown = set(routes) - set(scenario.agents)
+        if unknown:
+            raise ValueError(f"unknown agents: {sorted(unknown)}")
+        journeys = {
+            a_name: BaseJourney.from_route(scenario, a_name, routes.get(a_name, ()))
+            for a_name in scenario.agents
+        }
+        objective, _, _ = scenario.evaluate_objective(journeys)
+        return cls(
+            scenario=scenario,
+            solution_info=SolutionInfo(objective=objective),
+            agent_journeys=journeys,
+        )
 
     @classmethod
     def from_dict(cls, data: dict, scenario: ProblemScenario) -> ProblemSolution:

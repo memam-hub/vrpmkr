@@ -100,6 +100,8 @@ for the full index.
   plotting/reporting stack.
 - **Pluggable agents and stations** -- custom (including non-electric)
   vehicle/station classes round-trip through JSON with a dedicated registry.
+- **Pluggable solution algorithms** -- run your own algorithm on any instance and
+  compare it with the built-in heuristic on equal terms.
 - **Physics-based energy modeling** -- a linearized, load-aware battery
   discharge model plus configurable driving cycles and charging.
 - **Dynamic fleet-size growth** -- no fixed fleet count sampled up front; the

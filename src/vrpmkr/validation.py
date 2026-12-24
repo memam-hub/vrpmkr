@@ -7,10 +7,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .core import PassengerRequest
-from .journey import RequestSolutionNode, StationSolutionNode
+from .journey import BaseJourney, RequestSolutionNode, StationSolutionNode
 from .network import NodeType
 
 if TYPE_CHECKING:
+    from .scenario import ProblemScenario
     from .solution import ProblemSolution
 
 
@@ -26,8 +27,8 @@ class SolutionFeasibilityError(RuntimeError):
 
 def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
     """
-    Validate route continuity, loads, capacity, SoC, station compatibility, and served
-    requests.
+    Validate a solution without trusting the algorithm behind it: route ends and
+    continuity, times, loads, capacity, SoC, stations, drive time, and served requests.
 
     Args:
         tol: Optional. Tolerance for floating-point comparisons. Default is 1e-6.
@@ -36,11 +37,15 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
         SolutionFeasibilityError: If the solution is infeasible.
     """
     served: list[str] = []
+    used_copies: set[str] = set()
     for a_name, journey in solution.agent_journeys.items():
         if a_name not in solution.scenario.agents:
             raise SolutionFeasibilityError(f"unknown agent {a_name}")
         agent = solution.scenario.agents[a_name]
         visited_nodes = journey.nodes
+        if visited_nodes:
+            _validate_route_ends(solution.scenario, a_name, journey, tol)
+        on_board: set[str] = set()
         load_curr = visited_nodes[0].load_arr if visited_nodes else 0.0
         for idx, node in enumerate(visited_nodes):
             if node.load_arr != load_curr:
@@ -57,6 +62,18 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
                 )
             if isinstance(node, RequestSolutionNode):
                 request = solution.scenario.requests[node.request_name]
+                _validate_service(solution.scenario, a_name, node, tol)
+                if node.type == NodeType.pickup:
+                    on_board.add(node.request_name)
+                elif node.type == NodeType.delivery:
+                    if node.request_name not in on_board:
+                        raise SolutionFeasibilityError(
+                            f"{a_name} delivers {node.request_name} before its pickup"
+                        )
+                    on_board.remove(node.request_name)
+                    served.append(node.request_name)
+                else:
+                    served.append(node.request_name)
                 if isinstance(request, PassengerRequest):
                     load_factor = 1.0 if node.type == NodeType.pickup else -1.0
                     load_delta = load_factor * request.load_psg
@@ -87,6 +104,22 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
                     raise SolutionFeasibilityError(
                         f"{a_name} cannot use station kind {station.kind!r} at "
                         f"{node.name}"
+                    )
+                if node.name in used_copies:
+                    raise SolutionFeasibilityError(
+                        f"station copy {node.name} is visited more than once"
+                    )
+                used_copies.add(node.name)
+                if solution.scenario.network.node(node.name).creator != node.cs_name:
+                    raise SolutionFeasibilityError(
+                        f"{node.name} does not belong to {node.cs_name}"
+                    )
+                if (
+                    node.t_dep + tol
+                    < node.t_arr + node.charge_time + agent.service_time
+                ):
+                    raise SolutionFeasibilityError(
+                        f"{a_name} leaves {node.name} before charging ends"
                     )
                 soc_exp = station.replenish_value(node.soc_arr, node.charge_time)
                 if abs(node.soc_dep - soc_exp) > tol:
@@ -120,8 +153,59 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
             elapsed_min = visited_nodes[-1].t_arr - visited_nodes[0].t_dep
             if elapsed_min > (agent.max_drive_time_h * 60.0) + tol:
                 raise SolutionFeasibilityError(f"{a_name} exceeds its max_drive_time_h")
-        served.extend(journey.assigned_requests)
+        if on_board:
+            raise SolutionFeasibilityError(
+                f"{a_name} never delivers {sorted(on_board)}"
+            )
     if sorted(served) != sorted(solution.scenario.requests):
         raise SolutionFeasibilityError(
             "solution does not serve every request exactly once"
+        )
+
+
+def _validate_route_ends(
+    scenario: ProblemScenario, a_name: str, journey: BaseJourney, tol: float
+) -> None:
+    """Check that a journey starts at its agent, as it is, and ends at its depot."""
+    if not journey.is_valid:
+        raise SolutionFeasibilityError(
+            f"route of {a_name} must start at the agent, end at a depot, and not visit "
+            "two stations in a row"
+        )
+    agent = scenario.agents[a_name]
+    first, last = journey.node(0), journey.node(-1)
+    if first.name != scenario.network.single_node(a_name).name:
+        raise SolutionFeasibilityError(f"{a_name} starts at {first.name}")
+    if last.name != scenario.network.single_node(agent.depot_name).name:
+        raise SolutionFeasibilityError(
+            f"{a_name} ends at {last.name} instead of {agent.depot_name}"
+        )
+    if abs(first.soc_dep - agent.soc_beg) > tol:
+        raise SolutionFeasibilityError(f"{a_name} does not start with its own SoC")
+    if first.t_dep < -tol:
+        raise SolutionFeasibilityError(f"{a_name} departs before t = 0")
+
+
+def _validate_service(
+    scenario: ProblemScenario, a_name: str, node: RequestSolutionNode, tol: float
+) -> None:
+    """Check that a visit belongs to its request, is long enough, and reports delay."""
+    if scenario.network.node(node.name).creator != node.request_name:
+        raise SolutionFeasibilityError(
+            f"{node.name} does not belong to {node.request_name}"
+        )
+    request = scenario.requests[node.request_name]
+    if not isinstance(request, PassengerRequest):
+        early, late = request.tw_early, request.tw_late
+    elif node.type == NodeType.pickup:
+        early, late = request.tw_pickup_early, request.tw_pickup_late
+    else:
+        early, late = request.tw_delivery_early, request.tw_delivery_late
+    if node.t_dep + tol < max(node.t_arr, early) + request.service_time:
+        raise SolutionFeasibilityError(
+            f"{a_name} leaves {node.name} before service ends"
+        )
+    if node.t_dly + tol < node.t_arr - late or node.t_wtg + tol < early - node.t_arr:
+        raise SolutionFeasibilityError(
+            f"{a_name} reports too little delay or waiting at {node.name}"
         )
