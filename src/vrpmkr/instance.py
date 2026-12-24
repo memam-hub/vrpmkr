@@ -1993,6 +1993,7 @@ class ProblemSolution:
     def _insert_station_before_hub(self, a_name: str) -> bool:
         """
         Attempt to insert a station before the hub (last node) in the agent journey.
+        Rolls back to the pre-attempt route if the result is infeasible.
 
         Args:
             a_name: Agent name, the journey of this agent is manipulated.
@@ -2000,9 +2001,11 @@ class ProblemSolution:
         Returns:
             bool: True if station is inserted and SoC feasibility is restored; False
                 if no available station copies are left, or if inserting the station
-                does not restore SoC feasibility.
+                does not restore SoC feasibility (the journey is left unchanged).
         """
-        last = self.agent_journeys[a_name].node(-2)  # last service (non-hub) node
+        journey = self.agent_journeys[a_name]
+        snapshot = journey.nodes
+        last = journey.node(-2)  # last service (non-hub) node
         s_name = self._nearest_reachable_station(
             a_name, last.name, last.soc_dep, last.load_dep
         )
@@ -2016,7 +2019,10 @@ class ProblemSolution:
             cs_name=s_node.creator,
             soc_target=1.0,
         )
-        if not self.agent_journeys[a_name]._insert_station(sol_node, -1):
+        if not journey._insert_station(sol_node, -1):
+            self.agent_journeys[a_name] = BaseJourney.new(
+                self.scenario, a_name, snapshot
+            )
             return False
         self._station_usage[s_node.creator][0] += 1
         return True
@@ -2234,13 +2240,20 @@ class ProblemSolution:
             # tier 2: recharge at a CS first, then serve and reach a CS again
             if not r_served and self._available_stations:
                 for a_name in compatible_agents:
+                    snapshot = self.agent_journeys[a_name].nodes
                     if not self._insert_station_before_hub(a_name):
                         continue
+                    cs_name = self.agent_journeys[a_name].node(-2).cs_name
                     if can_do_then_reach_cs(a_name) and insert_before_hub(
                         a_name, r_name
                     ):
                         r_served = True
                         break
+                    # recharging did not help: drop the visit, free its CS copy
+                    self.agent_journeys[a_name] = BaseJourney.new(
+                        self.scenario, a_name, snapshot
+                    )
+                    self._station_usage[cs_name][0] -= 1
             # tier 3: no CS round-trip available (none left, or none exist at
             # all) -- fall back to reaching the agent's own hub directly.
             if not r_served:
