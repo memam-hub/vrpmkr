@@ -205,6 +205,7 @@ if __name__ == "__main__":
     SUITE_DIR.mkdir(parents=True, exist_ok=True)
 
     manifest = run_full_suite()
+    plt.rcdefaults()  # the per-scenario plots change the global font settings
 
     r_eff = make_generation_efficiency_figure(manifest)
     print(

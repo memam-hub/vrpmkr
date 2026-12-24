@@ -617,11 +617,8 @@ class _RouteBuilder:
             s_name = self.scenario.network.single_node(r_name).name
             return last.t_dep + self.scenario.trip_time[(last.name, s_name)]
 
-        r_unassigned = sorted(
-            self.scenario.requests,
-            key=_request_sort_key,
-            reverse=True,
-        )  # reverse sort to pop(-1) for faster execution
+        # reversed, to pop(-1) for faster execution; ties keep the order of the requests
+        r_unassigned = sorted(self.scenario.requests, key=_request_sort_key)[::-1]
         while r_unassigned:
             r_name = r_unassigned[-1]
             request = self.scenario.requests[r_name]

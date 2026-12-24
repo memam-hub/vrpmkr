@@ -532,3 +532,24 @@ def test_agents_only_charge_at_compatible_stations(kinds) -> None:
 
     assert "slow" in _generate(None)  # unrestricted agents do use "slow" stations
     assert _generate(kinds) <= set(kinds)
+
+
+@pytest.mark.parametrize("context", [ProblemContext.VRPB, ProblemContext.VRPL])
+def test_fleet_grows_with_demand_not_with_the_planning_span(context) -> None:
+    """
+    Bug 12: each request started 10-40 minutes after the previous one, so 86 requests
+    spanned about 32 hours. No agent could serve more than one or two of them within
+    its shift, and fleets grew to more than 60 agents, although the load fits into 7.
+    """
+    instance = InstanceMaker(seed=0).generate_one(
+        ScenarioSize.XL,
+        ScenarioType.RANDOM,
+        ScenarioArrival.INCREASING,
+        ScenarioTiming.TIGHT,
+        ScenarioStress.NORMAL,
+        context=context,
+    )
+    agents = instance.scenario.agents
+    load = sum(r.peak_load for r in instance.scenario.requests.values())
+    needed_for_load = load / next(iter(agents.values())).max_load
+    assert len(agents) <= 2 * needed_for_load + 1

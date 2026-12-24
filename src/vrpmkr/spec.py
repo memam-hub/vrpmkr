@@ -193,8 +193,9 @@ class RequestTimeWindowClass(StrEnum):
     wider than passenger's, since freight service commitments are naturally
     looser than a DARP pickup:
         - DARP-like (PASSENGER): TIGHT 10-15 min, LOOSE 15-30 min.
-        - VRP-like (FREIGHT): TIGHT 30-45 min, LOOSE 45-90 min, inferred
-            from Solomon (1987).
+        - VRP-like (FREIGHT): TIGHT 30-60 min, LOOSE 60-240 min, cf.
+            Solomon (1987). Some stops have no window at all (see
+            InstanceMaker.freight_window_share).
     """
 
     TIGHT = "T"
