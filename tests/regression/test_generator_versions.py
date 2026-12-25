@@ -20,46 +20,46 @@ pytestmark = pytest.mark.regression
 
 # If these scenarios change on purpose, add a version to GENERATOR_RELEASES and replace
 # both the version and the checksums.
-PINNED_VERSION = 2
+PINNED_VERSION = 3
 PINNED_CHECKSUMS = {
     (
         ProblemContext.DARP,
         ScenarioSize.M,
         ScenarioType.RANDOM,
-    ): "92235b51d16e1d0e3169b6f7a8f8af47dd37df173b3d0ff30a024a95449ccfbf",
+    ): "a880856801f2e981df85aa0252d7669f87e63ad47a5d58be25dcb1cb0132006d",
     (
         ProblemContext.VRPPD,
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
-    ): "09a09bafc1c4c7b7a99c5750d1a2c36f33af6f297dee21e444e0b5b4c69f713c",
+    ): "4a6417d130d9eeb911453fe43b70881cb32deef438f7034827d8362835af4072",
     (
         ProblemContext.VRPB,
         ScenarioSize.M,
         ScenarioType.MIXED,
-    ): "2971a566181c8f799db5e17c6517cf0dd585ceb4757212cd7f3c860b74650205",
+    ): "ab0067eb8338cb42af5eb50683c4b8e8b4d6af5a3990996c4f50c1943e70ffe4",
     (
         ProblemContext.VRPL,
         ScenarioSize.M,
         ScenarioType.RANDOM,
-    ): "21a874af8ae28abdefb4d686572dcd66f9bedb6eebfe036e8b3a352a72a63043",
+    ): "42dbef0ec6b323e280c9d17b6d7edfffe078286630e49e8b2aa4d2f45fd6bcb1",
     (
         ProblemContext.VRPMDP,
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
-    ): "5fba8d129d19fc54ce2a38a135335c6cf548acff108ea2f0ed5be785332d92fc",
+    ): "0b49f542f1554f6a5fe8ac6b3a50f2badde6e0fa95e4ef50968871cb7d82fce1",
     (
         ProblemContext.DARP,
         ScenarioSize.L,
         ScenarioType.MIXED,
-    ): "8b2f3782d6502a12e8f0ef165c7500f5071121ee7f9e74b3ab34009b9c4308e5",
+    ): "335557587541e55f4d18bf5404d71c7558a9c786b719a1a45dae771ee9420bc2",
     (
         ProblemContext.VRPL,
         ScenarioSize.L,
         ScenarioType.CLUSTERED,
-    ): "54bc1dbe2b9d3cd7d08bc51cad78bb77d9561f561fac909e0927e3006f9ea0a3",
+    ): "7d9e9ee01658ec655253e04ea429b8b9aba9f3081c0f22e3a8ef73287cf9c028",
 }
 PINNED_STREET_CHECKSUM = (
-    "5527622e7b769f2a57d0b7c3db19b317b55e918b5df67cb9866936ca43754b7b"
+    "539195f6ef3e5fa146080eb39bf153a5f589274f8249b4a3c107912111ad995a"
 )
 
 

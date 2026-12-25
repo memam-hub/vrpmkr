@@ -23,7 +23,7 @@ pytestmark = pytest.mark.regression
 
 # (context, size, seed) -> (nr_agents, nr_requests, objective, status)
 GOLDEN_SEEDS = {
-    (ProblemContext.DARP, ScenarioSize.XS, 42): (2, 3, 112.87756155583895, "Feasible"),
+    (ProblemContext.DARP, ScenarioSize.XS, 42): (1, 3, 80.88615675584913, "Feasible"),
     (ProblemContext.VRPB, ScenarioSize.XS, 42): (1, 6, 85.43210494688716, "Feasible"),
     (ProblemContext.VRPL, ScenarioSize.XS, 42): (1, 6, 85.43210494688716, "Feasible"),
     (ProblemContext.VRPMDP, ScenarioSize.XS, 42): (
@@ -126,7 +126,7 @@ SPATIAL_GOLDEN_SEEDS = {
     (ProblemContext.DARP, ScenarioSize.XS, ScenarioType.CLUSTERED, 42): (
         1,
         3,
-        72.68183663190247,
+        64.72770379114772,
         "Feasible",
     ),
     (ProblemContext.VRPB, ScenarioSize.XS, ScenarioType.CLUSTERED, 42): (
@@ -136,9 +136,9 @@ SPATIAL_GOLDEN_SEEDS = {
         "Feasible",
     ),
     (ProblemContext.DARP, ScenarioSize.XS, ScenarioType.MIXED, 42): (
-        2,
+        1,
         3,
-        106.79081808794885,
+        62.15116385750225,
         "Feasible",
     ),
     (ProblemContext.VRPB, ScenarioSize.XS, ScenarioType.MIXED, 42): (
@@ -174,9 +174,9 @@ ZERO_STATION_GOLDEN_SEED = {
     "custom_counts": {"max_agents": 3, "requests": 4, "stations": 0, "duplicates": 0},
     "context": ProblemContext.DARP,
     "seed": 42,
-    "nr_agents": 2,
+    "nr_agents": 1,
     "nr_requests": 4,
-    "objective": 132.62915759522866,
+    "objective": 90.30295502914346,
     "status": "Feasible",
 }
 

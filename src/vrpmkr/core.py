@@ -16,7 +16,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
-    from .network import DrivingCycle
+    from .driving_cycles import DrivingCycle
 
 # --------------------------------------------------
 # Readability and validation
@@ -980,11 +980,10 @@ class BaseAgent(ABC):
             compatible. An empty list = no station
             is compatible at all (e.g., a short-range agent that must always
             return to its depot). A populated list = exactly those kinds.
-        driving_cycle: This agent's own driving cycle. None (default) = the nominal
-            cycle of the network. Has no effect on a street map.
-        max_speed_km_h: Top speed of this agent on a street map, where it takes the
-            fastest route for this speed. None (default) = it can drive at all speed
-            limits. Has no effect without a street map.
+        driving_cycle: This agent's own driving cycle. None (default) = the cycle of the
+            instance (see InstanceMaker.generate_one).
+        max_speed_km_h: Top speed of this agent. It caps the driving cycle and, on a
+            street map, decides which route is the fastest. None (default) = no limit.
     """
 
     KIND: ClassVar[AgentKind]
@@ -1158,8 +1157,6 @@ class _ElectricAgent(BaseAgent):
         # keep mass/battery in sync with (possibly overriding) the discharge model
         self.mass_no_load = self.discharge_model.mass_no_load
         self.battery_capacity_kWh = self.discharge_model.battery_capacity_kWh
-        if self.driving_cycle is None:
-            self.driving_cycle = self._default_driving_cycle()
 
     def _default_load_model(self) -> LoadCapacityModel:
         """Default load-capacity model, overridable per concrete agent subclass."""
@@ -1171,13 +1168,6 @@ class _ElectricAgent(BaseAgent):
             mass_no_load=self.mass_no_load,
             battery_capacity_kWh=self.battery_capacity_kWh,
         )
-
-    def _default_driving_cycle(self) -> DrivingCycle | None:
-        """Default driving-cycle override, overridable per concrete agent
-        subclass. None (the base default) means "no override, always track
-        the network's nominal cycle" -- see BaseAgent.driving_cycle's
-        docstring for why that's the safer default for PassengerAgent."""
-        return None
 
     def can_carry(self, load: float) -> bool:
         return self.load_model.can_carry(load)
@@ -1208,7 +1198,7 @@ class _ElectricAgent(BaseAgent):
             discharge_model = EnergyConsumptionModel.from_dict(discharge_model)
         driving_cycle = data_copy.pop("driving_cycle", None)
         if driving_cycle is not None:
-            from .network import DrivingCycle
+            from .driving_cycles import DrivingCycle
 
             driving_cycle = DrivingCycle.from_dict(driving_cycle)
         return cls(
@@ -1263,6 +1253,7 @@ class FreightAgent(_ElectricAgent):
     cost_dispatch: float = 50.0
     cost_per_km_opr: float = 1.08
     max_shift_h: float = 10.0
+    max_speed_km_h: float | None = 80.0
 
     def _default_load_model(self) -> LoadCapacityModel:
         return LoadCapacityModel(min_load=0.0, max_load=1_200.0)
@@ -1274,11 +1265,6 @@ class FreightAgent(_ElectricAgent):
             coeff_aerodynamic_drag=0.55,
             frontal_surface_area=5.1,
         )
-
-    def _default_driving_cycle(self) -> DrivingCycle:
-        from .network import DrivingCycle as _DrivingCycle
-
-        return _DrivingCycle.cadc_freight()
 
     def energy_per_trip(
         self, segments: list[tuple[float, float]], load: float
@@ -1339,7 +1325,7 @@ class LinearFreightAgent(BaseAgent):
     def from_dict(cls, data: dict) -> LinearFreightAgent:
         data = {k: v for k, v in data.items() if k not in ("agent_type", "kind")}
         if data.get("driving_cycle") is not None:
-            from .network import DrivingCycle as _DrivingCycle
+            from .driving_cycles import DrivingCycle as _DrivingCycle
 
             data["driving_cycle"] = _DrivingCycle.from_dict(data["driving_cycle"])
         return cls(**data)

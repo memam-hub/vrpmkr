@@ -27,7 +27,7 @@ RECIPE_SCHEMA = 1
 # version whenever the same recipe gives another result, including changes to the
 # built-in algorithm, as it sets the fleet size. Only the latest version can be run.
 GENERATOR_RELEASES: dict[str, dict[int, str]] = {
-    "scenario": {1: "unreleased", 2: "unreleased"},
+    "scenario": {1: "unreleased", 2: "unreleased", 3: "unreleased"},
 }
 
 

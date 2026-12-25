@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
 
 import matplotlib.patheffects as path_effects
 import matplotlib.pyplot as plt
@@ -29,206 +28,8 @@ from .core import (
     FreightRequest,
     Validator,
 )
+from .driving_cycles import DrivingCycle, DrivingProfile, TrafficLevel
 from .streets import Point, StreetMap
-
-
-@dataclass
-class DrivingCycle:
-    """
-    Class to represent the driving cycle (speed profile) when traversing a road segment.
-
-    Attributes:
-        anchors: shares of travel speeds (m/s) based on trip distance (m). Check CADC
-            (Common Artemis Driving Cycles) and cadc_urban_profile() for more info.
-    """
-
-    anchors: list[tuple[float, list[tuple[float, float]]]] = field(
-        default_factory=lambda: DrivingCycle.cadc_urban_profile()
-    )
-
-    def __post_init__(self) -> None:
-        Validator.is_non_empty_list("anchors", self.anchors)
-        distances = [a[0] for a in self.anchors]
-        Validator.is_numeric_list("anchor distances", distances)
-        Validator.is_non_negative_list("anchor distances", distances)
-        Validator.is_increasing("anchor distances", distances)
-
-        cycles = [a[1] for a in self.anchors]
-        for i, cycle in enumerate(cycles):
-            Validator.is_non_empty_list(f"anchor cycle {i}", cycle)
-            speeds = [v for v, _ in cycle]
-            shares = [share for _, share in cycle]
-            Validator.is_numeric_list(f"anchor speeds {i}", speeds)
-            Validator.is_numeric_list(f"anchor shares {i}", shares)
-            Validator.is_non_negative_list(f"anchor speeds {i}", speeds)
-            for j, share in enumerate(shares):
-                Validator.is_between(f"anchor share {i}:{j}", share, 0.0, 1.0)
-            Validator.sums_to(f"anchor shares {i}", shares, 1.0)
-        Validator.is_same_set_list(
-            "anchor speed sets", [[v for v, _ in cycle] for cycle in cycles]
-        )
-
-    @staticmethod
-    def cadc_urban_profile() -> list[tuple[float, list[tuple[float, float]]]]:
-        """
-        Return distance-share anchors for travel speed (m/s) based on trip distance (m).
-        Values are tuned for passenger-transport vehicles using the Common Artemis
-        Driving Cycles (CADC) in typical urban driving scenarios.
-        [<=0km]:    12kmh*1.00, 30kmh*0.00, 50kmh*0.00, 60kmh*0.00
-        [1km]:      12kmh*0.75, 30kmh*0.25, 50kmh*0.00, 60kmh*0.00
-        [5km]:      12kmh*0.35, 30kmh*0.55, 50kmh*0.10, 60kmh*0.00
-        [8km]:      12kmh*0.20, 30kmh*0.45, 50kmh*0.30, 60kmh*0.05
-        [>=15km]:   12kmh*0.15, 30kmh*0.35, 50kmh*0.40, 60kmh*0.10
-
-        Returns:
-            Anchors of distance thresholds and speed shares.
-        """
-        # distance_m, [(speed_m_s, distance_share), ...]
-        return [
-            (0.0, [(3.33, 1.00), (8.33, 0.00), (13.89, 0.00), (16.67, 0.00)]),
-            (1_000.0, [(3.33, 0.75), (8.33, 0.25), (13.89, 0.00), (16.67, 0.00)]),
-            (5_000.0, [(3.33, 0.35), (8.33, 0.55), (13.89, 0.10), (16.67, 0.00)]),
-            (8_000.0, [(3.33, 0.20), (8.33, 0.45), (13.89, 0.30), (16.67, 0.05)]),
-            (15_000.0, [(3.33, 0.15), (8.33, 0.35), (13.89, 0.40), (16.67, 0.10)]),
-        ]
-
-    @staticmethod
-    def cadc_freight_profile() -> list[tuple[float, list[tuple[float, float]]]]:
-        """
-        Return distance-share anchors for travel speed (m/s) based on trip distance (m).
-        Values are tuned for freight-transport vehicles using the Common Artemis
-        Driving Cycles (CADC) in typical typical urban driving scenarios.
-        [<=0km]:    12kmh*1.00, 30kmh*0.00, 50kmh*0.00, 60kmh*0.00
-        [1km]:      12kmh*0.80, 30kmh*0.20, 50kmh*0.00, 60kmh*0.00
-        [5km]:      12kmh*0.45, 30kmh*0.45, 50kmh*0.10, 60kmh*0.00
-        [8km]:      12kmh*0.30, 30kmh*0.45, 50kmh*0.20, 60kmh*0.05
-        [>=15km]:   12kmh*0.20, 30kmh*0.40, 50kmh*0.32, 60kmh*0.08
-
-        Returns:
-            Anchors of distance thresholds and speed shares.
-        """
-        # distance_m, [(speed_m_s, distance_share), ...]
-        return [
-            (0.0, [(3.33, 1.00), (8.33, 0.00), (13.89, 0.00), (16.67, 0.00)]),
-            (1_000.0, [(3.33, 0.80), (8.33, 0.20), (13.89, 0.00), (16.67, 0.00)]),
-            (5_000.0, [(3.33, 0.45), (8.33, 0.45), (13.89, 0.10), (16.67, 0.00)]),
-            (8_000.0, [(3.33, 0.30), (8.33, 0.45), (13.89, 0.20), (16.67, 0.05)]),
-            (15_000.0, [(3.33, 0.20), (8.33, 0.40), (13.89, 0.32), (16.67, 0.08)]),
-        ]
-
-    @staticmethod
-    def constant_profile(
-        speed_m_s: float = 10.0,
-    ) -> list[tuple[float, list[tuple[float, float]]]]:
-        """
-        Return a single-anchor profile using one constant speed for the entire
-        segment, regardless of trip distance.
-
-        Args:
-            speed_m_s: Constant travel speed (m/s), applied to all distances.
-
-        Returns:
-            Anchors of distance thresholds and speed shares (a single anchor at
-            distance 0.0, with the given speed at share 1.0).
-        """
-        Validator.is_positive("speed_m_s", speed_m_s)
-        return [(0.0, [(speed_m_s, 1.0)])]
-
-    @classmethod
-    def cadc_urban(cls) -> DrivingCycle:
-        """Construct a passenger-car urban driving-cycle (CADC-based)."""
-        return cls(anchors=cls.cadc_urban_profile())
-
-    @classmethod
-    def cadc_freight(cls) -> DrivingCycle:
-        """Construct a freight/truck driving-cycle (CADC-based)."""
-        return cls(anchors=cls.cadc_freight_profile())
-
-    @classmethod
-    def constant(cls, speed_m_s: float = 10.0) -> DrivingCycle:
-        """Construct a single constant-speed profile (e.g., 10 m/s for all distances)."""
-        return cls(anchors=cls.constant_profile(speed_m_s))
-
-    def segments_from_dist(self, distance_m: float) -> list[tuple[float, float]]:
-        """
-        Piecewise constant speeds/times for a distance, returns [(speed_m_s, time_min)].
-        Segment shares are linearly interpolated between the prescribed bands.
-
-        Args:
-            distance_m (float): Travel distance in meters.
-
-        Returns:
-            list[tuple[float, float]]: List of (speed_m_s, time_min) segments for the
-                requested distance.
-        """
-
-        if distance_m <= 1.0e-9:
-            return [(0.0, 0.0)]
-        if distance_m >= self.anchors[-1][0]:
-            profile = self.anchors[-1][1].copy()
-        else:
-            # interpolate speed profile: find index i with distance_m <= anchor[0]
-            idx = next(i for i, v in enumerate(self.anchors) if distance_m <= v[0]) - 1
-            profile = self.anchors[idx][1].copy()
-            d0, vs0 = self.anchors[idx]
-            d1, vs1 = self.anchors[idx + 1]
-            ratio = (distance_m - d0) / (d1 - d0)
-            profile = [
-                (vs0[i][0], (1.0 - ratio) * vs0[i][1] + ratio * vs1[i][1])
-                for i in range(len(vs0))
-            ]
-        segments: list[tuple[float, float]] = []
-        for speed_m_s, share in profile:
-            if share <= 1.0e-9:
-                continue
-            speed_m_m = speed_m_s * 60  # speed in meters per minute
-            time_min = share * distance_m / speed_m_m
-            segments.append((speed_m_s, time_min))
-        return segments
-
-    def time_from_dist(self, distance_m: float) -> float:
-        """
-        Calculate total travel time in minutes for a distance based on its speed shares.
-
-        Args:
-            distance_m (float): Travel distance in meters.
-
-        Returns:
-            float: Total travel time in minutes.
-        """
-        return sum(t for _, t in self.segments_from_dist(distance_m))
-
-    def signature(self) -> tuple:
-        """
-        Return a fully-hashable representation of this cycle's anchors, for
-        value-based deduplication (e.g., Network groups agents sharing an
-        identical cycle so segments are computed/stored once per distinct
-        cycle *value*, not once per agent -- most fleets have only a
-        handful of distinct cycles in practice, even at large fleet sizes).
-        Two DrivingCycle instances with equal anchors have equal signatures,
-        regardless of object identity.
-        """
-        return tuple((d, tuple(cyc)) for d, cyc in self.anchors)
-
-    @classmethod
-    def from_dict(cls, data: dict) -> DrivingCycle:
-        """
-        Construct a DrivingCycle from a serialized dict/list representation.
-        Expects anchors as list of [distance, {speed_str: share, ...}, ...].
-        """
-        anchors = data.get("anchors")
-        if anchors is None:
-            return cls()
-        anchors = [
-            (float(a[0]), [(float(v), float(s)) for v, s in a[1]]) for a in anchors
-        ]
-        return cls(anchors=anchors)
-
-    def to_dict(self) -> dict:
-        """
-        Return a JSON-serializable dict representation of the speed profile.
-        """
-        return asdict(self)
 
 
 class NodeType(StrEnum):
@@ -441,22 +242,31 @@ class _Trips:
     Attributes:
         distances_m: Distances (m) by node index.
         times_min: Travel times (min) by node index.
-        segments: Lists of (speed_m_s, time_min) by node names.
+        find_segments: Returns the time (min) spent at each speed (m/s) between two node
+            indices.
     """
 
     distances_m: np.ndarray
     times_min: np.ndarray
-    segments: dict[tuple[str, str], list[tuple[float, float]]]
+    find_segments: Callable[[int, int], list[tuple[float, float]]]
+    _known: dict[tuple[int, int], list[tuple[float, float]]] = field(
+        default_factory=dict
+    )
+
+    def segments(self, i: int, j: int) -> list[tuple[float, float]]:
+        """The time (min) spent at each speed (m/s). Computed when first needed."""
+        if (i, j) not in self._known:
+            self._known[i, j] = self.find_segments(i, j)
+        return self._known[i, j]
 
 
 class Network:
     """
     Class to encapsulate the road network.
 
-    Agents that drive alike share their trips: those with the same driving cycle or, on a
-    street map, with the same top speed. Lookups without an agent name return nominal
-    trips: those with the nominal driving cycle or, on a street map, of a vehicle that
-    can drive at all speed limits.
+    Agents that drive alike share their trips: those with the same driving cycle, and a
+    top speed with the same effect. Lookups without an agent name return nominal trips:
+    those with the nominal driving cycle, and without a top speed.
     """
 
     def __init__(
@@ -467,6 +277,7 @@ class Network:
         driving_cycle: None | DrivingCycle = None,
         agents: dict[str, BaseAgent] | None = None,
         streets: StreetMap | None = None,
+        traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> None:
         """
         Initialize network from a given list of nodes and, optionally, from distances
@@ -479,22 +290,18 @@ class Network:
                 Defaults to Euclidean distance if not given.
             times_min (optional): Travel times (min) between the network nodes. If not
                 given, the matrix values are computed from driving_cycle.
-            driving_cycle (optional): Nominal driving cycle for determining the travel
-                speeds and corresponding times. Defaults to the urban cycle if not
-                given. This is the network-wide default; an agent whose own
-                BaseAgent.driving_cycle differs from it (see agents) gets its own
-                precomputed segments/times instead, without affecting anyone else.
+            driving_cycle (optional): Driving cycle of all agents that do not have their
+                own (see BaseAgent.driving_cycle). Defaults to DrivingCycle.wltc(). Has
+                no effect if times are given.
             agents (optional): Scenario agents, used only to precompute the trips of
-                those that do not drive like the nominal ones: with another driving
-                cycle or, on a street map, with a top speed below a speed limit.
-            streets (optional): Street map. Trips then follow the fastest routes on it,
-                at the speed limits or the top speed of the agent. Driving cycles have
-                no effect.
+                those that do not drive like the nominal ones.
+            streets (optional): Street map. Trips then follow the fastest routes on it.
+            traffic (optional): Traffic level. Has no effect if times are given.
 
         Raises:
             ValueError: If node indices or data matrices are invalid, if streets are
-                combined with distances, times, or a driving cycle, or if a node is not
-                on a street that allows stops.
+                combined with distances or times, or if a node is not on a street that
+                allows stops.
         """
 
         def _check_node_indices(nodes: list[NetworkNode]) -> np.ndarray:
@@ -555,12 +362,10 @@ class Network:
         indices = _check_node_indices(self.nodes)
         self.streets = streets
         if streets is not None:
-            if not (
-                distances_m is None and times_min is None and driving_cycle is None
-            ):
+            if not (distances_m is None and times_min is None):
                 raise ValueError(
                     "a street map sets the distances and travel times: it cannot be "
-                    "combined with distances_m, times_min, or driving_cycle"
+                    "combined with distances_m or times_min"
                 )
             for n in self.nodes:
                 gap = math.dist(n.location, streets.snap(n.location))
@@ -586,19 +391,17 @@ class Network:
                         dist = math.dist(n1.location, n2.location)  # Euclidean distance
                         self.distances_m[n1.index, n2.index] = dist
                         self.distances_m[n2.index, n1.index] = dist
-        if streets is not None:
-            self.use_driving_cycle = False
-            nominal = self._street_trips(None)
-        elif times_min is not None:
+        self.traffic = TrafficLevel(traffic)
+        self.driving_cycle = driving_cycle or DrivingCycle.wltc()
+        self.use_driving_cycle = times_min is None
+        self._nominal_profile = self._effective_profile(
+            DrivingProfile(self.driving_cycle, traffic=self.traffic)
+        )
+        if times_min is not None:
             # use given times, get speed as dist/time (constant velocity over segment)
-            self.use_driving_cycle = False
             nominal = self._given_trips(_check_matrix_size(times_min, indices.size))
         else:
-            self.use_driving_cycle = True
-            self.driving_cycle = (
-                DrivingCycle() if driving_cycle is None else driving_cycle
-            )
-            nominal = self._cycle_trips(self.driving_cycle)
+            nominal = self._profile_trips(self._nominal_profile)
         self.distances_m = nominal.distances_m
         self.times_min = nominal.times_min
 
@@ -606,24 +409,22 @@ class Network:
         # their trips, as most fleets have only a few different kinds of agents
         self._nominal_trips = nominal
         self._agent_trips: dict[str, _Trips] = {}
-        self._top_speeds: dict[str, float] = {}  # on a street map, if it matters
-        shared: dict[Any, _Trips] = {}
-        for a_name, agent in (agents or {}).items():
-            if streets is not None:
-                top_speed = streets.top_speed(agent.max_speed_km_h)
-                if top_speed is None:
-                    continue
-                if top_speed not in shared:
-                    shared[top_speed] = self._street_trips(top_speed)
-                self._agent_trips[a_name] = shared[top_speed]
-                self._top_speeds[a_name] = top_speed
-            elif self.use_driving_cycle and agent.driving_cycle is not None:
-                key = agent.driving_cycle.signature()
-                if key == self.driving_cycle.signature():
-                    continue
-                if key not in shared:
-                    shared[key] = self._cycle_trips(agent.driving_cycle)
-                self._agent_trips[a_name] = shared[key]
+        self._agent_profiles: dict[str, DrivingProfile] = {}
+        shared: dict[DrivingProfile, _Trips] = {}
+        for a_name, agent in (agents or {}).items() if self.use_driving_cycle else ():
+            profile = self._effective_profile(
+                DrivingProfile(
+                    agent.driving_cycle or self.driving_cycle,
+                    agent.max_speed_km_h,
+                    self.traffic,
+                )
+            )
+            if profile == self._nominal_profile:
+                continue
+            if profile not in shared:
+                shared[profile] = self._profile_trips(profile)
+            self._agent_trips[a_name] = shared[profile]
+            self._agent_profiles[a_name] = profile
 
         # plotting helpers
         self._locations = np.array([n.location for n in self.nodes], dtype=float)
@@ -637,48 +438,46 @@ class Network:
             self._x_min, self._y_min = map(float, xy.min(0))
             self._x_max, self._y_max = map(float, xy.max(0))
 
+    def _effective_profile(self, profile: DrivingProfile) -> DrivingProfile:
+        """Leave out a top speed that has no effect in this network."""
+        if self.streets is None:
+            return profile.simplified()
+        return self.streets.effective_profile(profile)
+
     def _given_trips(self, times_min: np.ndarray) -> _Trips:
         """Trips with given times: at a constant speed between two nodes."""
-        segments = {}
-        for n1 in self.nodes:
-            for n2 in self.nodes:
-                time_min = times_min[n1.index, n2.index]
-                if n1.index == n2.index or time_min <= 1.0e-9:
-                    segments[(n1.name, n2.name)] = [(0.0, 0.0)]
-                else:
-                    speed_m_s = self.distances_m[n1.index, n2.index] / (60 * time_min)
-                    segments[(n1.name, n2.name)] = [(speed_m_s, time_min)]
-        return _Trips(self.distances_m, times_min, segments)
 
-    def _cycle_trips(self, cycle: DrivingCycle) -> _Trips:
-        """Trips with a driving cycle over the distances of the network."""
-        times_min = np.zeros_like(self.distances_m, dtype=float)
-        segments = {}
-        for n1 in self.nodes:
-            for n2 in self.nodes:
-                trip = cycle.segments_from_dist(self.distances_m[n1.index, n2.index])
-                times_min[n1.index, n2.index] = sum(t for _, t in trip)
-                segments[(n1.name, n2.name)] = trip
-        return _Trips(self.distances_m, times_min, segments)
+        def _segments(i: int, j: int) -> list[tuple[float, float]]:
+            time_min = float(times_min[i, j])
+            if i == j or time_min <= 1.0e-9:
+                return [(0.0, 0.0)]
+            return [(float(self.distances_m[i, j]) / (60 * time_min), time_min)]
 
-    def _street_trips(self, top_speed: float | None) -> _Trips:
-        """Trips on the fastest routes of a vehicle with a given top speed (km/h)."""
-        assert self.streets is not None
-        distances_m = np.zeros((self.nodes[-1].index + 1,) * 2, dtype=float)
-        times_min = np.zeros_like(distances_m)
-        segments = {}
+        return _Trips(self.distances_m, times_min, _segments)
+
+    def _profile_trips(self, profile: DrivingProfile) -> _Trips:
+        """Trips in straight lines, or on the fastest routes of a street map."""
+        if self.streets is None:
+            distances_m = self.distances_m
+            return _Trips(
+                distances_m,
+                profile.times_min(distances_m),
+                lambda i, j: profile.segments(float(distances_m[i, j])),
+            )
         # many nodes share a location: agents of the same depot, and station copies
         locations = list(dict.fromkeys(n.location for n in self.nodes))
         position = {location: i for i, location in enumerate(locations)}
-        routes = self.streets.routes(locations, top_speed)
-        trips = [[(r.distance_m, r.segments) for r in row] for row in routes]
-        for n1 in self.nodes:
-            for n2 in self.nodes:
-                distance, trip = trips[position[n1.location]][position[n2.location]]
-                distances_m[n1.index, n2.index] = distance
-                times_min[n1.index, n2.index] = sum(t for _, t in trip)
-                segments[(n1.name, n2.name)] = trip
-        return _Trips(distances_m, times_min, segments)
+        at = np.zeros(self.nodes[-1].index + 1, dtype=int)
+        for n in self.nodes:
+            at[n.index] = position[n.location]
+        routes = self.streets.routes(locations, profile)
+        distances = np.array([[route.distance_m for route in row] for row in routes])
+        times = np.array([[route.time_min for route in row] for row in routes])
+        return _Trips(
+            distances[np.ix_(at, at)],
+            times[np.ix_(at, at)],
+            lambda i, j: routes[at[i]][at[j]].segments,
+        )
 
     def _trips(self, agent_name: str | None) -> _Trips:
         """Return the trips of an agent; the nominal ones without a name."""
@@ -739,7 +538,9 @@ class Network:
             list[tuple[float, float]]: List of (speed_m_s, time_min) segments for the
                 node pair.
         """
-        return self._trips(agent_name).segments[(n1, n2)]
+        return self._trips(agent_name).segments(
+            self._index_by_name[n1], self._index_by_name[n2]
+        )
 
     def path(self, n1: str, n2: str, agent_name: str | None = None) -> list[Point]:
         """
@@ -754,8 +555,8 @@ class Network:
         origin, destination = self.node(n1).location, self.node(n2).location
         if self.streets is None:
             return [origin, destination]
-        top_speed = None if agent_name is None else self._top_speeds.get(agent_name)
-        return self.streets.route(origin, destination, top_speed).points
+        profile = self._agent_profiles.get(agent_name or "", self._nominal_profile)
+        return self.streets.route(origin, destination, profile).points
 
     def node(self, node_name: str) -> NetworkNode:
         """
@@ -832,6 +633,7 @@ class Network:
         nr_duplicates: int = 0,
         driving_cycle: DrivingCycle | None = None,
         streets: StreetMap | None = None,
+        traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> Network:
         """
         Build a network from agents, requests, charging stations, and depots, updating
@@ -927,7 +729,11 @@ class Network:
             d_v.node_idx = idx
             idx += 1
         return cls(
-            nodes=nodes, driving_cycle=driving_cycle, agents=agents, streets=streets
+            nodes=nodes,
+            driving_cycle=driving_cycle,
+            agents=agents,
+            streets=streets,
+            traffic=traffic,
         )
 
     @classmethod
@@ -948,24 +754,23 @@ class Network:
                 none of the agents have one (or you Do not need it recomputed).
         """
         nodes = [NetworkNode.from_dict(n) for n in data["nodes"]]
+        distances_m = times_min = driving_cycle = streets = None
         if "streets" in data:
             streets = StreetMap.from_dict(data["streets"])
-            return cls(nodes=nodes, agents=agents, streets=streets)
-        use_euclidean_dist = data["use_euclidean_dist"]
-        distances_m = None if use_euclidean_dist else data["distances_m"]
-        use_driving_cycle = data["use_driving_cycle"]
-        if use_driving_cycle:
-            times_min = None
+        elif not data["use_euclidean_dist"]:
+            distances_m = data["distances_m"]
+        if data["use_driving_cycle"]:
             driving_cycle = DrivingCycle.from_dict(data["driving_cycle"])
         else:
             times_min = data["times_min"]
-            driving_cycle = None
         return cls(
             nodes=nodes,
             distances_m=distances_m,
             times_min=times_min,
             driving_cycle=driving_cycle,
             agents=agents,
+            streets=streets,
+            traffic=TrafficLevel(data["traffic"]),
         )
 
     def to_dict(self) -> dict:
@@ -1006,11 +811,11 @@ class Network:
             "nodes": [n.to_dict() for n in self.nodes],
             "use_euclidean_dist": self.use_euclidean_dist,
             "use_driving_cycle": self.use_driving_cycle,
+            "traffic": str(self.traffic),
         }
         if self.streets is not None:
             data_dict["streets"] = self.streets.to_dict()
-            return data_dict
-        if not self.use_euclidean_dist:
+        elif not self.use_euclidean_dist:
             data_dict["distances_m"] = self.distances_m.tolist()
         if self.use_driving_cycle:
             data_dict["driving_cycle"] = self.driving_cycle.to_dict()

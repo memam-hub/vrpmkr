@@ -12,7 +12,8 @@ from vrpmkr import (
     PassengerAgent,
     PassengerRequest,
 )
-from vrpmkr.network import DrivingCycle, Network, NodeName, NodeType
+from vrpmkr.driving_cycles import DrivingCycle
+from vrpmkr.network import Network, NodeName, NodeType
 
 pytestmark = pytest.mark.unit
 
@@ -68,7 +69,7 @@ class TestNetworkFromData:
             stations,
             depots,
             nr_duplicates=0,
-            driving_cycle=DrivingCycle.cadc_urban(),
+            driving_cycle=DrivingCycle.wltc(),
         )
         r_nodes = net.node_by_creator["request_1"]
         assert isinstance(r_nodes, list)
@@ -98,7 +99,7 @@ class TestNetworkFromData:
             stations,
             depots,
             nr_duplicates=0,
-            driving_cycle=DrivingCycle.cadc_freight(),
+            driving_cycle=DrivingCycle.wltc(),
         )
         r_node = net.node_by_creator["request_1"]
         assert not isinstance(r_node, list)
@@ -155,7 +156,7 @@ class TestNetworkFromData:
             stations,
             depots,
             nr_duplicates=0,
-            driving_cycle=DrivingCycle.cadc_freight(),
+            driving_cycle=DrivingCycle.wltc(),
         )
         net2 = Network.from_dict(net.to_dict())
         assert net2.dist("a_1", "s_1") == pytest.approx(net.dist("a_1", "s_1"))
@@ -183,13 +184,10 @@ class TestPerAgentDrivingCycleOverride:
             stations,
             depots,
             nr_duplicates=0,
-            driving_cycle=driving_cycle or DrivingCycle.cadc_urban(),
+            driving_cycle=driving_cycle or DrivingCycle.wltc(),
         )
 
     def test_agent_with_no_override_uses_nominal(self) -> None:
-        # PassengerAgent's driving_cycle genuinely stays None unless given
-        # explicitly (unlike FreightAgent, which always defaults to
-        # cadc_freight()) -- the right case to test "falls through to nominal".
         agent = PassengerAgent(location=(0.0, 0.0), node_idx=0, depot_name="depot_1")
         assert agent.driving_cycle is None
         net = self._network({"agent_1": agent})
@@ -202,7 +200,7 @@ class TestPerAgentDrivingCycleOverride:
         )
 
     def test_agent_with_a_real_override_gets_different_time(self) -> None:
-        fast_cycle = DrivingCycle.constant(30.0)
+        fast_cycle = DrivingCycle.constant(20.0)
         agent = FreightAgent(
             location=(0.0, 0.0),
             node_idx=0,
@@ -223,7 +221,7 @@ class TestPerAgentDrivingCycleOverride:
 
     def test_agent_matching_nominal_value_is_not_treated_as_an_override(self) -> None:
         # a distinct DrivingCycle *instance*, but value-equal to nominal
-        matching = DrivingCycle(anchors=DrivingCycle.cadc_urban().anchors)
+        matching = DrivingCycle.from_dict(DrivingCycle.wltc().to_dict())
         agent = FreightAgent(
             location=(0.0, 0.0),
             node_idx=0,
@@ -232,7 +230,7 @@ class TestPerAgentDrivingCycleOverride:
         )
         nominal = PassengerAgent(location=(0.0, 0.0), node_idx=0, depot_name="depot_1")
         agents = {"agent_1": agent, "agent_2": nominal}
-        net = self._network(agents, driving_cycle=DrivingCycle.cadc_urban())
+        net = self._network(agents, driving_cycle=DrivingCycle.wltc())
         assert net.agents_by_trips(agents) == [["agent_1", "agent_2"]]
 
     def test_agents_sharing_an_override_cycle_share_one_table(self) -> None:
@@ -253,13 +251,11 @@ class TestPerAgentDrivingCycleOverride:
     def test_default_freight_agent_pool_shares_one_table_not_one_per_agent(
         self,
     ) -> None:
-        # every default FreightAgent shares cadc_freight() -- confirms the
-        # dedup actually protects the large-fleet case this was built for.
         agents = {
             f"agent_{i}": FreightAgent(
                 location=(0.0, 0.0), node_idx=0, depot_name="depot_1"
             )
             for i in range(1, 21)
         }
-        net = self._network(agents, driving_cycle=DrivingCycle.cadc_urban())
+        net = self._network(agents, driving_cycle=DrivingCycle.wltc())
         assert net.agents_by_trips(agents) == [list(agents)]

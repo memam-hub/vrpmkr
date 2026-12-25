@@ -16,17 +16,13 @@ from vrpmkr import (
     ScenarioArrival,
     ScenarioTiming,
 )
-from vrpmkr.network import DrivingCycle
+from vrpmkr.driving_cycles import DrivingCycle
 
 pytestmark = pytest.mark.unit
 
 
 def _requests(maker: InstanceMaker, context: ProblemContext, nr: int, arrival, timing):
-    cycle = (
-        DrivingCycle.cadc_urban()
-        if context == ProblemContext.DARP
-        else DrivingCycle.cadc_freight()
-    )
+    cycle = DrivingCycle.wltc()
     return list(maker.sample_requests(nr, arrival, timing, cycle, context).values())
 
 
@@ -93,7 +89,7 @@ def test_passenger_service_takes_one_minute_per_passenger(maker) -> None:
 
 
 def test_delivery_window_leaves_time_for_the_direct_trip(maker) -> None:
-    cycle = DrivingCycle.cadc_urban()
+    cycle = DrivingCycle.wltc()
     for r in _requests(
         maker, ProblemContext.DARP, 80, ScenarioArrival.INCREASING, ScenarioTiming.LOOSE
     ):

@@ -26,7 +26,8 @@ from vrpmkr import (
     ScenarioType,
     SolutionFeasibilityError,
 )
-from vrpmkr.network import DrivingCycle, Network
+from vrpmkr.driving_cycles import DrivingCycle
+from vrpmkr.network import Network
 
 pytestmark = pytest.mark.unit
 
@@ -114,7 +115,7 @@ class TestValidateBasicFeasibility:
             stations,
             depots,
             nr_duplicates=0,
-            driving_cycle=DrivingCycle.cadc_urban(),
+            driving_cycle=DrivingCycle.wltc(),
         )
         spec = _spec(ProblemContext.DARP)
         return ProblemScenario(
@@ -157,7 +158,7 @@ class TestValidateBasicFeasibility:
             stations,
             depots,
             nr_duplicates=0,
-            driving_cycle=DrivingCycle.cadc_freight(),
+            driving_cycle=DrivingCycle.wltc(),
         )
         spec = _spec(ProblemContext.VRPB)
         with pytest.raises(ScenarioFeasibilityError):
@@ -216,7 +217,7 @@ class TestValidateBasicFeasibility:
             stations,
             depots,
             nr_duplicates=0,
-            driving_cycle=DrivingCycle.cadc_freight(),
+            driving_cycle=DrivingCycle.wltc(),
         )
         # no ProblemScenario ever gets built in this test
         ProblemScenario.validate_basic_feasibility(

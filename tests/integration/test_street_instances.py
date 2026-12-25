@@ -10,6 +10,7 @@ from vrpmkr import (
     ChargingStation,
     DepotNode,
     DrivingCycle,
+    DrivingProfile,
     FreightAgent,
     FreightRequest,
     InstanceMaker,
@@ -31,6 +32,7 @@ from vrpmkr import (
 pytestmark = pytest.mark.integration
 
 HERE = {"location": (0.0, 0.0), "node_idx": 0}
+AT_LIMIT = DrivingCycle.constant(100.0)  # always as fast as allowed
 
 
 def _scenario(town, *top_speeds: float | None) -> ProblemScenario:
@@ -63,7 +65,13 @@ def _scenario(town, *top_speeds: float | None) -> ProblemScenario:
     }
     stations = {"station_1": ChargingStation(location=(0.0, 3000.0), node_idx=0)}
     network = Network.from_data(
-        agents, requests, stations, depots, nr_duplicates=1, streets=town
+        agents,
+        requests,
+        stations,
+        depots,
+        nr_duplicates=1,
+        driving_cycle=AT_LIMIT,
+        streets=town,
     )
     spec = ScenarioSpec(ScenarioSize.CUSTOM, context=ProblemContext.VRPL, label="town")
     return ProblemScenario(
@@ -119,7 +127,9 @@ class TestNetwork:
             for i in network.node_by_name:
                 for j in network.node_by_name:
                     segments = network.segments(i, j, agent)
-                    assert sum(t for _, t in segments) == network.time(i, j, agent)
+                    assert sum(t for _, t in segments) == pytest.approx(
+                        network.time(i, j, agent)
+                    )
                     assert sum(60 * v * t for v, t in segments) == pytest.approx(
                         network.dist(i, j, agent)
                     )
@@ -136,10 +146,10 @@ class TestNetwork:
                 streets=town,
             )
 
-    def test_streets_cannot_be_combined_with_a_driving_cycle(self, town) -> None:
-        nodes = _scenario(town, None).network.nodes
+    def test_streets_cannot_be_combined_with_given_times(self, town) -> None:
+        network = _scenario(town, None).network
         with pytest.raises(ValueError, match="cannot be combined"):
-            Network(nodes, driving_cycle=DrivingCycle(), streets=town)
+            Network(network.nodes, times_min=network.times_min, streets=town)
 
     def test_plot_follows_the_streets(self, town, monkeypatch) -> None:
         instance = ProblemInstance(_scenario(town, None))
@@ -203,13 +213,12 @@ class TestGeneratedInstances:
         instance = _generate(town, ProblemContext.DARP, agent_pool=SHUTTLES)
         for request in instance.scenario.requests.values():
             route = town.route(
-                request.pickup_location, request.delivery_location, max_speed_km_h=45.0
+                request.pickup_location,
+                request.delivery_location,
+                DrivingProfile(DrivingCycle.wltc(), 45.0),
             )
             # leaves at the end of the pickup window, and arrives in time
-            assert (
-                request.tw_pickup_late + sum(t for _, t in route.segments)
-                <= request.tw_delivery_late
-            )
+            assert request.tw_pickup_late + route.time_min <= request.tw_delivery_late
 
     def test_stations_and_depots_keep_a_distance(self, town) -> None:
         instance = _generate(town, ProblemContext.VRPL, nr_depots=3)
@@ -217,8 +226,6 @@ class TestGeneratedInstances:
         assert min(math.dist(a, b) for a in depots for b in depots if a != b) > 1_000.0
 
     def test_unsupported_settings_are_rejected(self, town) -> None:
-        with pytest.raises(ValueError, match="driving_cycle has no effect"):
-            _generate(town, ProblemContext.DARP, driving_cycle=DrivingCycle())
         with pytest.raises(ValueError, match="not supported on a street map yet"):
             _generate(town, ProblemContext.DARP, type=ScenarioType.CLUSTERED)
 

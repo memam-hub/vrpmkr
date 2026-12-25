@@ -8,9 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `TrafficLevel` (`traffic=` in `generate_one()` and `generate_suite()`): dense by default.
+  In light traffic, agents use the next faster phase of their driving cycle.
+- `max_speed_km_h` also caps straight-line trips. `FreightAgent` drives at most 80 km/h by
+  default.
 - Street maps: with `generate_one(..., streets=StreetMap(...))`, all locations are on the
-  streets of a given map, and every agent takes the fastest route for its own top speed,
-  the new `BaseAgent.max_speed_km_h`. Speed limits, one-way streets, and highways without
+  streets of a given map, and every agent takes the fastest route for its driving cycle
+  and its own top speed, the new `BaseAgent.max_speed_km_h`. Speed limits, one-way streets, and highways without
   stops are supported. See `examples/15_street_routes.py`.
 - `to_learning_features()` contains distances and travel times (`trips`, `trip_nodes`),
   as they cannot be derived from coordinates on a street map.
@@ -47,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** `DrivingCycle.wltc()` (WLTC, class 3b) replaces `cadc_urban()` and
+  `cadc_freight()`, whose speeds were tuned by hand. It is the default for all agents, and
+  also applies on street maps. City trips are faster than before, so DARP instances need
+  fewer agents (4.3 instead of 5.7 on average in a test with sizes M and L). All instances
+  change, and with them the four golden seeds for DARP.
+- **BREAKING:** `DrivingCycle` consists of phases with shares of the time, including
+  standing still, instead of shares of the distance. It is immutable and hashable, and
+  `signature()` is removed. Older files and recipes no longer load.
 - **BREAKING:** Removed `ProblemScenario.trip_dist` and `trip_time`. Use `Network.dist()`
   and `Network.time()` with the name of the agent, as distances can now differ between
   agents.
@@ -62,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   generated the way `NORMAL` ones were. `STRESS` also enlarged the map and moved
   clusters away from the depots; there is no replacement for this. Instance names no
   longer end in `_N` or `_S`, and `generate_suite()` covers 12 combinations per size
-  with other seeds. Older files still load.
+  with other seeds.
 - Larger fleets are allowed for sizes XS to M, and for L in DARP (`max_agents` in
   `InstanceMaker.size_ranges`). The old limits rejected many instances, most of all in
   DARP with hard time windows, where size M needed 29 attempts on average and now needs
@@ -106,6 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- `generate_one(driving_cycle=...)` had no effect on the default agents of freight contexts.
 - Agents from an `agent_pool` keep the `soc_beg` of their template. It was
   overwritten with a random value.
 - Instances whose agents have their own `driving_cycle` can be loaded again: the cycle was

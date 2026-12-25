@@ -27,7 +27,8 @@ from vrpmkr import (
     ScenarioTiming,
     ScenarioType,
 )
-from vrpmkr.network import DrivingCycle, Network, NodeType
+from vrpmkr.driving_cycles import DrivingCycle
+from vrpmkr.network import Network, NodeType
 from vrpmkr.solvers.constructive import _RouteBuilder
 
 pytestmark = pytest.mark.unit
@@ -77,7 +78,7 @@ def _zero_cs_passenger_scenario(*, soc_beg=1.0, soc_min=0.25) -> ProblemScenario
         stations,
         depots,
         nr_duplicates=0,
-        driving_cycle=DrivingCycle.cadc_urban(),
+        driving_cycle=DrivingCycle.wltc(),
     )
     spec = _spec(ProblemContext.DARP)
     return ProblemScenario(
@@ -121,7 +122,7 @@ def _zero_cs_freight_scenario(*, soc_beg=1.0, soc_min=0.25) -> ProblemScenario:
         stations,
         depots,
         nr_duplicates=0,
-        driving_cycle=DrivingCycle.cadc_freight(),
+        driving_cycle=DrivingCycle.wltc(),
     )
     spec = _spec(ProblemContext.VRPB)
     return ProblemScenario(
