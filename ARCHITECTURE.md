@@ -264,7 +264,10 @@ Built-in agents, _generated_.
   found from the streets when needed.
 - **Connectivity is set, not hoped for.** Streets are traced through a field of directions,
   and then removed until the map has the shares of four-way crossings and dead ends of the
-  style. All places stay connected.
+  style. Long streets are removed first, and all places stay connected.
+- **The number of crossings per km² comes from the shape of the blocks.** Real blocks are
+  longer than wide (`TownStyle.block_aspect`), parks have no side streets, and industry has
+  few. Square blocks everywhere give almost twice as many crossings as real cities have.
 - **Generators have their own versions.** The version in `recipe.py` changes only if the
   same recipe gives another instance, so most releases of vrpmkr keep it. Only the latest
   version can be run; an error names the release to use for older recipes.
@@ -274,9 +277,9 @@ Built-in agents, _generated_.
 
 ## Known limitations
 
-- **Generated grid cities are too straight.** Their streets are as long as the straight
-  line; in reality, they are 1-2% longer. The number of crossings per km² has not been
-  compared with real cities yet.
+- **Generated streets are too regular.** The streets of the grid city are as long as the
+  straight line; in reality, they are 1% longer. The streets of the small town are longer
+  than in real ones: the median is about 100 m instead of 65 to 69 m.
 - **Speeding up is not counted.** Energy use depends on the speeds of the driving cycle,
   but not on accelerating and braking, so it is too low in city traffic.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),

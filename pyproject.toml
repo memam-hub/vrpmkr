@@ -73,3 +73,7 @@ disallow_incomplete_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_return_any = true
+
+[[tool.mypy.overrides]]  # only needed by scripts/measure_reference_cities.py
+module = ["networkx", "osmnx"]
+ignore_missing_imports = true

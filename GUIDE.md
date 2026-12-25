@@ -168,14 +168,15 @@ style = replace(TownStyle.small_town(), nr_villages=(5, 5))  # your own style
   `InstanceMaker`: `REQUEST_LAND_USES`, `DEPOT_LAND_USES`, and `STATION_LAND_USES`.
 - **Rides** cover 10-30%, 30-60%, or more than 60% of the side of the map.
 - **Recipes** contain the style and the seed instead of the map. A saved instance contains
-  the whole map (up to 2 MB). Generating a map takes a few seconds.
+  the whole map (up to 1.2 MB). Generating a map takes a few seconds.
 - **Realism.** Roads follow a field of directions (Chen et al. 2008, *Interactive procedural
   street modeling*, [doi:10.1145/1360612.1360702](https://doi.org/10.1145/1360612.1360702)).
   Connectivity, dead ends, street lengths, and orientation are compared with real cities
   (Boeing 2019, *Urban spatial order*,
-  [doi:10.1007/s41109-019-0189-1](https://doi.org/10.1007/s41109-019-0189-1)). The streets
-  of the grid city are slightly straighter than in reality, and the number of crossings per
-  km² is not compared yet.
+  [doi:10.1007/s41109-019-0189-1](https://doi.org/10.1007/s41109-019-0189-1)). The number
+  of crossings per km² is compared with squares of the same size in real cities, measured
+  with OpenStreetMap data by `scripts/measure_reference_cities.py`. Known differences: see
+  the limitations in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations).
 
 See `examples/16_generated_towns.py`.
 

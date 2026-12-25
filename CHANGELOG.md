@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `TownStyle.block_aspect`: length of a block relative to its width.
+- `scripts/measure_reference_cities.py` measures the streets of real cities with
+  OpenStreetMap data. The results are the targets for the generated towns.
 - Land use: every block of a generated town is residential, mixed, commercial, industrial,
   public, open space, or farmland (`LandUse`, `Street.left`, `Street.right`,
   `StreetMap.blocks()`). It decides where rides start and end, where freight is picked up
@@ -64,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- Generated towns have as many crossings per km² as real cities, about half as many as
+  before: blocks are longer than wide, parks have no side streets, and industry has few.
+  All generated maps change (version 3), and files with maps are smaller.
 - **BREAKING:** Generated maps, and instances on street maps, change. Instances without a
   street map are unchanged. Files with a street map from before do not load.
 - Two villages of a small town are always far apart, so that long rides are possible.

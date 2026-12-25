@@ -1,5 +1,6 @@
 """Unit tests: generated towns."""
 
+import csv
 import json
 import math
 import os
@@ -8,10 +9,11 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from vrpmkr import RoadClass, StreetMap, TownGenerationError, TownStyle
+from vrpmkr import LandUse, RoadClass, StreetMap, TownGenerationError, TownStyle
 from vrpmkr.towns import _Town
 
 STYLES = {
@@ -19,24 +21,25 @@ STYLES = {
     "old_town": TownStyle.old_town(),
     "small_town": TownStyle.small_town(),
 }
-# Smallest and largest mean for each town, from Boeing (2019) for Chicago, Manhattan, and
-# Detroit (grid city), and Vienna, Munich, Paris, and Rome (old town), and from Boeing
-# (2020) for US towns: mean minus and plus one standard deviation (small town). The
-# streets of the grid city are straighter than in reality (1.01 to 1.02).
+REFERENCES = Path(__file__).parents[1] / "data" / "reference_cities.csv"
+# Smallest and largest value of the reference cities, both in Boeing (2019, for the whole
+# city) and in reference_cities.csv (for a square as large as our maps). Known gaps: the
+# grid city is straighter than in reality (1.01), and the streets of the small town are
+# longer (100 m instead of 65 to 69 m).
 TARGETS = {
     "grid_city": {
         "streets_per_node": (3.3, 3.5),
         "dead_ends": (0.03, 0.07),
-        "four_way": (0.48, 0.57),
-        "median_length": (82.0, 105.0),
+        "four_way": (0.47, 0.57),
+        "median_length": (82.0, 108.0),
         "grid_order": (0.58, 0.90),
         "circuity": (1.0, 1.02),
     },
     "old_town": {
-        "streets_per_node": (2.8, 3.1),
+        "streets_per_node": (2.8, 3.25),
         "dead_ends": (0.05, 0.16),
-        "four_way": (0.15, 0.24),
-        "median_length": (72.0, 96.0),
+        "four_way": (0.15, 0.30),
+        "median_length": (72.0, 108.0),
         "grid_order": (0.0, 0.08),
         "circuity": (1.02, 1.07),
     },
@@ -46,6 +49,30 @@ TARGETS = {
         "four_way": (0.11, 0.37),
     },
 }
+# side (m) of the square in which the reference cities were measured
+SQUARES = {"grid_city": 12_000.0, "old_town": 10_000.0, "small_town": 1_600.0}
+
+
+def crossing_density(town: StreetMap, style: TownStyle, square_m: float) -> float:
+    """Crossings per km2 in a square in the middle of the map."""
+    degree = Counter(node for s in town.streets for node in (s.start, s.end))
+    inside = sum(
+        max(abs(v - style.side_m / 2) for v in town.crossings[node]) <= square_m / 2
+        for node, count in degree.items()
+        if count >= 3
+    )
+    return inside / (square_m / 1000.0) ** 2
+
+
+def reference_densities(name: str) -> tuple[float, float]:
+    """Smallest and largest number of crossings per km2 of the reference cities."""
+    with REFERENCES.open(newline="", encoding="utf-8") as file:
+        found = [
+            float(row["crossings_per_km2"])
+            for row in csv.DictReader(file)
+            if row["style"] == name and float(row["side_m"]) == SQUARES[name]
+        ]
+    return min(found), max(found)
 
 
 def statistics_of(town: StreetMap) -> dict[str, float]:
@@ -125,6 +152,22 @@ class TestMaps:
         for indicator, (low, high) in TARGETS[name].items():
             if indicator != "grid_order":  # varies a lot between maps
                 assert low * 0.97 <= found[indicator] <= high * 1.03, indicator
+
+    def test_density_is_that_of_the_reference_cities(self, example) -> None:
+        name, style, town = example
+        low, high = reference_densities(name)
+        assert 0.85 * low <= crossing_density(town, style, SQUARES[name]) <= 1.15 * high
+
+    def test_parks_have_no_side_streets(self, example) -> None:
+        """Only main roads cross a park, and streets end at its border."""
+        _, _, town = example
+        side = [
+            length
+            for length, s in zip(town.lengths, town.streets)
+            if s.road in (RoadClass.STREET, RoadClass.LANE)
+            and s.left == s.right == LandUse.OPEN_SPACE
+        ]
+        assert sum(side) < 0.01 * town.lengths.sum()
 
     def test_main_roads_do_not_stop_abruptly(self, example) -> None:
         _, style, town = example
@@ -297,9 +340,14 @@ class TestStyles:
 def test_held_out_maps_look_like_the_reference_cities(name) -> None:
     """The mean over 20 maps with seeds that were not used to choose the settings."""
     style = STYLES[name]
-    towns = [style.make_map(seed) for seed in range(101, 121)]
+    towns = [style.make_map(seed) for seed in range(301, 321)]
     found = [statistics_of(town) for town in towns]
     for indicator, (low, high) in TARGETS[name].items():
         mean = statistics.mean(values[indicator] for values in found)
         assert low <= mean <= high, indicator
     assert all(loose_main_roads(town, style.side_m) == [] for town in towns)
+    density = statistics.mean(
+        crossing_density(town, style, SQUARES[name]) for town in towns
+    )
+    low, high = reference_densities(name)
+    assert low <= density <= high
