@@ -75,4 +75,3 @@ def test_suite_covers_all_combination_dimensions(tmp_path) -> None:
     assert len({row["type"] for row in manifest}) == 3  # RANDOM/CLUSTERED/MIXED
     assert len({row["arrival"] for row in manifest}) == 2  # INCREASING/OVERLAPPING
     assert len({row["timing"] for row in manifest}) == 2  # TIGHT/LOOSE
-    assert len({row["stress"] for row in manifest}) == 2  # NORMAL/STRESS

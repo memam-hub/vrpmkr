@@ -26,7 +26,6 @@ from vrpmkr import (
     ScenarioArrival,
     ScenarioSize,
     ScenarioSpec,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -39,7 +38,6 @@ def _spec(context: ProblemContext) -> ScenarioSpec:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         index=1,
         seed=1,
         context=context,

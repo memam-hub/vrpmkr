@@ -11,7 +11,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -26,7 +25,6 @@ def main() -> None:
         type=ScenarioType.CLUSTERED,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.DARP,
         nr_depots=2,
         seed=1,

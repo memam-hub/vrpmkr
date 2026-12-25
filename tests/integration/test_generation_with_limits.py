@@ -13,7 +13,6 @@ from vrpmkr import (
     ScenarioArrival,
     ScenarioLimits,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -32,7 +31,6 @@ def _generate(
         ScenarioType.RANDOM,
         ScenarioArrival.OVERLAPPING,
         ScenarioTiming.TIGHT,
-        ScenarioStress.NORMAL,
         context=context,
         limits=limits,
         **kwargs,

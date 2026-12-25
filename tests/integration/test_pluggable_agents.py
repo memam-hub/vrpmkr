@@ -19,7 +19,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
     registry,
@@ -93,7 +92,6 @@ class TestContextBinding:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             seed=1,
         )
         instance.solution.validate_solution_feasibility()
@@ -107,7 +105,6 @@ class TestContextBinding:
                 ScenarioType.RANDOM,
                 ScenarioArrival.INCREASING,
                 ScenarioTiming.LOOSE,
-                ScenarioStress.NORMAL,
                 context=ProblemContext.DARP,
                 seed=1,
             )
@@ -132,7 +129,6 @@ class TestCustomAgentClass:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             seed=1,
             agent_pool=[(custom_agent, "depot_1")],
         )
@@ -153,7 +149,6 @@ class TestCustomAgentClass:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             seed=1,
             agent_pool=[(custom_agent, "depot_1")],
         )
@@ -182,7 +177,6 @@ class TestCustomAgentClass:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             seed=1,
             agent_pool=[(custom_agent, "depot_1")],
         )
@@ -211,7 +205,6 @@ class TestCustomStationAndCompatibility:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             seed=1,
             station_pool=station_pool,
         )
@@ -244,7 +237,6 @@ class TestPercentageLoadRanges:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             context=ProblemContext.VRPB,
             seed=1,
         )
@@ -264,7 +256,6 @@ class TestPercentageLoadRanges:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             context=ProblemContext.VRPB,
             seed=1,
             agent_pool=[(small, "depot_1")],

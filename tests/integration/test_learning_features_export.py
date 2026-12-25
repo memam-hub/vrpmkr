@@ -6,7 +6,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -22,7 +21,6 @@ def test_passenger_feature_rows_have_expected_shape(maker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.DARP,
     )
     features = instance.scenario.to_learning_features()
@@ -52,7 +50,6 @@ def test_freight_feature_rows_have_expected_shape(maker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.VRPMDP,
     )
     features = instance.scenario.to_learning_features()
@@ -80,7 +77,6 @@ def test_meta_contains_denormalization_constants(maker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.VRPB,
         nr_depots=2,
     )

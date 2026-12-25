@@ -32,7 +32,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -63,7 +62,6 @@ def main() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.VRPB,
         driving_cycle=DrivingCycle.constant(8.0),
     )
@@ -90,7 +88,6 @@ def main() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.VRPB,
         agent_pool=[(trike, "depot_1"), (standard_van, "depot_1")],
     )

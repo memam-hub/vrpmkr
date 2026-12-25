@@ -67,8 +67,11 @@ runnable quickstart.
   succeeds, up to a safety cap to prevent instance explosion.
 - **Balanced suite generation.** For given problem size(s), a balanced suite
   of request parameters can be generated with `InstanceMaker.generate_suite()`,
-  sweeping ranges of spatial layout, arrival pattern, time-window tightness,
-  and stress-testing -- all with reproducible seeding.
+  sweeping ranges of spatial layout, arrival pattern, and time-window tightness --
+  all with reproducible seeding.
+- **Initial charge.** Default agents start with 80-100% charge and rarely need to
+  recharge. Lower `InstanceMaker.initial_charge`, e.g., to `(0.3, 0.35)`, to make
+  charging common. Agents from an `agent_pool` keep their own `soc_beg`.
 - **Full (de)serialization.** Scenarios and solutions round-trip through JSON;
   a flat, normalized `to_learning_features()` export is also available for
   neural/learning-based solvers.
@@ -186,7 +189,7 @@ handful of sampled centers; `MIXED` blends the two:
 
 **Cluster diagnostic.** A 2x3 grid (6 independent seeds): depots, cluster
 centers with their 1-sigma and 3-sigma (truncation) circles, and sample
-demand-location draws, for a `CLUSTERED`, `NORMAL`-stress scenario --
+demand-location draws, for a `CLUSTERED` scenario --
 the fast way to sanity-check cluster count, size, separation, and weighting
 without paying for a full scenario build.
 
@@ -198,7 +201,7 @@ without paying for a full scenario build.
 
 **Generation efficiency.** Mean number of constructive-heuristic attempts
 before a scenario is accepted as feasible, by spatial family and timing
-regime (marginalized over load class and stress level). An attempt fails if the largest
+regime (marginalized over load class). An attempt fails if the largest
 allowed fleet (`max_agents`) cannot serve all requests within the limits:
 
 <p align="center">

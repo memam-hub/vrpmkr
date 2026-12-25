@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `InstanceMaker.initial_charge`: range of the initial charge of default agents, 80-100%
+  by default. Lower values make charging common.
 - Import and export of E-VRPTW files in the format of Schneider et al. (2014):
   `load_evrptw()` and `save_evrptw()`. See `examples/14_evrptw_files.py`.
 - `LinearFreightAgent`, whose energy use depends only on the distance;
@@ -32,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** Removed `ScenarioStress` and every `stress` argument. All scenarios are now
+  generated the way `NORMAL` ones were. `STRESS` also enlarged the map and moved
+  clusters away from the depots; there is no replacement for this. Instance names no
+  longer end in `_N` or `_S`, and `generate_suite()` covers 12 combinations per size
+  with other seeds. Older files still load, but `generate_from_json_seed()` rejects them.
 - Larger fleets are allowed for sizes XS to M, and for L in DARP (`max_agents` in
   `InstanceMaker.size_ranges`). The old limits rejected many instances, most of all in
   DARP with hard time windows, where size M needed 29 attempts on average and now needs
@@ -75,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- Agents from an `agent_pool` keep the `soc_beg` of their template. It was
+  overwritten with a random value.
 - Instances whose agents have their own `driving_cycle` can be loaded again: the cycle was
   ignored when loading, so the saved solution was rejected.
 - Propagating a route that reaches a station with a negative SoC raised `ValueError`; the

@@ -7,7 +7,6 @@ from vrpmkr import (
     ProblemInstance,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -22,7 +21,6 @@ def test_to_json_from_json_round_trip(maker, tmp_path, context) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=context,
     )
     path = tmp_path / "instance.json"
@@ -43,7 +41,6 @@ def test_load_from_json_regenerates_from_recorded_parameters(maker, tmp_path) ->
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.VRPPD,
         nr_depots=2,
     )
@@ -65,7 +62,6 @@ def test_serialization_is_consistent(maker, tmp_path) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
     )
     path1 = tmp_path / "a.json"
     path2 = tmp_path / "b.json"

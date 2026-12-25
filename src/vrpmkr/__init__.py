@@ -11,12 +11,12 @@ driving cycles, and physics-based battery energy consumption.
 Quickstart:
 
     from vrpmkr import InstanceMaker, ProblemContext, ScenarioSize, ScenarioType, \\
-        ScenarioArrival, ScenarioTiming, ScenarioStress
+        ScenarioArrival, ScenarioTiming
 
     maker = InstanceMaker(seed=42)
     instance = maker.generate_one(
         ScenarioSize.S, ScenarioType.RANDOM, ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE, ScenarioStress.NORMAL, context=ProblemContext.DARP,
+        ScenarioTiming.LOOSE, context=ProblemContext.DARP,
     )
     instance.solution.validate_solution_feasibility()
     instance.scenario.plot_network()
@@ -111,7 +111,6 @@ from .spec import (
     ScenarioArrival,
     ScenarioSize,
     ScenarioSpec,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -162,7 +161,6 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "ScenarioArrival",
     "ScenarioSize",
     "ScenarioSpec",
-    "ScenarioStress",
     "ScenarioTiming",
     "ScenarioType",
     # scenario

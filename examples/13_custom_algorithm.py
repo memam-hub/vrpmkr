@@ -30,7 +30,6 @@ from vrpmkr import (
     ProblemSolution,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
     SolutionAlgorithm,
@@ -81,7 +80,6 @@ def main() -> None:
             type=ScenarioType.RANDOM,
             arrival=ScenarioArrival.INCREASING,
             timing=ScenarioTiming.LOOSE,
-            stress=ScenarioStress.NORMAL,
             context=context,
         )
         built_in = instance.solution.solution_info

@@ -12,7 +12,6 @@ from vrpmkr import (
     ScenarioArrival,
     ScenarioSize,
     ScenarioSpec,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -78,7 +77,6 @@ class TestScenarioSpecName:
             type=ScenarioType.RANDOM,
             arrival=ScenarioArrival.INCREASING,
             timing=ScenarioTiming.LOOSE,
-            stress=ScenarioStress.NORMAL,
             index=1,
             seed=1,
             context=ProblemContext.DARP,
@@ -94,7 +92,6 @@ class TestScenarioSpecName:
         assert str(spec.type) in name
         assert str(spec.arrival) in name
         assert str(spec.timing) in name
-        assert str(spec.stress) in name
         assert f"{spec.index:03d}" in name
 
     @pytest.mark.parametrize(
@@ -105,7 +102,6 @@ class TestScenarioSpecName:
             ("type", ScenarioType.CLUSTERED),
             ("arrival", ScenarioArrival.OVERLAPPING),
             ("timing", ScenarioTiming.TIGHT),
-            ("stress", ScenarioStress.STRESS),
             ("index", 2),
         ],
     )
@@ -120,7 +116,6 @@ class TestScenarioSpecName:
             type=ScenarioType.RANDOM,
             arrival=ScenarioArrival.INCREASING,
             timing=ScenarioTiming.LOOSE,
-            stress=ScenarioStress.NORMAL,
             index=1,
             seed=1,
         )

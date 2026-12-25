@@ -23,7 +23,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -48,7 +47,6 @@ def test_generation_completes_within_budget(size) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.DARP,
         seed=7,
     )
@@ -75,7 +73,6 @@ def test_large_size_generation_completes_within_budget(size) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.DARP,
         seed=7,
     )
@@ -106,7 +103,6 @@ def test_large_size_memory_stays_bounded_across_retries() -> None:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             context=context,
             seed=3,
         )

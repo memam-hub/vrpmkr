@@ -6,7 +6,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -21,7 +20,6 @@ def test_default_profile_is_urban_for_passenger_context(maker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.DARP,
     )
     net = instance.scenario.network
@@ -41,7 +39,6 @@ def test_default_cycle_is_cadc_freight_for_freight_context(maker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.VRPB,
     )
     net = instance.scenario.network
@@ -61,7 +58,6 @@ def test_explicit_driving_cycle_override_is_honored(maker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.VRPB,
         driving_cycle=DrivingCycle.constant(speed),
     )

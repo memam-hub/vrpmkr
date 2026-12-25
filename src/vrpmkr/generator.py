@@ -55,7 +55,6 @@ from .spec import (
     ScenarioArrival,
     ScenarioSize,
     ScenarioSpec,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -73,26 +72,21 @@ class InstanceMaker:
 
     GRID_MIN = 10_000
     GRID_MAX = 20_000
-    STRESS_GRID_MAX = 30_000
     BLOCK_SIZE = 1_000
     NR_BLOCKS = 10
-    STRESS_NR_BLOCKS = 20
     LOCATION_BUFFER_M = 500.0
     # Clustered/Mixed spatial family: k clusters, each a truncated 2D Gaussian in
     # meters (real density gradient, not a uniform disk). Cluster count scales
     # with request count so density stays roughly constant across scenario sizes;
     # per-cluster weight (demand share) and sigma are randomized so clusters
-    # aren't all the same size. Stress scenarios use a smaller, denser sigma and bias
-    # cluster placement to be as far as possible from every depot.
+    # aren't all the same size.
     CLUSTER_COUNT_MIN = 2
     CLUSTER_COUNT_MAX = 6
     REQUESTS_PER_CLUSTER = 8
     CLUSTER_SIGMA_M = 700.0
-    STRESS_CLUSTER_SIGMA_M = 350.0
     CLUSTER_TRUNCATION_SIGMAS = 3.0
     CLUSTER_MIN_SEPARATION_FACTOR = 1.5
     CLUSTER_EDGE_MARGIN_M = 1_500.0
-    CLUSTER_STRESS_CANDIDATES = 30
     MIX_RATIO_RANGE = (0.3, 0.7)
     # DARP-like Euclidean distance ranges (meters) between pickup and delivery nodes
     # for each RequestDistanceClass; FAR's upper bound is filled in per-call from
@@ -224,6 +218,7 @@ class InstanceMaker:
             ScenarioSize.CUSTOM: 12_345,
         }
         self.freight_window_share = 0.75
+        self.initial_charge = (0.8, 1.0)
         self._rng = random.Random(seed)
         self._used_locations: list[tuple[float, float]] = []
         self._type: ScenarioType = ScenarioType.RANDOM
@@ -297,6 +292,25 @@ class InstanceMaker:
         """Setter (with validation) to accept a user-defined share."""
         Validator.is_between("freight_window_share", value, 0.0, 1.0)
         self._freight_window_share = value
+
+    @property
+    def initial_charge(self) -> tuple[float, float]:
+        """
+        Range (0 to 1) from which the initial charge of each default agent is drawn.
+        Defaults to 0.8-1.0, with which agents rarely need to charge. Lower values, such
+        as 0.3-0.35, make charging common. Agents from an agent_pool are not affected:
+        they keep the soc_beg of their template.
+        """
+        return self._initial_charge
+
+    @initial_charge.setter
+    def initial_charge(self, value: tuple[float, float]) -> None:
+        """Setter (with validation) to accept a user-defined range."""
+        low, high = value
+        Validator.is_between("initial_charge[0]", low, 0.0, 1.0)
+        Validator.is_between("initial_charge[1]", high, 0.0, 1.0)
+        Validator.is_less_equal("initial_charge[0]", low, "initial_charge[1]", high)
+        self._initial_charge = (float(low), float(high))
 
     @property
     def seed_step_by_size(self) -> dict[ScenarioSize, int]:
@@ -437,7 +451,6 @@ class InstanceMaker:
         type: ScenarioType,
         arrival: ScenarioArrival,
         timing: ScenarioTiming,
-        stress: ScenarioStress,
         index: int = 1,
         seed: int | None = None,
         max_attempts: int = 300,
@@ -463,8 +476,6 @@ class InstanceMaker:
             index: Scenario index within its (size, type, arrival, timing) group.
             seed: Random seed, for reproducible generation. Falls back to <self.seed>.
             max_attempts: Maximum number of retries before giving up.
-            stress: Normal or Stress testing. Whether to use an enlarged grid and
-                reduced initial SoC to stress-test CS/depot reachability.
             custom_counts: Exact counts for a custom-size scenario. Required when
                 size=ScenarioSize.CUSTOM. Expected keys are max_agents (fleet-growth
                 cap), requests, stations, and duplicates.
@@ -509,12 +520,11 @@ class InstanceMaker:
                 max_attempts.
         """
         context = self._resolve_context(context)
-        size, type, arrival, timing, stress = (
+        size, type, arrival, timing = (
             ScenarioSize(size),
             ScenarioType(type),
             ScenarioArrival(arrival),
             ScenarioTiming(timing),
-            ScenarioStress(stress),
         )
         Validator.is_positive("nr_depots", nr_depots)
         custom_counts = self._validate_custom_counts(size, custom_counts)
@@ -526,7 +536,6 @@ class InstanceMaker:
             type=type,
             arrival=arrival,
             timing=timing,
-            stress=stress,
             index=index,
             seed=seed,
             context=context,
@@ -536,13 +545,6 @@ class InstanceMaker:
             # deterministic retry stream for the same scenario seed
             self._rng = random.Random(seed + 10_000 * attempt)
             self._used_locations = []
-            # change grid size for stress tests
-            if stress == ScenarioStress.STRESS:
-                self._grid_max = self.STRESS_GRID_MAX
-                self._nr_blocks = self.STRESS_NR_BLOCKS
-            else:
-                self._grid_max = self.GRID_MAX
-                self._nr_blocks = self.NR_BLOCKS
             # spatial family: random (full grid) vs clustered/mixed. Cluster
             # geometry itself is set up in _build_candidate (it needs the sampled
             # request count and depot locations, which aren't known yet here);
@@ -591,11 +593,11 @@ class InstanceMaker:
         """
         Generate a balanced scenario suite for a single problem context.
 
-        Balanced coverage is applied over scenario type, arrival, timing, and stress
-        for each size. With the default per_size=48, each of the 24 combinations is
-        generated twice per size. Combination order is shuffled (deterministically,
+        Balanced coverage is applied over scenario type, arrival, and timing for
+        each size. With the default per_size=48, each of the 12 combinations is
+        generated four times per size. Combination order is shuffled (deterministically,
         from base_seed) before being cycled through, so a per_size smaller than the
-        number of combinations still samples diversely across type/arrival/timing/stress
+        number of combinations still samples diversely across type/arrival/timing
         instead of only the first few combinations.
 
         Args:
@@ -625,11 +627,10 @@ class InstanceMaker:
         context = self._resolve_context(context)
         manifest: list[dict[str, Any]] = []
         combos = [
-            (i, j, k, s)
+            (i, j, k)
             for i in ScenarioType
             for j in ScenarioArrival
             for k in ScenarioTiming
-            for s in ScenarioStress
         ]
         random.Random(base_seed).shuffle(combos)
         selected_sizes = [ScenarioSize(s) for s in (sizes or list(ScenarioSize))]
@@ -641,14 +642,14 @@ class InstanceMaker:
             print(f"------Generating scenarios of size {size}------")
             seed_step = self._seed_step_by_size[size]
             for idx in range(per_size):
-                s_type, s_arrival, s_timing, s_stress = combos[idx % len(combos)]
+                s_type, s_arrival, s_timing = combos[idx % len(combos)]
                 repetition = idx // len(combos)
                 s_idx = idx + 1
                 s_seed = (
                     base_seed
                     + seed_step
                     + self._suite_seed_offset(
-                        size, s_type, s_arrival, s_timing, s_stress, repetition
+                        size, s_type, s_arrival, s_timing, repetition
                     )
                 )
                 t0 = time.perf_counter()
@@ -657,7 +658,6 @@ class InstanceMaker:
                     type=s_type,
                     arrival=s_arrival,
                     timing=s_timing,
-                    stress=s_stress,
                     index=s_idx,
                     seed=s_seed,
                     custom_counts=(
@@ -715,7 +715,6 @@ class InstanceMaker:
         s_type: ScenarioType,
         s_arrival: ScenarioArrival,
         s_timing: ScenarioTiming,
-        s_stress: ScenarioStress,
         repetition: int,
     ) -> int:
         """
@@ -725,7 +724,7 @@ class InstanceMaker:
         since str hashing is salted per-process (PYTHONHASHSEED) and would break seed
         reproducibility across runs.
         """
-        key = f"{size}|{s_type}|{s_arrival}|{s_timing}|{s_stress}|{repetition}".encode()
+        key = f"{size}|{s_type}|{s_arrival}|{s_timing}|{repetition}".encode()
         return zlib.crc32(key) % 1_000_000
 
     def generate_from_json_seed(self, file_json: str | Path) -> ProblemInstance:
@@ -739,8 +738,8 @@ class InstanceMaker:
             ProblemInstance: The regenerated scenario and its heuristic solution.
 
         Raises:
-            ValueError: If the file was generated with another freight_window_share, or
-                holds an imported scenario.
+            ValueError: If the file was generated with another freight_window_share or
+                initial_charge, or holds an imported scenario.
         """
         with open(file_json, "r", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -752,6 +751,12 @@ class InstanceMaker:
             raise ValueError(
                 f"the file was generated with freight_window_share={share}, but this "
                 f"maker uses {self._freight_window_share}"
+            )
+        charge = g["initial_charge"]
+        if charge is not None and tuple(charge) != self._initial_charge:
+            raise ValueError(
+                f"the file was generated with initial_charge={tuple(charge)}, but this "
+                f"maker uses {self._initial_charge}"
             )
         custom_counts = None
         if ScenarioSize(g["size"]) == ScenarioSize.CUSTOM:
@@ -766,7 +771,6 @@ class InstanceMaker:
             g["type"],
             g["arrival"],
             g["timing"],
-            g["stress"],
             g["index"],
             g["seed"],
             custom_counts=custom_counts,
@@ -816,21 +820,14 @@ class InstanceMaker:
         cfg = PROBLEM_CONTEXT_CONFIG[spec.context]
         driving_cycle = driving_cycle or self._default_driving_cycle(spec.context)
         limits = limits or ScenarioLimits.default(spec.context)
-        if (
-            spec.type is None
-            or spec.arrival is None
-            or spec.timing is None
-            or spec.stress is None
-        ):
+        if spec.type is None or spec.arrival is None or spec.timing is None:
             raise ValueError("an imported scenario has no settings to generate from")
-        stress = spec.stress
         counts = self._sample_counts(spec.size, spec.context, custom_counts)
         # Depots/stations are always placed on the full grid, independent of the
-        # request spatial family. stress-mode clusters are biased to be far from
-        # every depot (see _setup_clusters).
+        # request spatial family.
         stations = self.sample_stations(counts["stations"], station_pool)
         depots = self.sample_depots(nr_depots)
-        self._setup_clusters(spec.type, spec.stress, counts["requests"], depots)
+        self._setup_clusters(spec.type, counts["requests"])
         if agent_pool is not None:
             self._validate_agent_pool(agent_pool, depots, cfg)
             reference_max_load = max(template.max_load for template, _ in agent_pool)
@@ -848,9 +845,7 @@ class InstanceMaker:
         def _try_build(nr_agents: int) -> tuple[ProblemInstance | None, str]:
             """Attempt one fleet size; returns (instance, "") on success, or
             (None, error) if infeasible."""
-            agents = self.sample_agents(
-                nr_agents, depots, stress, spec.context, agent_pool
-            )
+            agents = self.sample_agents(nr_agents, depots, spec.context, agent_pool)
             # Cheap pre-check: every request needs at least one agent able to
             # carry its peak load, regardless of routing/energy feasibility
             for r_name, request in requests.items():
@@ -899,6 +894,9 @@ class InstanceMaker:
                     self._freight_window_share
                     if cfg.request_cls is FreightRequest
                     else None
+                ),
+                "initial_charge": (
+                    list(self._initial_charge) if agent_pool is None else None
                 ),
                 "clusters": self._clusters,
                 "mix_ratio": (
@@ -1093,18 +1091,19 @@ class InstanceMaker:
         self,
         nr_gen: int,
         depots: dict[str, DepotNode],
-        stress: ScenarioStress,
         context: ProblemContext,
         agent_pool: list[tuple[BaseAgent, str]] | None = None,
     ) -> dict[str, BaseAgent]:
         """
         Generate a fleet of <nr_gen> agents, each dispatched from (and returning to)
-        one of the given depots, with a full battery (soc=1.0) unless stress-tested.
+        one of the given depots.
+
+        Default agents start with a random charge (see initial_charge). Agents from an
+        agent_pool keep the soc_beg of their template.
 
         Args:
             nr_gen: Number of agents to generate.
             depots: Generated depots; every agent is assigned exactly one, by name.
-            stress: Normal or stress-tested initial SoC.
             context: Problem context, fixing the agent class (and its default
                 preset) used when agent_pool is not given.
             agent_pool: Optional list of (agent_template, depot_name) pairs to
@@ -1113,6 +1112,7 @@ class InstanceMaker:
         """
         Validator.is_positive("nr_gen", nr_gen)
         cfg = PROBLEM_CONTEXT_CONFIG[context]
+        initial_charge = self._initial_charge if agent_pool is None else None
         if agent_pool is None:
             agent_pool = [
                 (cfg.agent_cls(location=(0.0, 0.0), node_idx=0), depot_name)
@@ -1122,15 +1122,12 @@ class InstanceMaker:
         def _sample_agent(i: int) -> BaseAgent:
             template, depot_name = agent_pool[i % len(agent_pool)]
             depot = depots[depot_name]
-            if stress == ScenarioStress.NORMAL:
-                soc_beg = self._rng.uniform(0.8, 1.0)
-            else:
-                soc_beg = self._rng.uniform(0.4, 0.5)
             agent = copy.deepcopy(template)
             agent.location = depot.location
             agent.node_idx = 0
             agent.depot_name = depot_name
-            agent.soc_beg = soc_beg
+            if initial_charge is not None:
+                agent.soc_beg = self._rng.uniform(*initial_charge)
             return agent
 
         return {cfg.agent_cls.make_name(i + 1): _sample_agent(i) for i in range(nr_gen)}
@@ -1551,9 +1548,7 @@ class InstanceMaker:
     def _setup_clusters(
         self,
         type: ScenarioType,
-        stress: ScenarioStress,
         nr_requests: int,
-        depots: dict[str, DepotNode],
     ) -> None:
         """
         Set up Clustered/Mixed spatial-family cluster geometry (self._clusters),
@@ -1564,17 +1559,9 @@ class InstanceMaker:
         aren't all the same size. Cluster centers are kept apart from each other
         and away from the grid edge.
 
-        For stress-tested scenarios, the footprint is smaller and denser (see
-        STRESS_CLUSTER_SIGMA_M) -- a concentrated demand pocket, not a more
-        spread-out one -- and centers are additionally biased to sit as far as
-        possible from every depot, to stress SoC/reachability.
-
         Args:
             type: Scenario spatial family (only CLUSTERED/MIXED set up clusters).
-            stress: Normal or stress-tested cluster geometry.
             nr_requests: Sampled request count, used to scale cluster count.
-            depots: Already-sampled depots, used for the stress-mode placement
-                bias. Must be sampled before calling this.
         """
         self._mix_ratio = (
             round(self._rng.uniform(*self.MIX_RATIO_RANGE), 2)
@@ -1584,21 +1571,15 @@ class InstanceMaker:
         if type not in (ScenarioType.CLUSTERED, ScenarioType.MIXED):
             self._clusters = None
             return
-        base_sigma = (
-            self.STRESS_CLUSTER_SIGMA_M
-            if stress == ScenarioStress.STRESS
-            else self.CLUSTER_SIGMA_M
-        )
         k = min(
             self.CLUSTER_COUNT_MAX,
             max(self.CLUSTER_COUNT_MIN, round(nr_requests / self.REQUESTS_PER_CLUSTER)),
         )
         weights = self._sample_cluster_weights(k)
-        depot_locs = [d.location for d in depots.values()]
         clusters: list[dict] = []
         for weight in weights:
-            sigma_m = base_sigma * math.sqrt(weight * k)
-            center = self._sample_cluster_center(clusters, sigma_m, depot_locs, stress)
+            sigma_m = self.CLUSTER_SIGMA_M * math.sqrt(weight * k)
+            center = self._sample_cluster_center(clusters, sigma_m)
             clusters.append({"center": center, "sigma_m": sigma_m, "weight": weight})
         self._clusters = clusters
 
@@ -1616,23 +1597,18 @@ class InstanceMaker:
         self,
         existing: list[dict],
         sigma_m: float,
-        depot_locs: list[tuple[float, float]],
-        stress: ScenarioStress,
     ) -> tuple[float, float]:
         """
         Sample one cluster center within an edge-inset sub-area of the grid
         (no cluster touching the grid border), kept apart from already-placed
         clusters' footprints (CLUSTER_MIN_SEPARATION_FACTOR times the sum of
-        truncation radii). For stress-tested scenarios, several candidates are
-        tried and the one farthest from every depot is kept.
+        truncation radii).
 
         Args:
             existing: Clusters already placed (each a dict with "center" and
                 "sigma_m"), to keep this new one separated from.
             sigma_m: This cluster's sigma (meters); its truncation radius is
                 CLUSTER_TRUNCATION_SIGMAS * sigma_m.
-            depot_locs: Locations of already-sampled depots.
-            stress: Whether to bias placement away from every depot.
 
         Returns:
             tuple[float, float]: The sampled cluster center (meters).
@@ -1651,24 +1627,12 @@ class InstanceMaker:
                 for c in existing
             )
 
-        nr_candidates = (
-            self.CLUSTER_STRESS_CANDIDATES if stress == ScenarioStress.STRESS else 1
-        )
-        candidates: list[tuple[float, float]] = []
-        for _ in range(nr_candidates * 100):
+        for _ in range(100):
             pt = (self._rng.uniform(lo, hi), self._rng.uniform(lo, hi))
             if _separated(pt):
-                candidates.append(pt)
-                if len(candidates) >= nr_candidates:
-                    break
-        if not candidates:
-            # separation is a nice-to-have, never fail generation over it
-            candidates = [(self._rng.uniform(lo, hi), self._rng.uniform(lo, hi))]
-        if stress == ScenarioStress.STRESS and depot_locs:
-            return max(
-                candidates, key=lambda pt: min(math.dist(pt, d) for d in depot_locs)
-            )
-        return candidates[0]
+                return pt
+        # separation is a nice-to-have, never fail generation over it
+        return self._rng.uniform(lo, hi), self._rng.uniform(lo, hi)
 
     def _draw_from_cluster(self) -> bool:
         """
@@ -1827,7 +1791,6 @@ class InstanceMaker:
     def _plot_cluster_diagnostic(
         self,
         type: ScenarioType = ScenarioType.CLUSTERED,
-        stress: ScenarioStress = ScenarioStress.NORMAL,
         nr_requests: int = 15,
         nr_depots: int = 1,
         nr_samples: int = 6,
@@ -1848,7 +1811,6 @@ class InstanceMaker:
         Args:
             type: Spatial family to diagnose (CLUSTERED or MIXED; RANDOM has no
                 clusters to visualize).
-            stress: Whether to diagnose the stress-mode cluster geometry.
             nr_requests: Request count to scale cluster count against (see
                 _setup_clusters); no requests are actually generated.
             nr_depots: Number of depots to sample per panel.
@@ -1883,16 +1845,10 @@ class InstanceMaker:
             ax = axes[i // ncols][i % ncols]
             self._rng = random.Random(base_seed + i)
             self._used_locations = []
-            if stress == ScenarioStress.STRESS:
-                self._grid_max = self.STRESS_GRID_MAX
-                self._nr_blocks = self.STRESS_NR_BLOCKS
-            else:
-                self._grid_max = self.GRID_MAX
-                self._nr_blocks = self.NR_BLOCKS
             self._type = type
 
             depots = self.sample_depots(nr_depots)
-            self._setup_clusters(type, stress, nr_requests, depots)
+            self._setup_clusters(type, nr_requests)
 
             for depot in depots.values():
                 ax.scatter(
@@ -1951,7 +1907,7 @@ class InstanceMaker:
             axes[i // ncols][i % ncols].axis("off")
 
         fig.suptitle(
-            f"Cluster diagnostic: {type.value}, {stress.value}, "
+            f"Cluster diagnostic: {type.value}, "
             f"nr_requests={nr_requests}, nr_depots={nr_depots}"
         )
         handles = [

@@ -20,7 +20,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -40,7 +39,6 @@ def main() -> None:
             type=ScenarioType.RANDOM,
             arrival=ScenarioArrival.INCREASING,
             timing=ScenarioTiming.LOOSE,
-            stress=ScenarioStress.NORMAL,
             context=context,
         )
         features = instance.scenario.to_learning_features()

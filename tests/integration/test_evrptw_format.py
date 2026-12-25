@@ -20,7 +20,6 @@ from vrpmkr import (
     ProblemSolution,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
     SolutionAlgorithm,
@@ -50,7 +49,6 @@ def _generate(context: ProblemContext, **kwargs) -> ProblemInstance:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=context,
         **kwargs,
     )

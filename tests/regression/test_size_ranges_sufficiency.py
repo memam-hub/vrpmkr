@@ -26,7 +26,6 @@ from vrpmkr import (
     ScenarioArrival,
     ScenarioLimits,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -53,7 +52,6 @@ def test_generation_succeeds_for_every_size_context_combo(
                 ScenarioType.RANDOM,
                 ScenarioArrival.INCREASING,
                 ScenarioTiming.LOOSE,
-                ScenarioStress.NORMAL,
                 context=context,
                 seed=seed,
                 limits=limits,
@@ -76,7 +74,6 @@ def test_generation_succeeds_for_xl_xxl(context) -> None:
                 ScenarioType.RANDOM,
                 ScenarioArrival.INCREASING,
                 ScenarioTiming.LOOSE,
-                ScenarioStress.NORMAL,
                 context=context,
                 seed=1,
                 max_attempts=LARGE_SIZE_MAX_ATTEMPTS,

@@ -20,7 +20,6 @@ from vrpmkr import (
     ProblemInstance,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -79,7 +78,6 @@ def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         index=1,
         seed=1,
         context=ProblemContext.VRPB,
@@ -119,7 +117,6 @@ def test_large_darp_generation_succeeds_within_max_drive_time(maker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.DARP,
         seed=7,
     )
@@ -147,7 +144,6 @@ def test_fleet_growth_does_not_scan_linearly(maker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.DARP,
         seed=7,
     )
@@ -192,7 +188,7 @@ def test_freight_agent_starts_as_needed_not_empty(maker, context) -> None:
     This made generation fail deterministically, not just occasionally.
     Fixed via a new "as_needed" start_load policy: an otherwise-idle agent is
     dispatched pre-loaded with exactly its first assigned stop's delivery
-    amount. Generation must now succeed even at sizes/seeds that stress this.
+    amount. Generation must now succeed even at sizes/seeds that demand this.
     """
     for size in (ScenarioSize.XS, ScenarioSize.S, ScenarioSize.M):
         instance = maker.generate_one(
@@ -200,7 +196,6 @@ def test_freight_agent_starts_as_needed_not_empty(maker, context) -> None:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             context=context,
             seed=1,
         )
@@ -256,7 +251,6 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         index=1,
         seed=1,
         context=ProblemContext.VRPMDP,
@@ -335,7 +329,6 @@ def test_scenario_feasibility_error_during_small_probe_does_not_abort_the_whole_
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.VRPB,
         nr_depots=2,
         agent_pool=pool,
@@ -438,7 +431,6 @@ def test_failed_recharge_attempt_leaves_no_station_in_route() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         index=1,
         seed=1,
         context=ProblemContext.VRPB,
@@ -504,24 +496,26 @@ def test_agents_only_charge_at_compatible_stations(kinds) -> None:
     """
     Bug 11: compatible_station_kinds was stored but never checked, so the heuristic
     sent agents to stations that they cannot use, and the validator accepted it.
-    STRESS, and a small fleet without a delay limit, make agents charge here.
+    A low initial charge makes agents charge here.
     """
     from vrpmkr import ChargingStation, PassengerAgent, ScenarioLimits
 
     def _generate(station_kinds: list[str] | None):
         agent = PassengerAgent(
-            location=(0.0, 0.0), node_idx=0, compatible_station_kinds=station_kinds
+            location=(0.0, 0.0),
+            node_idx=0,
+            compatible_station_kinds=station_kinds,
+            soc_beg=0.3,
         )
         pool = [
             ChargingStation(location=(0.0, 0.0), node_idx=0, kind=kind)
             for kind in ("slow", "fast")
         ]
-        instance = InstanceMaker(seed=2).generate_one(
+        instance = InstanceMaker(seed=1).generate_one(
             ScenarioSize.M,
             ScenarioType.CLUSTERED,
             ScenarioArrival.INCREASING,
             ScenarioTiming.TIGHT,
-            ScenarioStress.STRESS,
             context=ProblemContext.DARP,
             agent_pool=[(agent, "depot_1")],
             station_pool=pool,
@@ -551,7 +545,6 @@ def test_fleet_grows_with_demand_not_with_the_planning_span(context) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.TIGHT,
-        ScenarioStress.NORMAL,
         context=context,
     )
     agents = instance.scenario.agents
@@ -573,7 +566,6 @@ def test_own_driving_cycle_of_an_agent_survives_loading() -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.VRPL,
         agent_pool=[(slow, "depot_1")],
     )
@@ -582,3 +574,20 @@ def test_own_driving_cycle_of_an_agent_survives_loading() -> None:
     assert loaded.scenario.network.time("a_1", "s_1", "agent_1") == pytest.approx(
         instance.scenario.network.time("a_1", "s_1", "agent_1")
     )
+
+
+def test_agents_from_a_pool_keep_their_initial_charge() -> None:
+    """
+    Bug 14: the initial charge of every agent was drawn at random, which overwrote the
+    soc_beg of the agents given in agent_pool.
+    """
+    agent = FreightAgent(location=(0.0, 0.0), node_idx=0, soc_beg=0.42)
+    instance = InstanceMaker(seed=1).generate_one(
+        ScenarioSize.XS,
+        ScenarioType.RANDOM,
+        ScenarioArrival.INCREASING,
+        ScenarioTiming.LOOSE,
+        context=ProblemContext.VRPL,
+        agent_pool=[(agent, "depot_1")],
+    )
+    assert {a.soc_beg for a in instance.scenario.agents.values()} == {0.42}

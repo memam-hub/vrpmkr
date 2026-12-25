@@ -1,8 +1,8 @@
 """
 Example 08: balanced, reproducible suite generation.
 
-generate_suite() sweeps spatial type, arrival pattern, timing tightness, and
-stress-testing for a given context/size, deriving reproducible per-scenario
+generate_suite() sweeps spatial type, arrival pattern, and timing tightness
+for a given context/size, deriving reproducible per-scenario
 seeds from one base_seed. This example generates a small suite (kept small so
 the example runs quickly), writes JSON + plots per scenario under
 examples/output/08_suite/, and a merged manifest, then prints a short summary
@@ -24,7 +24,6 @@ from vrpmkr import (
     RequestKind,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -83,7 +82,6 @@ def main() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.VRPMDP,
         nr_depots=2,
         seed=999,

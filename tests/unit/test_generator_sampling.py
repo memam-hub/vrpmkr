@@ -13,7 +13,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
 )
 from vrpmkr.network import DrivingCycle
@@ -82,9 +81,7 @@ class TestSampleRequests:
 class TestSampleAgents:
     def test_default_pool_uses_one_agent_per_depot_round_robin(self, maker) -> None:
         depots = maker.sample_depots(2)
-        agents = maker.sample_agents(
-            4, depots, ScenarioStress.NORMAL, ProblemContext.VRPB
-        )
+        agents = maker.sample_agents(4, depots, ProblemContext.VRPB)
         assert len(agents) == 4
         depot_names_used = {a.depot_name for a in agents.values()}
         assert depot_names_used == set(depots)
@@ -96,28 +93,27 @@ class TestSampleAgents:
         truck = FreightAgent(location=(0.0, 0.0), node_idx=0, cost_dispatch=2.0)
         depot_names = list(depots)
         pool = [(van, depot_names[0]), (truck, depot_names[1])]
-        agents = maker.sample_agents(
-            4, depots, ScenarioStress.NORMAL, ProblemContext.VRPB, agent_pool=pool
-        )
+        agents = maker.sample_agents(4, depots, ProblemContext.VRPB, agent_pool=pool)
         costs = [a.cost_dispatch for a in agents.values()]
         assert costs == [1.0, 2.0, 1.0, 2.0]
 
-    def test_stress_lowers_starting_soc(self, maker) -> None:
+    def test_initial_charge_sets_the_starting_soc(self, maker) -> None:
         depots = maker.sample_depots(1)
-        normal = maker.sample_agents(
-            20, depots, ScenarioStress.NORMAL, ProblemContext.DARP
-        )
-        stressed = maker.sample_agents(
-            20, depots, ScenarioStress.STRESS, ProblemContext.DARP
-        )
-        assert max(a.soc_beg for a in stressed.values()) <= 0.5
-        assert min(a.soc_beg for a in normal.values()) >= 0.8
+        agents = maker.sample_agents(20, depots, ProblemContext.DARP)
+        assert all(0.8 <= a.soc_beg <= 1.0 for a in agents.values())
+        maker.initial_charge = (0.3, 0.35)
+        agents = maker.sample_agents(20, depots, ProblemContext.DARP)
+        assert all(0.3 <= a.soc_beg <= 0.35 for a in agents.values())
+        assert len({a.soc_beg for a in agents.values()}) == 20
+
+    @pytest.mark.parametrize("value", [(0.5, 0.4), (-0.1, 0.5), (0.5, 1.1)])
+    def test_invalid_initial_charge_is_rejected(self, maker, value) -> None:
+        with pytest.raises(ValueError, match="initial_charge"):
+            maker.initial_charge = value
 
     def test_passenger_context_uses_passenger_agent(self, maker) -> None:
         depots = maker.sample_depots(1)
-        agents = maker.sample_agents(
-            2, depots, ScenarioStress.NORMAL, ProblemContext.DARP
-        )
+        agents = maker.sample_agents(2, depots, ProblemContext.DARP)
         assert all(isinstance(a, PassengerAgent) for a in agents.values())
 
 
