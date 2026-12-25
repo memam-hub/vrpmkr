@@ -76,6 +76,7 @@ _Generated._
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
 | `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
+| `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `Street`, `StreetPosition`, `StreetRoute`, `StreetMap` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
 
@@ -100,6 +101,7 @@ flowchart LR
   generator --> scenario
   generator --> solution
   generator --> spec
+  generator --> streets
   instance --> core
   instance --> journey
   instance --> recipe
@@ -112,6 +114,7 @@ flowchart LR
   journey -.-> scenario
   journey --> spec
   network --> core
+  network --> streets
   plotting --> core
   plotting --> journey
   plotting --> network
@@ -134,6 +137,7 @@ flowchart LR
   solvers --> solution
   solvers --> spec
   spec --> core
+  streets --> core
   validation --> core
   validation --> journey
   validation --> network
@@ -196,6 +200,8 @@ Built-in agents, _generated_.
 |---|---|
 | The same seed and parameters give the same scenario and solution. All randomness comes from `InstanceMaker._rng`. | `tests/regression/test_golden_seeds.py::test_fresh_instance_makers_reproduce_identical_output` |
 | A recipe recreates the same instance on every operating system, unless the generator version changes. | `tests/regression/test_generator_versions.py::test_scenarios_change_only_with_the_generator_version` |
+| On a street map, every agent takes the fastest route for its own top speed, and distance, time, energy, and cost belong to this route. | `tests/integration/test_street_instances.py::test_solution_matches_a_calculation_by_hand` |
+| The time windows leave enough time for the slowest agent of the pool. | `tests/integration/test_street_instances.py::test_time_windows_suit_the_slowest_agent` |
 | Every request fits into a fixed working day: more requests make an instance denser, not longer. | `tests/unit/test_generator_working_day.py::test_all_requests_fit_into_the_working_day` |
 | Saving an instance to JSON and loading it again loses nothing. | `tests/integration/test_json_persistence.py::test_to_json_from_json_round_trip` |
 | Generated solutions pass `validate_solution_feasibility()`. | `tests/integration/test_generate_one_per_context.py::test_generate_one_succeeds_and_validates` |
@@ -226,6 +232,11 @@ Built-in agents, _generated_.
 - **Agents and stations are interfaces.** Other modules use only the `BaseAgent` and
   `BaseStation` methods, which is what allows non-electric vehicles.
 
+- **Trips belong to agents.** `Network` keeps one table of distances, times, and speeds for
+  all agents that drive alike. Always pass the agent name to `dist()`, `time()`, and
+  `segments()`: without it, they return nominal trips.
+- **Routes are compared in whole microseconds.** Equally fast routes are then really equal,
+  and the order of the streets decides on every operating system.
 - **Generators have their own versions.** The version in `recipe.py` changes only if the
   same recipe gives another instance, so most releases of vrpmkr keep it. Only the latest
   version can be run; an error names the release to use for older recipes.
@@ -235,6 +246,8 @@ Built-in agents, _generated_.
 
 ## Known limitations
 
+- **Street maps are not generated yet.** They have to be given, agents drive on them at the
+  speed limit instead of a driving cycle, and only `RANDOM` is supported.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),
   the fleet stops growing once capacity, SoC, and shift are feasible, even if visits are
   late.

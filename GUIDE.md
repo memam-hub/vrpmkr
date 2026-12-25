@@ -51,9 +51,16 @@ runnable quickstart.
   `DrivingCycle.cadc_freight()` (CADC-based, freight; `FreightAgent`'s own
   default), or `DrivingCycle.constant(speed_m_s)` for simpler scenarios.
   If needed, a specific agent can be linked to its own uniquely-defined
-  cycle (`agent.driving_cycle = ...`), overriding the network's nominal one.
-  Nonetheless, request time windows are always inferred from the nominal cycle
-  for consistent instance generation (cf. `examples/07_driving_cycles.py`).
+  cycle (`agent.driving_cycle = ...`), overriding the network's nominal one
+  (cf. `examples/07_driving_cycles.py`). With an `agent_pool`, the time windows of
+  the requests suit its slowest agent.
+- **Street maps.** By default, agents travel in straight lines. With
+  `generate_one(..., streets=StreetMap(...))`, all locations are on the streets of the
+  map, and every agent takes the fastest route for its own top speed
+  (`max_speed_km_h`), respecting speed limits and one-way streets. Distances, travel
+  times, energy use, costs, and plots follow these routes. So far, you have to define the
+  map yourself, agents drive at the speed limit instead of a driving cycle, and only the
+  type `RANDOM` is supported. See `examples/15_street_routes.py`.
 - **Hard limits per agent.** `max_shift_h` (default: 8h for passenger and 10h for
   freight agents) limits the total elapsed time after leaving the depot, including
   waiting and charging. Agents can leave later to start their shift just in time.

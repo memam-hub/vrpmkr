@@ -64,6 +64,7 @@ from .spec import (
     ScenarioTiming,
     ScenarioType,
 )
+from .streets import Point, StreetMap
 
 
 class InstanceGenerationError(RuntimeError):
@@ -233,6 +234,7 @@ class InstanceMaker:
         self._grid_min = self.GRID_MIN
         self._grid_max = self.GRID_MAX
         self._nr_blocks = self.NR_BLOCKS
+        self._streets: StreetMap | None = None
 
     @property
     def size_ranges(
@@ -467,6 +469,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
+        streets: StreetMap | None = None,
     ) -> ProblemInstance:
         """
         Generate one reproducible instance; a scenario and its heuristic solution.
@@ -515,6 +518,11 @@ class InstanceMaker:
                 ScenarioLimits.default(context): up to 15 min of delay for DARP, and
                 soft time windows without a limit for freight. For hard time windows,
                 use ScenarioLimits(max_delay_min=0.0).
+            streets: Optional. Street map. All locations are then on its streets, and
+                every agent takes the fastest route for its top speed (see
+                BaseAgent.max_speed_km_h). By default, agents travel in straight lines,
+                at the speeds of their driving cycle. Cannot be combined with
+                driving_cycle, and only with type RANDOM so far.
 
         Returns:
             ProblemInstance: The generated instance (scenario and heuristic solution).
@@ -537,6 +545,12 @@ class InstanceMaker:
         seed = self.seed if seed is None else seed
         if seed is None:
             raise ValueError("A seed must be provided for reproducible generation.")
+        if streets is not None:
+            if driving_cycle is not None:
+                raise ValueError("driving_cycle has no effect on a street map")
+            if type != ScenarioType.RANDOM:
+                raise ValueError(f"type {type} is not supported on a street map yet")
+        self._streets = streets
         spec = ScenarioSpec(
             size=size,
             type=type,
@@ -556,6 +570,7 @@ class InstanceMaker:
             station_pool,
             driving_cycle,
             limits,
+            streets,
         )
         last_error = ""
         for attempt in range(max_attempts):
@@ -786,6 +801,7 @@ class InstanceMaker:
         agent_pool = inputs.pop("agent_pool")
         station_pool = inputs.pop("station_pool")
         driving_cycle = inputs.pop("driving_cycle")
+        streets = inputs.pop("streets")
 
         maker = cls(context=context)
         maker.freight_window_share = inputs.pop("freight_window_share")
@@ -818,6 +834,7 @@ class InstanceMaker:
             driving_cycle=(
                 None if driving_cycle is None else DrivingCycle.from_dict(driving_cycle)
             ),
+            streets=None if streets is None else StreetMap.from_dict(streets),
             limits=ScenarioLimits.from_dict(inputs.pop("limits")),
             **inputs,
         )
@@ -840,6 +857,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None,
         driving_cycle: DrivingCycle | None,
         limits: ScenarioLimits,
+        streets: StreetMap | None,
     ) -> dict[str, Any]:
         """
         Collect what the result of generate_one depends on: its arguments, and the
@@ -870,6 +888,7 @@ class InstanceMaker:
             "driving_cycle": (
                 None if driving_cycle is None else driving_cycle.to_dict()
             ),
+            "streets": None if streets is None else streets.to_dict(),
             "limits": limits.to_dict(),
             "count_ranges": (
                 None
@@ -943,6 +962,8 @@ class InstanceMaker:
             driving_cycle,
             spec.context,
             reference_max_load,
+            agent_pool,
+            depots,
         )
 
         def _try_build(nr_agents: int) -> tuple[ProblemInstance | None, str]:
@@ -973,7 +994,8 @@ class InstanceMaker:
                 stations,
                 depots,
                 nr_duplicates,
-                driving_cycle,
+                driving_cycle if self._streets is None else None,
+                self._streets,
             )
             generation_data = spec.to_dict() | {
                 "context": str(spec.context),
@@ -986,12 +1008,16 @@ class InstanceMaker:
                 "nr_duplicates_per_cs": nr_duplicates,
                 "nr_total_cs_copies": len(stations) * (nr_duplicates + 1),
                 "nr_depots": len(depots),
-                "grid": {
-                    "min_m": self._grid_min,
-                    "max_m": self._grid_max,
-                    "block_size_m": self.BLOCK_SIZE,
-                    "nr_blocks": self._nr_blocks,
-                },
+                "grid": (
+                    {
+                        "min_m": self._grid_min,
+                        "max_m": self._grid_max,
+                        "block_size_m": self.BLOCK_SIZE,
+                        "nr_blocks": self._nr_blocks,
+                    }
+                    if self._streets is None
+                    else None
+                ),
                 "workday_min": self.WORKDAY_MIN[cfg.request_cls.KIND],
                 "clusters": self._clusters,
                 "mix_ratio": (
@@ -1235,6 +1261,8 @@ class InstanceMaker:
         driving_cycle: DrivingCycle,
         context: ProblemContext = ProblemContext.DARP,
         reference_max_load: float | None = None,
+        agent_pool: list[tuple[BaseAgent, str]] | None = None,
+        depots: dict[str, DepotNode] | None = None,
     ) -> Mapping[str, AnyRequest]:
         """
         Generate a group of requests for the given context, balanced-cycling over
@@ -1251,6 +1279,10 @@ class InstanceMaker:
                 up) -- typically the largest agent in the fleet's agent_pool,
                 or the context's default agent preset's max_load if no pool is
                 given. Defaults to a fresh default-preset agent's max_load.
+            agent_pool: Optional. The time windows leave enough time for the slowest
+                agent of the pool on each trip. Without a pool, they are based on the
+                given driving cycle or, on a street map, on the speed limits.
+            depots: The depots. Only needed on a street map.
         """
         Validator.is_positive("nr_gen", nr_gen)
         arrival = ScenarioArrival(arrival)
@@ -1258,14 +1290,23 @@ class InstanceMaker:
         cfg = PROBLEM_CONTEXT_CONFIG[context]
         # every agent can reach the first request in time from any depot, and be back at
         # any depot after the last one before the working day ends
-        longest_trip = self._longest_trip_min(driving_cycle)
-        service_end = self.WORKDAY_MIN[cfg.request_cls.KIND] - longest_trip
+        trip_time = self._slowest_trip_time(driving_cycle, agent_pool)
+        longest_there, longest_back = self._longest_trips_min(
+            trip_time, agent_pool, depots
+        )
+        service_end = self.WORKDAY_MIN[cfg.request_cls.KIND] - longest_back
+        latest_start = service_end - self.LATEST_START_BUFFER_MIN
+        if latest_start <= longest_there:
+            raise ValueError(
+                "the street map is too large: requests cannot be reached and left within "
+                "a working day"
+            )
         e_starts = self._sample_arrival_times(
             nr_gen,
             arrival,
             timing,
-            longest_trip,
-            service_end - self.LATEST_START_BUFFER_MIN,
+            longest_there,
+            latest_start,
         )
         if reference_max_load is None:
             reference_max_load = cfg.agent_cls(location=(0.0, 0.0), node_idx=0).max_load
@@ -1273,7 +1314,7 @@ class InstanceMaker:
             return self._sample_passenger_requests(
                 nr_gen,
                 timing,
-                driving_cycle,
+                trip_time,
                 e_starts,
                 reference_max_load,
                 service_end,
@@ -1333,10 +1374,56 @@ class InstanceMaker:
         scale = min(1.0, (latest - earliest) / max(e_starts))
         return [float(math.floor(earliest + e * scale)) for e in e_starts]
 
-    def _longest_trip_min(self, driving_cycle: DrivingCycle) -> float:
-        """Travel time (min) across the whole grid, from corner to corner."""
-        diagonal = math.hypot(1.0, 1.0) * self._nr_blocks * self.BLOCK_SIZE
-        return driving_cycle.time_from_dist(diagonal)
+    def _top_speed(
+        self, agent_pool: list[tuple[BaseAgent, str]] | None
+    ) -> float | None:
+        """Top speed (km/h) of the slowest agent on a street map; None = no limit."""
+        speeds = [agent.max_speed_km_h for agent, _ in agent_pool or []]
+        return min((v for v in speeds if v is not None), default=None)
+
+    def _slowest_trip_time(
+        self,
+        driving_cycle: DrivingCycle,
+        agent_pool: list[tuple[BaseAgent, str]] | None,
+    ) -> Callable[[Point, Point], float]:
+        """
+        Return a function for the travel time (min) between two locations that every
+        agent of the pool can meet. Without a pool, it follows the driving cycle or the
+        speed limits.
+        """
+        if (streets := self._streets) is not None:
+            top_speed = self._top_speed(agent_pool)
+            return lambda a, b: sum(
+                t for _, t in streets.route(a, b, top_speed).segments
+            )
+        cycles = {
+            cycle.signature(): cycle
+            for cycle in (
+                [agent.driving_cycle or driving_cycle for agent, _ in agent_pool]
+                if agent_pool
+                else [driving_cycle]
+            )
+        }.values()
+        return lambda a, b: max(c.time_from_dist(math.dist(a, b)) for c in cycles)
+
+    def _longest_trips_min(
+        self,
+        trip_time: Callable[[Point, Point], float],
+        agent_pool: list[tuple[BaseAgent, str]] | None,
+        depots: dict[str, DepotNode] | None,
+    ) -> tuple[float, float]:
+        """
+        Upper limits for the travel time (min) from the depots to any request, and back.
+        On the grid, both are the time from corner to corner.
+        """
+        if self._streets is not None:
+            return self._streets.longest_trips_min(
+                [depot.location for depot in (depots or {}).values()],
+                self._top_speed(agent_pool),
+            )
+        side = float(self._nr_blocks * self.BLOCK_SIZE)
+        longest = trip_time((0.0, 0.0), (side, side))
+        return longest, longest
 
     def _sample_tw_class(self, timing: ScenarioTiming) -> RequestTimeWindowClass:
         """
@@ -1441,7 +1528,7 @@ class InstanceMaker:
         self,
         nr_gen: int,
         timing: ScenarioTiming,
-        driving_cycle: DrivingCycle,
+        trip_time: Callable[[Point, Point], float],
         e_pickups: list[float],
         reference_max_load: float,
         service_end: float,
@@ -1467,7 +1554,7 @@ class InstanceMaker:
             p_loc, d_loc = self._sample_request_locations(req_dist_class)
             p_width = self._sample_tw_width(req_tw_class, RequestKind.PASSENGER)
             d_width = self._sample_tw_width(req_tw_class, RequestKind.PASSENGER)
-            travel_pd = driving_cycle.time_from_dist(math.dist(p_loc, d_loc))
+            travel_pd = trip_time(p_loc, d_loc)
             if req_timing_class == RequestTimingClass.EXACT:
                 factor = 1.0
             elif req_timing_class == RequestTimingClass.DETOUR:
@@ -1616,12 +1703,12 @@ class InstanceMaker:
                 Validator.is_instance("station_pool template", template, BaseStation)
         else:
             station_pool = [ChargingStation(location=(0.0, 0.0), node_idx=0)]
-        blocks = self._sample_separated_blocks(nr_gen, min_chebyshev=4)
+        locations = self._sample_separated_locations(nr_gen)
         stations: dict[str, BaseStation] = {}
-        for i, b in enumerate(blocks):
+        for i, location in enumerate(locations):
             template = station_pool[i % len(station_pool)]
             station = copy.deepcopy(template)
-            station.location = self._jitter_within_block(b)
+            station.location = location
             station.node_idx = 0
             stations[template.make_name(i + 1)] = station
         return stations
@@ -1633,12 +1720,36 @@ class InstanceMaker:
         (see sample_stations).
         """
         Validator.is_positive("nr_gen", nr_gen)
-        blocks = self._sample_separated_blocks(nr_gen, min_chebyshev=4)
         depots: dict[str, DepotNode] = {}
-        for i, b in enumerate(blocks):
-            depot = DepotNode(location=self._jitter_within_block(b), node_idx=0)
+        for i, location in enumerate(self._sample_separated_locations(nr_gen)):
+            depot = DepotNode(location=location, node_idx=0)
             depots[DepotNode.make_name(i + 1)] = depot
         return depots
+
+    # Stations, and depots, on a street map are at first this far apart, as a share of the
+    # longer side of the map. The distance is lowered until all of them fit.
+    STREET_SEPARATION_SHARE = 0.4
+
+    def _sample_separated_locations(self, nr_gen: int) -> list[Point]:
+        """Sample locations for depots or stations, away from each other."""
+        if (streets := self._streets) is None:
+            blocks = self._sample_separated_blocks(nr_gen, min_chebyshev=4)
+            return [self._jitter_within_block(block) for block in blocks]
+        separation = self.STREET_SEPARATION_SHARE * streets.side_m
+        locations: list[Point] = []
+        while len(locations) < nr_gen:
+            for _ in range(100):
+                location = self._street_location(streets)
+                if all(math.dist(location, other) >= separation for other in locations):
+                    locations.append(location)
+                    break
+            else:
+                separation *= 0.8
+        return locations
+
+    def _street_location(self, streets: StreetMap) -> Point:
+        """Sample a location, uniformly over all streets that allow stops."""
+        return self._round_location(*streets.point_at(self._rng.random()))
 
     def _setup_clusters(
         self,
@@ -1804,7 +1915,9 @@ class InstanceMaker:
             (x, y) for x in range(self._nr_blocks) for y in range(self._nr_blocks)
         ]
         for _ in range(2000):
-            if self._draw_from_cluster():
+            if self._streets is not None:
+                loc = self._street_location(self._streets)
+            elif self._draw_from_cluster():
                 loc = self._sample_within_cluster()
             else:
                 loc = self._jitter_within_block(self._rng.choice(full_grid))
@@ -1814,9 +1927,11 @@ class InstanceMaker:
             ):
                 self._used_locations.append(loc)
                 return loc
-        # Fallback without buffer if the grid/cluster becomes too crowded.
+        # Fallback without buffer if the grid/cluster/map becomes too crowded.
         loc = (
-            self._sample_within_cluster()
+            self._street_location(self._streets)
+            if self._streets is not None
+            else self._sample_within_cluster()
             if self._draw_from_cluster()
             else self._jitter_within_block(self._rng.choice(full_grid))
         )
@@ -1834,6 +1949,8 @@ class InstanceMaker:
         a different one, or the open background, depending on distance class).
         """
         p_loc = self._random_location()
+        if self._streets is not None:
+            return p_loc, self._sample_street_delivery(self._streets, p_loc, dist_class)
         lo, hi = self._DIST_CLASS_RANGES_M[dist_class]
         if hi is None:
             hi = self._nr_blocks * self.BLOCK_SIZE
@@ -1867,6 +1984,41 @@ class InstanceMaker:
         )
         self._used_locations.append(d_loc)
         return p_loc, d_loc
+
+    # Straight-line trip lengths on a street map, as a share of its longer side. The same
+    # as _DIST_CLASS_RANGES_M on a side of 10 km.
+    _DIST_CLASS_SHARES: ClassVar[dict[RequestDistanceClass, tuple[float, float]]] = {
+        RequestDistanceClass.NEAR: (0.1, 0.3),
+        RequestDistanceClass.INTERMEDIATE: (0.3, 0.6),
+        RequestDistanceClass.FAR: (0.6, math.inf),
+    }
+
+    def _sample_street_delivery(
+        self, streets: StreetMap, pickup: Point, dist_class: RequestDistanceClass
+    ) -> Point:
+        """
+        Sample a delivery location on a street, with a trip length of the given class.
+        If the map has no such place, the closest match of all samples is used.
+        """
+        lo, hi = (
+            share * streets.side_m for share in self._DIST_CLASS_SHARES[dist_class]
+        )
+        best, best_miss = pickup, math.inf
+        for _ in range(2000):
+            location = self._street_location(streets)
+            distance = math.dist(pickup, location)
+            miss = max(lo - distance, distance - hi, 0.0)
+            is_free = all(
+                math.dist(location, used) >= self.LOCATION_BUFFER_M
+                for used in self._used_locations
+            )
+            if miss == 0.0 and is_free:
+                best = location
+                break
+            if miss < best_miss:
+                best, best_miss = location, miss
+        self._used_locations.append(best)
+        return best
 
     def _sample_separated_blocks(
         self, n: int, min_chebyshev: int
@@ -1951,6 +2103,7 @@ class InstanceMaker:
             ax = axes[i // ncols][i % ncols]
             self._rng = random.Random(base_seed + i)
             self._used_locations = []
+            self._streets = None
             self._type = type
 
             depots = self.sample_depots(nr_depots)

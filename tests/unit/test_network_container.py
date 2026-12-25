@@ -230,9 +230,10 @@ class TestPerAgentDrivingCycleOverride:
             depot_name="depot_1",
             driving_cycle=matching,
         )
-        net = self._network({"agent_1": agent}, driving_cycle=DrivingCycle.cadc_urban())
-        assert "agent_1" not in net._agent_cycle_sig
-        assert not net._cycle_segments  # no redundant table built
+        nominal = PassengerAgent(location=(0.0, 0.0), node_idx=0, depot_name="depot_1")
+        agents = {"agent_1": agent, "agent_2": nominal}
+        net = self._network(agents, driving_cycle=DrivingCycle.cadc_urban())
+        assert net.agents_by_trips(agents) == [["agent_1", "agent_2"]]
 
     def test_agents_sharing_an_override_cycle_share_one_table(self) -> None:
         cycle = DrivingCycle.constant(15.0)
@@ -245,9 +246,9 @@ class TestPerAgentDrivingCycleOverride:
             depot_name="depot_1",
             driving_cycle=DrivingCycle.constant(15.0),  # equal value, distinct object
         )
-        net = self._network({"agent_1": agent_1, "agent_2": agent_2})
-        assert len(net._cycle_segments) == 1  # deduplicated: one table, not two
-        assert net._agent_cycle_sig["agent_1"] == net._agent_cycle_sig["agent_2"]
+        agents = {"agent_1": agent_1, "agent_2": agent_2}
+        net = self._network(agents)
+        assert net.agents_by_trips(agents) == [["agent_1", "agent_2"]]
 
     def test_default_freight_agent_pool_shares_one_table_not_one_per_agent(
         self,
@@ -261,5 +262,4 @@ class TestPerAgentDrivingCycleOverride:
             for i in range(1, 21)
         }
         net = self._network(agents, driving_cycle=DrivingCycle.cadc_urban())
-        assert len(net._cycle_segments) == 1
-        assert len(net._agent_cycle_sig) == 20
+        assert net.agents_by_trips(agents) == [list(agents)]

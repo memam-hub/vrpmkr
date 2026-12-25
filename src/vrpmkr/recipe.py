@@ -27,7 +27,7 @@ RECIPE_SCHEMA = 1
 # version whenever the same recipe gives another result, including changes to the
 # built-in algorithm, as it sets the fleet size. Only the latest version can be run.
 GENERATOR_RELEASES: dict[str, dict[int, str]] = {
-    "scenario": {1: "unreleased"},
+    "scenario": {1: "unreleased", 2: "unreleased"},
 }
 
 
@@ -44,9 +44,15 @@ def _canonical(value: Any) -> Any:
     """
     Write equal values equally: all numbers as floats with 9 significant digits, so that
     neither their type nor the last bits of a calculation matter, and tuples as lists.
+    Entries with the value None are left out, so that a new optional setting does not
+    change the checksums of scenarios that do not use it.
     """
     if isinstance(value, Mapping):
-        return {str(key): _canonical(item) for key, item in value.items()}
+        return {
+            str(key): _canonical(item)
+            for key, item in value.items()
+            if item is not None
+        }
     if isinstance(value, (list, tuple)):
         return [_canonical(item) for item in value]
     if isinstance(value, Real) and not isinstance(value, bool):

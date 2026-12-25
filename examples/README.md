@@ -29,5 +29,6 @@ instead.
 | 12 | `12_pyvrp_roundtrip.py` | An external solver as a solution algorithm: solve an instance with [PyVRP](https://github.com/PyVRP/PyVRP), validate the result, and plot it with our own methods. Requires the optional `pyvrp` package (`pip install pyvrp`) -- not a dependency of this package. |
 | 13 | `13_custom_algorithm.py` | Your own solution algorithm: `SolutionAlgorithm`, `ProblemInstance.solve_with()`, and changing routes with `insert_request()`/`remove_request()` in a small local search. |
 | 14 | `14_evrptw_files.py` | Loading and saving E-VRPTW benchmark files in the format of Schneider et al. (2014) with `load_evrptw()` and `save_evrptw()`. |
+| 15 | `15_street_routes.py` | A small `StreetMap` with a highway and a one-way street, on which fast and slow vans take different routes. |
 
 Each script's docstring explains the specific API it exercises in more detail.

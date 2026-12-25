@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Street maps: with `generate_one(..., streets=StreetMap(...))`, all locations are on the
+  streets of a given map, and every agent takes the fastest route for its own top speed,
+  the new `BaseAgent.max_speed_km_h`. Speed limits, one-way streets, and highways without
+  stops are supported. See `examples/15_street_routes.py`.
+- `to_learning_features()` contains distances and travel times (`trips`, `trip_nodes`),
+  as they cannot be derived from coordinates on a street map.
 - Recipes: `ProblemInstance.recipe()` returns a small file with the seed, all arguments,
   and the settings of the maker, and `InstanceMaker.from_recipe()` recreates the instance
   from it. A checksum verifies the result. `generate_suite()` saves a recipe next to each
@@ -41,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** Removed `ProblemScenario.trip_dist` and `trip_time`. Use `Network.dist()`
+  and `Network.time()` with the name of the agent, as distances can now differ between
+  agents.
+- With an `agent_pool`, time windows suit its slowest agent. They followed the default
+  driving cycle before, even if no agent of the pool used it. Other instances are
+  unchanged.
 - **BREAKING:** `InstanceMaker.from_recipe()` replaces `generate_from_json_seed()`, which
   silently ignored `agent_pool`, `station_pool`, `driving_cycle`, and `size_ranges`.
 - Sampled locations are rounded to 1 mm instead of 1 m, so that the same recipe gives the
