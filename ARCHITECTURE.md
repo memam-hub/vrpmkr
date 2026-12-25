@@ -69,6 +69,7 @@ _Generated._
 | `journey.py` | Agent journeys: the visited nodes of one agent, and the propagation of time, load, and SoC along its route. | `BaseSolutionNode`, `InitialSolutionNode`, `RequestSolutionNode`, `StationSolutionNode`, `FinalSolutionNode`, `JourneyFeasibilityError`, `BaseJourney`, `PassengerJourney`, `FreightJourney` |
 | `network.py` | Road-network utilities for VRP/DARP scenario generation. | `DrivingCycle`, `NodeType`, `NodeName`, `NetworkNode`, `Network` |
 | `plotting.py` | Solution plots: routes, timing, SoC, and load, for every problem context. |  |
+| `recipe.py` | Recipes: small files from which InstanceMaker recreates a generated instance. | `RecipeError`, `InstanceRecipe` |
 | `registry.py` | Registries mapping AGENT_TYPE/STATION_TYPE strings to concrete classes, used to resolve which class to instantiate when deserializing an agent/station from a dict. | `UnknownAgentTypeError`, `UnknownStationTypeError` |
 | `scenario.py` | The problem to solve: agents, requests, stations, depots, and network, with the travel and objective functions, and the learning-feature export. | `ScenarioFeasibilityError`, `ObjectiveComponents`, `ObjectiveCostParameters`, `ScenarioLimits`, `ProblemScenario` |
 | `solution.py` | The solution to a scenario: one journey per agent, plus solver information. | `SolutionStatus`, `SolutionInfo`, `SolutionGenerationError`, `ProblemSolution` |
@@ -94,12 +95,14 @@ flowchart LR
   generator --> core
   generator --> instance
   generator --> network
+  generator --> recipe
   generator --> registry
   generator --> scenario
   generator --> solution
   generator --> spec
   instance --> core
   instance --> journey
+  instance --> recipe
   instance --> scenario
   instance --> solution
   instance --> solvers
@@ -113,6 +116,7 @@ flowchart LR
   plotting --> journey
   plotting --> network
   plotting -.-> solution
+  recipe -.-> scenario
   registry --> core
   scenario --> core
   scenario --> journey
@@ -191,6 +195,7 @@ Built-in agents, _generated_.
 | Rule | Enforced by |
 |---|---|
 | The same seed and parameters give the same scenario and solution. All randomness comes from `InstanceMaker._rng`. | `tests/regression/test_golden_seeds.py::test_fresh_instance_makers_reproduce_identical_output` |
+| A recipe recreates the same instance on every operating system, unless the generator version changes. | `tests/regression/test_generator_versions.py::test_scenarios_change_only_with_the_generator_version` |
 | Every request fits into a fixed working day: more requests make an instance denser, not longer. | `tests/unit/test_generator_working_day.py::test_all_requests_fit_into_the_working_day` |
 | Saving an instance to JSON and loading it again loses nothing. | `tests/integration/test_json_persistence.py::test_to_json_from_json_round_trip` |
 | Generated solutions pass `validate_solution_feasibility()`. | `tests/integration/test_generate_one_per_context.py::test_generate_one_succeeds_and_validates` |
@@ -221,6 +226,9 @@ Built-in agents, _generated_.
 - **Agents and stations are interfaces.** Other modules use only the `BaseAgent` and
   `BaseStation` methods, which is what allows non-electric vehicles.
 
+- **Generators have their own versions.** The version in `recipe.py` changes only if the
+  same recipe gives another instance, so most releases of vrpmkr keep it. Only the latest
+  version can be run; an error names the release to use for older recipes.
 - **Limits belong to the problem, not to the algorithm.** `ScenarioLimits` is part of the
   scenario, so every algorithm has to respect the same rules. Hard time windows are a
   maximum delay of 0, not a separate mode.

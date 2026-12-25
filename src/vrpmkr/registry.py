@@ -80,7 +80,8 @@ def resolve_agent_class(
         return BUILTIN_AGENT_REGISTRY[agent_type]
     raise UnknownAgentTypeError(
         f"Unknown agent_type {agent_type!r}. If this is a custom agent class, "
-        "register it first with InstanceMaker.register_agent_class(...)."
+        "register it with InstanceMaker.register_agent_class(...), or pass it as "
+        "agent_registry."
     )
 
 
@@ -100,7 +101,8 @@ def resolve_station_class(
         return BUILTIN_STATION_REGISTRY[station_type]
     raise UnknownStationTypeError(
         f"Unknown station_type {station_type!r}. If this is a custom station "
-        "class, register it first with InstanceMaker.register_station_class(...)."
+        "class, register it with InstanceMaker.register_station_class(...), or pass "
+        "it as station_registry."
     )
 
 

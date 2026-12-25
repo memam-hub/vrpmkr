@@ -1,7 +1,5 @@
 """Integration tests: generation, suites, and JSON files with hard limits."""
 
-import json
-
 import pytest
 
 from vrpmkr import (
@@ -72,13 +70,11 @@ def test_fleet_grows_until_the_cost_limit_holds() -> None:
     assert fleet(90.0) > fleet(None)
 
 
-def test_limits_survive_json_and_regeneration(tmp_path) -> None:
+def test_limits_survive_json(tmp_path) -> None:
     limits = ScenarioLimits(max_delay_min=0.0, max_ride_factor=3.0)
     instance = _generate(ProblemContext.DARP, limits, ScenarioSize.S)
     path = instance.to_json(tmp_path / "instance.json")
     assert ProblemInstance.from_json(path).scenario.limits == limits
-    again = InstanceMaker(seed=1).generate_from_json_seed(path)
-    assert json.dumps(again.to_dict()) == json.dumps(instance.to_dict())
 
 
 def test_suite_passes_the_limits_on(tmp_path) -> None:

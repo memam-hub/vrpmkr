@@ -49,6 +49,28 @@ jobs:
       - name: Fast test suite
         run: pytest -m "not slow"
 
+  test-os:
+    name: test (${{ matrix.os }})
+    # Recipes have to give the same instances on every operating system.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package (dev extras)
+        run: pip install -e ".[dev]"
+
+      - name: Fast test suite
+        run: pytest -m "not slow"
+
   test-full:
     name: full suite (slow tests + pyvrp example)
     runs-on: ubuntu-latest

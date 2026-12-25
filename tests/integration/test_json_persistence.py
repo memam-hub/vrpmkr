@@ -1,4 +1,4 @@
-"""Integration tests: to_json/from_json and InstanceMaker.load_from_json."""
+"""Integration tests: to_json/from_json."""
 
 import pytest
 
@@ -31,27 +31,6 @@ def test_to_json_from_json_round_trip(maker, tmp_path, context) -> None:
     assert reloaded.scenario.spec.name == instance.scenario.spec.name
     assert (
         reloaded.solution.solution_info.objective
-        == instance.solution.solution_info.objective
-    )
-
-
-def test_load_from_json_regenerates_from_recorded_parameters(maker, tmp_path) -> None:
-    instance = maker.generate_one(
-        ScenarioSize.XS,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.VRPPD,
-        nr_depots=2,
-    )
-    path = tmp_path / "instance.json"
-    instance.to_json(str(path))
-
-    regenerated = maker.load_from_json(str(path))
-    regenerated.solution.validate_solution_feasibility()
-    assert regenerated.scenario.spec.name == instance.scenario.spec.name
-    assert (
-        regenerated.solution.solution_info.objective
         == instance.solution.solution_info.objective
     )
 

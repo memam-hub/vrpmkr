@@ -83,6 +83,9 @@ from .journey import (
 # --- network: nodes, driving cycles, distance/time matrices -----------------------
 from .network import DrivingCycle, Network, NetworkNode, NodeName, NodeType
 
+# --- recipe: recreating a generated instance ---------------------------------
+from .recipe import InstanceRecipe, RecipeError
+
 # --- scenario: the problem to solve ------------------------------------------
 from .scenario import (
     ObjectiveComponents,
@@ -196,6 +199,9 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     # evrptw
     "load_evrptw",
     "save_evrptw",
+    # recipe
+    "InstanceRecipe",
+    "RecipeError",
     # generator
     "InstanceGenerationError",
     "InstanceMaker",

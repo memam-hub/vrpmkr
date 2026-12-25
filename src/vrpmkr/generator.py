@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
-from . import registry
+from . import __version__, registry
 from .core import (
     AnyRequest,
     BaseAgent,
@@ -36,6 +36,12 @@ from .instance import (
     ProblemInstance,
 )
 from .network import DrivingCycle, Network
+from .recipe import (
+    InstanceRecipe,
+    RecipeError,
+    generator_versions,
+    scenario_checksum,
+)
 from .scenario import (
     ProblemScenario,
     ScenarioFeasibilityError,
@@ -540,6 +546,17 @@ class InstanceMaker:
             seed=seed,
             context=context,
         )
+        limits = limits or ScenarioLimits.default(context)
+        inputs = self._recipe_inputs(
+            spec,
+            max_attempts,
+            custom_counts,
+            nr_depots,
+            agent_pool,
+            station_pool,
+            driving_cycle,
+            limits,
+        )
         last_error = ""
         for attempt in range(max_attempts):
             # deterministic retry stream for the same scenario seed
@@ -553,7 +570,7 @@ class InstanceMaker:
             # in the same attempt
             self._type = type
             try:
-                return self._build_candidate(
+                instance = self._build_candidate(
                     spec,
                     attempt,
                     custom_counts,
@@ -570,6 +587,12 @@ class InstanceMaker:
             ) as excp:
                 last_error = str(excp)
                 continue
+            instance.scenario.generation_data["recipe"] = InstanceRecipe(
+                inputs=inputs,
+                checksum=scenario_checksum(instance.scenario),
+                generators=generator_versions(),
+            ).to_dict()
+            return instance
         raise InstanceGenerationError(
             f"Could not generate feasible {spec.name} after {max_attempts} attempts.\n Last error: {last_error}"
         )
@@ -675,6 +698,9 @@ class InstanceMaker:
                 paths = {}
                 outfile = str(outdir / instance.scenario.spec.name) + ".json"
                 paths["instance_file"] = instance.to_json(outfile)
+                paths["recipe_file"] = instance.recipe().save(
+                    outdir / f"{instance.scenario.spec.name}.recipe.json"
+                )
                 if plots:
                     paths.update(instance.plot(outdir))
 
@@ -727,57 +753,135 @@ class InstanceMaker:
         key = f"{size}|{s_type}|{s_arrival}|{s_timing}|{repetition}".encode()
         return zlib.crc32(key) % 1_000_000
 
-    def generate_from_json_seed(self, file_json: str | Path) -> ProblemInstance:
+    @classmethod
+    def from_recipe(
+        cls,
+        recipe: InstanceRecipe | str | Path,
+        agent_registry: dict[str, type[BaseAgent]] | None = None,
+        station_registry: dict[str, type[BaseStation]] | None = None,
+    ) -> ProblemInstance:
         """
-        Regenerate a problem instance using its stored generation data.
+        Recreate a generated instance from its recipe, see ProblemInstance.recipe.
 
         Args:
-            file_json: Path to a JSON file previously written by to_json() method.
+            recipe: The recipe, or the path of its JSON file.
+            agent_registry: Optional. Custom agent classes in the recipe, by agent_type.
+            station_registry: Optional. Custom station classes, by station_type.
 
         Returns:
-            ProblemInstance: The regenerated scenario and its heuristic solution.
+            ProblemInstance: The same scenario with the same heuristic solution.
 
         Raises:
-            ValueError: If the file was generated with another freight_window_share or
-                initial_charge, or holds an imported scenario.
+            RecipeError: If the recipe was made by another version of the generators, or
+                if the result differs from the original.
+            UnknownAgentTypeError: If a custom agent class is missing.
+            UnknownStationTypeError: If a custom station class is missing.
         """
-        with open(file_json, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-        g = data["scenario"]["generation_data"]
-        if g.get("seed") is None:
-            raise ValueError("an imported scenario has no seed to regenerate it from")
-        share = g.get("freight_window_share")
-        if share is not None and share != self._freight_window_share:
-            raise ValueError(
-                f"the file was generated with freight_window_share={share}, but this "
-                f"maker uses {self._freight_window_share}"
-            )
-        charge = g["initial_charge"]
-        if charge is not None and tuple(charge) != self._initial_charge:
-            raise ValueError(
-                f"the file was generated with initial_charge={tuple(charge)}, but this "
-                f"maker uses {self._initial_charge}"
-            )
-        custom_counts = None
-        if ScenarioSize(g["size"]) == ScenarioSize.CUSTOM:
-            custom_counts = {
-                "max_agents": int(g.get("max_agents", g["nr_agents"])),
-                "requests": int(g["nr_requests"]),
-                "stations": int(g["nr_physical_cs"]),
-                "duplicates": int(g["nr_duplicates_per_cs"]),
+        if not isinstance(recipe, InstanceRecipe):
+            recipe = InstanceRecipe.load(recipe)
+        recipe.check_versions()
+        inputs = copy.deepcopy(recipe.inputs)
+        context = ProblemContext(inputs.pop("context"))
+        size = ScenarioSize(inputs.pop("size"))
+        agent_pool = inputs.pop("agent_pool")
+        station_pool = inputs.pop("station_pool")
+        driving_cycle = inputs.pop("driving_cycle")
+
+        maker = cls(context=context)
+        maker.freight_window_share = inputs.pop("freight_window_share")
+        maker.initial_charge = inputs.pop("initial_charge")
+        count_ranges = inputs.pop("count_ranges")
+        if count_ranges is not None:
+            size_ranges = maker.size_ranges
+            size_ranges[PROBLEM_CONTEXT_CONFIG[context].request_cls.KIND][size] = {
+                key: (low, high) for key, (low, high) in count_ranges.items()
             }
-        return self.generate_one(
-            g["size"],
-            g["type"],
-            g["arrival"],
-            g["timing"],
-            g["index"],
-            g["seed"],
-            custom_counts=custom_counts,
-            context=ProblemContext(g.get("context", ProblemContext.DARP)),
-            nr_depots=int(g.get("nr_depots", 1)),
-            limits=ScenarioLimits.from_dict(data["scenario"]["limits"]),
+            maker.size_ranges = size_ranges
+        instance = maker.generate_one(
+            size=size,
+            agent_pool=(
+                None
+                if agent_pool is None
+                else [
+                    (registry.agent_from_dict(agent, agent_registry), depot_name)
+                    for agent, depot_name in agent_pool
+                ]
+            ),
+            station_pool=(
+                None
+                if station_pool is None
+                else [
+                    registry.station_from_dict(station, station_registry)
+                    for station in station_pool
+                ]
+            ),
+            driving_cycle=(
+                None if driving_cycle is None else DrivingCycle.from_dict(driving_cycle)
+            ),
+            limits=ScenarioLimits.from_dict(inputs.pop("limits")),
+            **inputs,
         )
+        if instance.recipe().checksum != recipe.checksum:
+            raise RecipeError(
+                f"{instance.scenario.spec.name} differs from the original, which was "
+                f"made with vrpmkr {recipe.vrpmkr_version} (this is {__version__}). "
+                "Check that the recipe was not edited, and that custom classes are the "
+                "same."
+            )
+        return instance
+
+    def _recipe_inputs(
+        self,
+        spec: ScenarioSpec,
+        max_attempts: int,
+        custom_counts: dict[str, int] | None,
+        nr_depots: int,
+        agent_pool: list[tuple[BaseAgent, str]] | None,
+        station_pool: list[BaseStation] | None,
+        driving_cycle: DrivingCycle | None,
+        limits: ScenarioLimits,
+    ) -> dict[str, Any]:
+        """
+        Collect what the result of generate_one depends on: its arguments, and the
+        settings of this maker. None stands for a built-in default.
+        """
+        request_kind = PROBLEM_CONTEXT_CONFIG[spec.context].request_cls.KIND
+        inputs = {
+            "context": spec.context,
+            "size": spec.size,
+            "type": spec.type,
+            "arrival": spec.arrival,
+            "timing": spec.timing,
+            "index": spec.index,
+            "seed": spec.seed,
+            "max_attempts": max_attempts,
+            "custom_counts": custom_counts,
+            "nr_depots": nr_depots,
+            "agent_pool": (
+                None
+                if agent_pool is None
+                else [(agent.to_dict(), depot_name) for agent, depot_name in agent_pool]
+            ),
+            "station_pool": (
+                None
+                if station_pool is None
+                else [station.to_dict() for station in station_pool]
+            ),
+            "driving_cycle": (
+                None if driving_cycle is None else driving_cycle.to_dict()
+            ),
+            "limits": limits.to_dict(),
+            "count_ranges": (
+                None
+                if spec.size == ScenarioSize.CUSTOM
+                else self._size_ranges[request_kind][spec.size]
+            ),
+            "freight_window_share": self._freight_window_share,
+            "initial_charge": self._initial_charge,
+        }
+        # an independent copy, with lists instead of tuples as after loading a file
+        copied: dict[str, Any] = json.loads(json.dumps(inputs))
+        return copied
 
     def load_from_json(self, file_json: str | Path) -> ProblemInstance:
         """
@@ -797,12 +901,12 @@ class InstanceMaker:
         self,
         spec: ScenarioSpec,
         attempt: int,
-        custom_counts: dict[str, int] | None = None,
-        nr_depots: int = 1,
-        agent_pool: list[tuple[BaseAgent, str]] | None = None,
-        station_pool: list[BaseStation] | None = None,
-        driving_cycle: DrivingCycle | None = None,
-        limits: ScenarioLimits | None = None,
+        custom_counts: dict[str, int] | None,
+        nr_depots: int,
+        agent_pool: list[tuple[BaseAgent, str]] | None,
+        station_pool: list[BaseStation] | None,
+        driving_cycle: DrivingCycle | None,
+        limits: ScenarioLimits,
     ) -> ProblemInstance:
         """
         Build one instance (scenario) candidate with its constructive solution.
@@ -819,7 +923,6 @@ class InstanceMaker:
         """
         cfg = PROBLEM_CONTEXT_CONFIG[spec.context]
         driving_cycle = driving_cycle or self._default_driving_cycle(spec.context)
-        limits = limits or ScenarioLimits.default(spec.context)
         if spec.type is None or spec.arrival is None or spec.timing is None:
             raise ValueError("an imported scenario has no settings to generate from")
         counts = self._sample_counts(spec.size, spec.context, custom_counts)
@@ -890,14 +993,6 @@ class InstanceMaker:
                     "nr_blocks": self._nr_blocks,
                 },
                 "workday_min": self.WORKDAY_MIN[cfg.request_cls.KIND],
-                "freight_window_share": (
-                    self._freight_window_share
-                    if cfg.request_cls is FreightRequest
-                    else None
-                ),
-                "initial_charge": (
-                    list(self._initial_charge) if agent_pool is None else None
-                ),
                 "clusters": self._clusters,
                 "mix_ratio": (
                     self._mix_ratio if spec.type == ScenarioType.MIXED else None
@@ -1628,11 +1723,15 @@ class InstanceMaker:
             )
 
         for _ in range(100):
-            pt = (self._rng.uniform(lo, hi), self._rng.uniform(lo, hi))
+            pt = self._round_location(
+                self._rng.uniform(lo, hi), self._rng.uniform(lo, hi)
+            )
             if _separated(pt):
                 return pt
         # separation is a nice-to-have, never fail generation over it
-        return self._rng.uniform(lo, hi), self._rng.uniform(lo, hi)
+        return self._round_location(
+            self._rng.uniform(lo, hi), self._rng.uniform(lo, hi)
+        )
 
     def _draw_from_cluster(self) -> bool:
         """
@@ -1668,12 +1767,20 @@ class InstanceMaker:
                 continue  # truncate beyond CLUSTER_TRUNCATION_SIGMAS
             x, y = cx + dx, cy + dy
             if grid_lo <= x <= grid_hi and grid_lo <= y <= grid_hi:
-                return round(x), round(y)
+                return self._round_location(x, y)
         # fallback: clip the (untruncated) center to the grid bounds
         return (
             min(max(cx, grid_lo), grid_hi),
             min(max(cy, grid_lo), grid_hi),
         )
+
+    @staticmethod
+    def _round_location(x: float, y: float) -> tuple[float, float]:
+        """
+        Round a sampled location to 1 mm, so that the tiny differences between the math
+        libraries of operating systems cannot add up to another instance.
+        """
+        return round(float(x), 3), round(float(y), 3)
 
     def _jitter_within_block(self, block: tuple[int, int]) -> tuple[float, float]:
         """
@@ -1682,9 +1789,9 @@ class InstanceMaker:
         case in _random_location.
         """
         bx, by = block
-        x = round(self._grid_min + bx * self.BLOCK_SIZE + self._rng.uniform(50, 950))
-        y = round(self._grid_min + by * self.BLOCK_SIZE + self._rng.uniform(50, 950))
-        return float(x), float(y)
+        x = self._grid_min + bx * self.BLOCK_SIZE + self._rng.uniform(50, 950)
+        y = self._grid_min + by * self.BLOCK_SIZE + self._rng.uniform(50, 950)
+        return self._round_location(x, y)
 
     def _random_location(self) -> tuple[float, float]:
         """
@@ -1745,7 +1852,7 @@ class InstanceMaker:
             x, y = _candidate()
             if not (grid_lo <= x <= grid_hi and grid_lo <= y <= grid_hi):
                 continue
-            d_loc = (round(x), round(y))
+            d_loc = self._round_location(x, y)
             if all(
                 math.dist(d_loc, used) >= self.LOCATION_BUFFER_M
                 for used in self._used_locations
@@ -1755,9 +1862,8 @@ class InstanceMaker:
         # fallback: relax the separation buffer but keep the distance range and
         # grid bounds (clip if needed)
         x, y = _candidate()
-        d_loc = (
-            round(min(max(x, grid_lo), grid_hi)),
-            round(min(max(y, grid_lo), grid_hi)),
+        d_loc = self._round_location(
+            min(max(x, grid_lo), grid_hi), min(max(y, grid_lo), grid_hi)
         )
         self._used_locations.append(d_loc)
         return p_loc, d_loc
