@@ -11,7 +11,6 @@ from vrpmkr import (
     ProblemInstance,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -33,7 +32,6 @@ def test_zero_station_generation_succeeds_and_validates(maker, context) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=context,
         custom_counts=ZERO_STATION_COUNTS,
     )
@@ -52,7 +50,6 @@ def test_zero_station_scenarios_occur_naturally_for_xs(maker) -> None:
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             seed=seed,
         )
         if len(instance.scenario.stations) == 0:
@@ -66,7 +63,6 @@ def test_zero_station_network_round_trips_through_json(maker, tmp_path) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.VRPB,
         custom_counts=ZERO_STATION_COUNTS,
     )
@@ -83,7 +79,6 @@ def test_plots_work_with_zero_stations(maker, tmp_path) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=ProblemContext.DARP,
         custom_counts=ZERO_STATION_COUNTS,
     )

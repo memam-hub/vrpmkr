@@ -1,5 +1,5 @@
 """
-Scenario vocabulary: sizes, spatial/temporal/stress classes, problem contexts, and the
+Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the
 scenario specification.
 """
 
@@ -47,13 +47,6 @@ class ScenarioTiming(StrEnum):
 
     TIGHT = "T"
     LOOSE = "L"
-
-
-class ScenarioStress(StrEnum):
-    """Scenario CS Stress: Normal, Stress."""
-
-    NORMAL = "N"
-    STRESS = "S"
 
 
 class ProblemContext(StrEnum):
@@ -221,8 +214,6 @@ class ScenarioSpec:
         type: Random, Clustered, or Mixed spatial layout.
         timing: Tight or Loose request time windows.
         arrival: Increasing or Overlapping request arrival time windows.
-        stress: Normal or Stress test. Whether to use an enlarged grid to stress-test
-            CS/depot reachability.
         index: Scenario index within its (size, type, load, timing) group.
         seed: Random seed, for reproducible generation.
         label: Name of an imported scenario. None for generated ones, whose name is made
@@ -233,14 +224,13 @@ class ScenarioSpec:
     type: ScenarioType | None = None
     arrival: ScenarioArrival | None = None
     timing: ScenarioTiming | None = None
-    stress: ScenarioStress | None = None
     index: int | None = None
     seed: int | None = None
     context: ProblemContext = ProblemContext.DARP
     label: str | None = None
 
     def __post_init__(self) -> None:
-        settings = (self.type, self.arrival, self.timing, self.stress)
+        settings = (self.type, self.arrival, self.timing)
         numbers = (self.index, self.seed)
         if self.label is None and None in (*settings, *numbers):
             raise ValueError("a scenario needs either a label or all settings")
@@ -258,7 +248,6 @@ class ScenarioSpec:
             type=_get("type", ScenarioType),
             arrival=_get("arrival", ScenarioArrival),
             timing=_get("timing", ScenarioTiming),
-            stress=_get("stress", ScenarioStress),
             index=_get("index", int),
             seed=_get("seed", int),
             context=ProblemContext(data["context"]),
@@ -271,7 +260,7 @@ class ScenarioSpec:
             return self.label
         return (
             f"EMG_{self.context}_{self.size}_{self.index:03d}_{self.type}_"
-            f"{self.arrival}_{self.timing}_{self.stress}"
+            f"{self.arrival}_{self.timing}"
         )
 
     def to_dict(self) -> dict[str, Any]:

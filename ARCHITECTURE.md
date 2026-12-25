@@ -74,7 +74,7 @@ _Generated._
 | `solution.py` | The solution to a scenario: one journey per agent, plus solver information. | `SolutionStatus`, `SolutionInfo`, `SolutionGenerationError`, `ProblemSolution` |
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
-| `spec.py` | Scenario vocabulary: sizes, spatial/temporal/stress classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ScenarioStress`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
+| `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
 
@@ -233,6 +233,6 @@ Built-in agents, _generated_.
 - **Small fleets are capped tightly.** Up to size M (DARP: up to L), `max_agents` often
   decides whether an attempt succeeds, mainly with hard time windows. Failed attempts are
   resampled, which favors instances that are easier to serve.
-- **Charging is rare outside `STRESS`,** and in DARP also with it, as the limits lead to
-  larger fleets that drive less each. It depends on the instance size, the fleet, and
-  the solution algorithm.
+- **Charging is rare by default,** as agents start with 80-100% charge. A lower
+  `InstanceMaker.initial_charge` makes it common. It also depends on the instance size,
+  the fleet, and the solution algorithm.

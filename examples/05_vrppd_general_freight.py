@@ -13,7 +13,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -26,7 +25,6 @@ def main() -> None:
         type=ScenarioType.MIXED,
         arrival=ScenarioArrival.OVERLAPPING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.VRPPD,
         nr_depots=2,
     )

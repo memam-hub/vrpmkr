@@ -14,7 +14,6 @@ from vrpmkr import (
     ProblemSolution,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
     SolutionAlgorithm,
@@ -27,14 +26,15 @@ pytestmark = pytest.mark.integration
 
 
 def _instance(
-    context: ProblemContext, stress: ScenarioStress = ScenarioStress.NORMAL
+    context: ProblemContext, initial_charge: tuple[float, float] = (0.8, 1.0)
 ) -> ProblemInstance:
-    return InstanceMaker(seed=2).generate_one(
+    maker = InstanceMaker(seed=2)
+    maker.initial_charge = initial_charge
+    return maker.generate_one(
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
         ScenarioArrival.INCREASING,
         ScenarioTiming.TIGHT,
-        stress,
         context=context,
     )
 
@@ -56,12 +56,12 @@ def _routes(instance: ProblemInstance) -> dict[str, list[str]]:
     return {a_name: journey.route[1:-1] for a_name, journey in journeys.items()}
 
 
-@pytest.mark.parametrize("stress", list(ScenarioStress))
+@pytest.mark.parametrize("initial_charge", [(0.8, 1.0), (0.3, 0.35)])
 @pytest.mark.parametrize("context", list(ProblemContext))
-def test_routes_alone_reproduce_the_built_in_solution(context, stress) -> None:
+def test_routes_alone_reproduce_the_built_in_solution(context, initial_charge) -> None:
     """from_routes picks the same departure times, loads, and charges as the built-in
     heuristic, so that algorithms are compared on equal terms."""
-    instance = _instance(context, stress)
+    instance = _instance(context, initial_charge)
     expected = instance.solution
     scenario_before = instance.scenario.to_dict()
     solution = instance.solve_with(Replay(_routes(instance)))

@@ -16,7 +16,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -32,7 +31,6 @@ def main() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.VRPL,
     )
     instance.solution.validate_solution_feasibility()

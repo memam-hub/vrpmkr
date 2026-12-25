@@ -14,7 +14,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -44,7 +43,6 @@ def _generate(context, size, seed) -> ProblemInstance:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=context,
         seed=seed,
     )
@@ -83,7 +81,6 @@ class TestReproducibility:
             ScenarioType.CLUSTERED,
             ScenarioArrival.OVERLAPPING,
             ScenarioTiming.TIGHT,
-            ScenarioStress.NORMAL,
             context=ProblemContext.VRPMDP,
         )
         instance2 = InstanceMaker(seed=99).generate_one(
@@ -91,7 +88,6 @@ class TestReproducibility:
             ScenarioType.CLUSTERED,
             ScenarioArrival.OVERLAPPING,
             ScenarioTiming.TIGHT,
-            ScenarioStress.NORMAL,
             context=ProblemContext.VRPMDP,
         )
         assert instance1.scenario.to_dict() == instance2.scenario.to_dict()
@@ -164,7 +160,6 @@ def test_spatial_golden_seed_matches_recorded_snapshot(key) -> None:
         spatial_type,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=context,
         seed=seed,
     )
@@ -199,7 +194,6 @@ def test_zero_station_golden_seed_matches_recorded_snapshot() -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=spec["context"],
         seed=spec["seed"],
         custom_counts=spec["custom_counts"],

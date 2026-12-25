@@ -5,7 +5,7 @@ A ProblemInstance (scenario + solution) round-trips through JSON in two ways:
   - instance.to_json(path) / ProblemInstance.from_json(path): a direct,
     self-contained dump/load of exactly this instance.
   - InstanceMaker.load_from_json(path): re-generates the instance from its
-    recorded (size, type, arrival, timing, stress, index, seed, context,
+    recorded (size, type, arrival, timing, index, seed, context,
     nr_depots) instead of reading back the raw scenario/solution -- useful to
     confirm a scenario is still reproducible from its parameters alone.
 
@@ -20,7 +20,6 @@ from vrpmkr import (
     ProblemInstance,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -36,7 +35,6 @@ def main() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.VRPPD,
     )
     path = OUTDIR / "09_instance.json"

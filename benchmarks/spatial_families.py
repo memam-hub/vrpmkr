@@ -30,7 +30,6 @@ from vrpmkr import (
     NodeType,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -70,7 +69,6 @@ def make_spatial_families_figure() -> None:
             stype,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            ScenarioStress.NORMAL,
             seed=7,
             index=1,
         )
@@ -173,14 +171,13 @@ def make_spatial_families_figure() -> None:
 # Cluster diagnostic: geometry across several seeds, no full scenario built.
 # CLUSTERED/NORMAL shown here as the canonical case; call
 # InstanceMaker._plot_cluster_diagnostic(...) directly with a different
-# type=/stress= for the MIXED or STRESS variants.
+# type= for the MIXED variant.
 # ---------------------------------------------------------------------------
 def make_cluster_diagnostic_figure() -> None:
     maker = InstanceMaker(seed=7)
     OUTDIR.mkdir(parents=True, exist_ok=True)
     maker._plot_cluster_diagnostic(
         type=ScenarioType.CLUSTERED,
-        stress=ScenarioStress.NORMAL,
         nr_requests=25,
         nr_depots=2,
         nr_samples=6,

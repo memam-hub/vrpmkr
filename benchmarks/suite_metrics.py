@@ -8,7 +8,7 @@ per_size is tiered (smaller for the more expensive L/XL/XXL sizes, whose dynamic
 fleet-growth construction can require many constructive-heuristic retries)
 to keep total runtime bounded while still exercising every size and, with the
 generate_suite's shuffled combination order, we achieve a representative spread of
-type/load/timing/stress even when per_size < 24 (number of possible combinations).
+type/load/timing even when per_size < 12 (number of possible combinations).
 
 Since this runs generate_suite() across every scenario size (XS through XXL),
 it is genuinely expensive. Run manually, when you want to regenerate the
@@ -40,7 +40,7 @@ from vrpmkr import (
 _FAST = os.environ.get("VRPMKR_BENCHMARK_FAST") == "1"
 
 
-# per_size tiers: XS/S/M are cheap (full 24-combo coverage); L/XL/XXL are more
+# per_size tiers: XS/S/M are cheap (each of the 12 combinations twice); L/XL/XXL are more
 # expensive under dynamic fleet growth, so per_size is reduced (the shuffled
 # combo order in generate_suite still gives representative coverage).
 # Also, simplify the suite when running the CI tests.
@@ -99,7 +99,7 @@ def run_full_suite() -> list[dict]:
 
 # ---------------------------------------------------------------------------
 # Generation efficiency (mean attempts-to-accept), marginalized over
-# size/load/stress, by spatial family and timing regime.
+# size/load, by spatial family and timing regime.
 # ---------------------------------------------------------------------------
 def make_generation_efficiency_figure(manifest: list[dict]) -> dict:
     results = {}
@@ -137,7 +137,7 @@ def make_generation_efficiency_figure(manifest: list[dict]) -> dict:
     ax.set_xticklabels([LABELS[s] for s in ScenarioType])
     ax.set_ylabel("Mean attempts to acceptance")
     ax.set_title(
-        "Generation efficiency by spatial family and timing regime\n(all sizes XS--XXL, marginalized over load/stress)"
+        "Generation efficiency by spatial family and timing regime\n(all sizes XS--XXL, marginalized over load)"
     )
     ax.legend(title="Timing")
     ax.grid(alpha=0.3)
@@ -151,7 +151,7 @@ def make_generation_efficiency_figure(manifest: list[dict]) -> dict:
 
 # ---------------------------------------------------------------------------
 # Emergent fleet size vs. request count, by timing regime, marginalized
-# over type/load/stress, across ALL sizes XS..XXL.
+# over type/load, across ALL sizes XS..XXL.
 # ---------------------------------------------------------------------------
 def make_fleet_growth_figure(manifest: list[dict]) -> dict:
     results = {}
@@ -187,7 +187,7 @@ def make_fleet_growth_figure(manifest: list[dict]) -> dict:
     ax.set_xlabel("Mean number of requests (N)")
     ax.set_ylabel("Mean emergent fleet size")
     ax.set_title(
-        "Emergent fleet size vs. instance scale (all sizes XS--XXL)\n(single-depot dynamic fleet growth, marginalized over type/load/stress)"
+        "Emergent fleet size vs. instance scale (all sizes XS--XXL)\n(single-depot dynamic fleet growth, marginalized over type/load)"
     )
     ax.legend(title="Timing")
     ax.grid(alpha=0.3)

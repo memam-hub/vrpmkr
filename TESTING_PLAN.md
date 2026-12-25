@@ -184,7 +184,7 @@ under a few seconds).
   pairings; `start_load`/`end_load` \in {"empty", "full"}; `stop_policy` is
   one of the four valid values, `"na"` iff the context is `DARP`).
 - **`ScenarioSpec`:** `.name` formatting is stable and includes every
-  discriminating field (context, size, index, type, arrival, timing, stress);
+  discriminating field (context, size, index, type, arrival, timing);
   changing any one field changes the name.
 - **Solution node classes** (`BaseSolutionNode`/`InitialSolutionNode`/
   `RequestSolutionNode`/`StationSolutionNode`/`FinalSolutionNode`):
@@ -298,7 +298,7 @@ function, 5 cases): `generate_one` at a small size succeeds, and:
   identical manifest (except wall-clock-dependent fields like
   `generation_time_s`).
 - Combination coverage: over enough scenarios, all four scenario-level
-  dimensions (`type`, `arrival`, `timing`, `stress`) each appear at least
+  dimensions (`type`, `arrival`, `timing`) each appear at least
   once (guards the shuffled-combination-cycling logic).
 
 #### 4.2.5 Plotting smoke tests

@@ -7,7 +7,6 @@ from vrpmkr import (
     ProblemContext,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
 )
@@ -22,7 +21,6 @@ def test_generate_one_succeeds_and_validates(maker, context) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=context,
     )
     instance.solution.validate_solution_feasibility()  # must not raise
@@ -48,7 +46,6 @@ def test_freight_contexts_respect_stop_policy(maker, context, checker) -> None:
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=context,
     )
     assert all(checker(r) for r in instance.scenario.requests.values())
@@ -66,7 +63,6 @@ def test_agents_start_load_matches_context_policy(
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        ScenarioStress.NORMAL,
         context=context,
     )
     for a_name, journey in instance.solution.agent_journeys.items():

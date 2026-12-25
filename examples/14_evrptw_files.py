@@ -26,7 +26,6 @@ from vrpmkr import (
     ProblemInstance,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
     load_evrptw,
@@ -62,7 +61,6 @@ def main() -> None:
         type=ScenarioType.CLUSTERED,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.VRPL,
     )
     _report(generated)

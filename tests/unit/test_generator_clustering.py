@@ -8,8 +8,8 @@ import math
 
 import pytest
 
-from vrpmkr import DepotNode, InstanceMaker
-from vrpmkr.generator import ScenarioStress, ScenarioType
+from vrpmkr import InstanceMaker
+from vrpmkr.generator import ScenarioType
 from vrpmkr.spec import RequestDistanceClass
 
 pytestmark = pytest.mark.unit
@@ -17,12 +17,12 @@ pytestmark = pytest.mark.unit
 
 class TestSetupClusters:
     def test_random_type_has_no_clusters(self, maker) -> None:
-        maker._setup_clusters(ScenarioType.RANDOM, ScenarioStress.NORMAL, 20, {})
+        maker._setup_clusters(ScenarioType.RANDOM, 20)
         assert maker._clusters is None
         assert maker._mix_ratio == 1.0
 
     def test_clustered_type_populates_clusters(self, maker) -> None:
-        maker._setup_clusters(ScenarioType.CLUSTERED, ScenarioStress.NORMAL, 20, {})
+        maker._setup_clusters(ScenarioType.CLUSTERED, 20)
         assert maker._clusters is not None
         assert (
             maker.CLUSTER_COUNT_MIN <= len(maker._clusters) <= maker.CLUSTER_COUNT_MAX
@@ -32,58 +32,22 @@ class TestSetupClusters:
     def test_mixed_type_sets_mix_ratio_within_range_and_has_clusters(
         self, maker
     ) -> None:
-        maker._setup_clusters(ScenarioType.MIXED, ScenarioStress.NORMAL, 20, {})
+        maker._setup_clusters(ScenarioType.MIXED, 20)
         lo, hi = maker.MIX_RATIO_RANGE
         assert lo <= maker._mix_ratio <= hi
         assert maker._clusters is not None
 
     def test_cluster_weights_sum_to_one(self, maker) -> None:
-        maker._setup_clusters(ScenarioType.CLUSTERED, ScenarioStress.NORMAL, 40, {})
+        maker._setup_clusters(ScenarioType.CLUSTERED, 40)
         assert sum(c["weight"] for c in maker._clusters) == pytest.approx(1.0)
 
     def test_cluster_count_scales_with_requests_up_to_max(self) -> None:
         small = InstanceMaker(seed=42)
-        small._setup_clusters(ScenarioType.CLUSTERED, ScenarioStress.NORMAL, 4, {})
+        small._setup_clusters(ScenarioType.CLUSTERED, 4)
         large = InstanceMaker(seed=42)
-        large._setup_clusters(ScenarioType.CLUSTERED, ScenarioStress.NORMAL, 400, {})
+        large._setup_clusters(ScenarioType.CLUSTERED, 400)
         assert len(small._clusters) <= len(large._clusters)
         assert len(large._clusters) == large.CLUSTER_COUNT_MAX
-
-    def test_stress_uses_smaller_sigma_than_normal_for_matching_weights(self) -> None:
-        # same seed -> same cluster-weight draws -> comparing same-index
-        # clusters isolates the sigma scaling difference specifically
-        m_normal = InstanceMaker(seed=7)
-        m_normal._setup_clusters(ScenarioType.CLUSTERED, ScenarioStress.NORMAL, 20, {})
-        m_stress = InstanceMaker(seed=7)
-        m_stress._setup_clusters(ScenarioType.CLUSTERED, ScenarioStress.STRESS, 20, {})
-        for c_normal, c_stress in zip(m_normal._clusters, m_stress._clusters):
-            assert c_normal["weight"] == pytest.approx(c_stress["weight"])
-            assert c_stress["sigma_m"] < c_normal["sigma_m"]
-
-    def test_stress_biases_centers_farther_from_depots_on_average(self) -> None:
-        # statistical, not single-seed: stress mode explicitly tries several
-        # candidates and keeps the farthest-from-every-depot one
-        depots = {"depot_1": DepotNode(location=(11_000.0, 11_000.0), node_idx=0)}
-        depot_loc = depots["depot_1"].location
-        normal_dists, stress_dists = [], []
-        for seed in range(15):
-            m_normal = InstanceMaker(seed=seed)
-            m_normal._setup_clusters(
-                ScenarioType.CLUSTERED, ScenarioStress.NORMAL, 20, depots
-            )
-            normal_dists.append(
-                min(math.dist(c["center"], depot_loc) for c in m_normal._clusters)
-            )
-            m_stress = InstanceMaker(seed=seed)
-            m_stress._setup_clusters(
-                ScenarioType.CLUSTERED, ScenarioStress.STRESS, 20, depots
-            )
-            stress_dists.append(
-                min(math.dist(c["center"], depot_loc) for c in m_stress._clusters)
-            )
-        assert sum(stress_dists) / len(stress_dists) > sum(normal_dists) / len(
-            normal_dists
-        )
 
 
 class TestSampleClusterWeights:
@@ -105,9 +69,7 @@ class TestSampleClusterWeights:
 
 class TestSampleClusterCenter:
     def test_center_within_edge_margin(self, maker) -> None:
-        center = maker._sample_cluster_center(
-            [], sigma_m=300.0, depot_locs=[], stress=ScenarioStress.NORMAL
-        )
+        center = maker._sample_cluster_center([], sigma_m=300.0)
         grid_extent = maker._nr_blocks * maker.BLOCK_SIZE
         margin = min(maker.CLUSTER_EDGE_MARGIN_M, grid_extent / 2 - 1.0)
         lo = maker._grid_min + margin
@@ -118,41 +80,10 @@ class TestSampleClusterCenter:
     def test_center_respects_separation_from_existing_cluster(self, maker) -> None:
         sigma_m = 300.0
         existing = [{"center": (10_000.0, 10_000.0), "sigma_m": sigma_m}]
-        center = maker._sample_cluster_center(
-            existing, sigma_m=sigma_m, depot_locs=[], stress=ScenarioStress.NORMAL
-        )
+        center = maker._sample_cluster_center(existing, sigma_m=sigma_m)
         radius = maker.CLUSTER_TRUNCATION_SIGMAS * sigma_m
         min_sep = maker.CLUSTER_MIN_SEPARATION_FACTOR * (radius + radius)
         assert math.dist(center, existing[0]["center"]) >= min_sep - 1.0
-
-    def test_stress_returns_farthest_of_its_own_candidates(self, maker) -> None:
-        # rebuild the exact candidate set _sample_cluster_center would see
-        # (same rng draws), and confirm the returned center really is the
-        # max-min-distance-to-depots one among them, not just "farther on
-        # average" -- a precise, not just statistical, check
-        depot_locs = [(9_000.0, 9_000.0), (19_000.0, 5_000.0)]
-        sigma_m = 300.0
-        grid_extent = maker._nr_blocks * maker.BLOCK_SIZE
-        margin = min(maker.CLUSTER_EDGE_MARGIN_M, grid_extent / 2 - 1.0)
-        lo = maker._grid_min + margin
-        hi = maker._grid_min + grid_extent - margin
-
-        rng_copy = maker._rng.__class__()
-        rng_copy.setstate(maker._rng.getstate())
-        candidates = []
-        for _ in range(maker.CLUSTER_STRESS_CANDIDATES * 100):
-            pt = (rng_copy.uniform(lo, hi), rng_copy.uniform(lo, hi))
-            candidates.append(pt)
-            if len(candidates) >= maker.CLUSTER_STRESS_CANDIDATES:
-                break
-        expected = max(
-            candidates, key=lambda pt: min(math.dist(pt, d) for d in depot_locs)
-        )
-
-        center = maker._sample_cluster_center(
-            [], sigma_m=sigma_m, depot_locs=depot_locs, stress=ScenarioStress.STRESS
-        )
-        assert center == pytest.approx(expected)
 
 
 class TestSampleWithinCluster:

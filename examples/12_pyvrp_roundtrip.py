@@ -47,7 +47,6 @@ from vrpmkr import (
     ProblemSolution,
     ScenarioArrival,
     ScenarioSize,
-    ScenarioStress,
     ScenarioTiming,
     ScenarioType,
     SolutionAlgorithm,
@@ -172,7 +171,6 @@ def main() -> None:
         type=ScenarioType.RANDOM,
         arrival=ScenarioArrival.INCREASING,
         timing=ScenarioTiming.LOOSE,
-        stress=ScenarioStress.NORMAL,
         context=ProblemContext.VRPB,
         seed=1,
     )

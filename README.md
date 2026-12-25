@@ -65,7 +65,6 @@ from vrpmkr import (
     ScenarioType,
     ScenarioArrival,
     ScenarioTiming,
-    ScenarioStress,
 )
 
 maker = InstanceMaker(seed=42)
@@ -74,7 +73,6 @@ instance = maker.generate_one(
     ScenarioType.RANDOM,
     ScenarioArrival.INCREASING,
     ScenarioTiming.LOOSE,
-    ScenarioStress.NORMAL,
     context=ProblemContext.DARP,
 )
 
