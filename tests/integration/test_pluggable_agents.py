@@ -276,13 +276,13 @@ class TestPercentageLoadRanges:
             load_model_in=LoadCapacityModel(min_load=0.0, max_load=1_000.0),
         )
         reference_max_load = max(small.max_load, large.max_load)
-        from vrpmkr.network import DrivingCycle
+        from vrpmkr.driving_cycles import DrivingCycle
 
         requests = maker.sample_requests(
             20,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            DrivingCycle.cadc_freight(),
+            DrivingCycle.wltc(),
             ProblemContext.VRPB,
             reference_max_load,
         )

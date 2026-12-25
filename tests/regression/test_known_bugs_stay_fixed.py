@@ -44,7 +44,8 @@ def test_agent_delays_departure_instead_of_clocking_in_at_zero() -> None:
         ProblemScenario,
         ScenarioSpec,
     )
-    from vrpmkr.network import DrivingCycle, Network
+    from vrpmkr.driving_cycles import DrivingCycle
+    from vrpmkr.network import Network
 
     depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
     agents = {
@@ -219,7 +220,8 @@ def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
         ProblemScenario,
         ScenarioSpec,
     )
-    from vrpmkr.network import DrivingCycle, Network
+    from vrpmkr.driving_cycles import DrivingCycle
+    from vrpmkr.network import Network
 
     depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
     agents = {
@@ -397,7 +399,8 @@ def test_failed_recharge_attempt_leaves_no_station_in_route() -> None:
         ProblemScenario,
         ScenarioSpec,
     )
-    from vrpmkr.network import DrivingCycle, Network
+    from vrpmkr.driving_cycles import DrivingCycle
+    from vrpmkr.network import Network
 
     depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
     agent = FreightAgent(location=(0.0, 0.0), node_idx=0, depot_name="depot_1")
@@ -418,7 +421,7 @@ def test_failed_recharge_attempt_leaves_no_station_in_route() -> None:
         stations,
         depots,
         nr_duplicates=0,
-        driving_cycle=DrivingCycle.cadc_freight(),
+        driving_cycle=DrivingCycle.wltc(),
     )
     # set the battery range halfway between the 40 km and 45 km trips
     request_node = network.node_by_creator["request_1"].name
@@ -511,7 +514,7 @@ def test_agents_only_charge_at_compatible_stations(kinds) -> None:
             ChargingStation(location=(0.0, 0.0), node_idx=0, kind=kind)
             for kind in ("slow", "fast")
         ]
-        instance = InstanceMaker(seed=1).generate_one(
+        instance = InstanceMaker(seed=3).generate_one(
             ScenarioSize.M,
             ScenarioType.CLUSTERED,
             ScenarioArrival.INCREASING,
@@ -591,3 +594,29 @@ def test_agents_from_a_pool_keep_their_initial_charge() -> None:
         agent_pool=[(agent, "depot_1")],
     )
     assert {a.soc_beg for a in instance.scenario.agents.values()} == {0.42}
+
+
+@pytest.mark.parametrize("context", [ProblemContext.DARP, ProblemContext.VRPB])
+def test_given_driving_cycle_applies_to_the_default_agents(context) -> None:
+    """
+    Bug 15: FreightAgent always set its own driving cycle, so the driving_cycle passed to
+    generate_one had no effect on the default agents of freight contexts.
+    """
+    from vrpmkr.driving_cycles import DrivingCycle
+
+    network = (
+        InstanceMaker(seed=1)
+        .generate_one(
+            ScenarioSize.XS,
+            ScenarioType.RANDOM,
+            ScenarioArrival.INCREASING,
+            ScenarioTiming.LOOSE,
+            context=context,
+            driving_cycle=DrivingCycle.constant(8.0),
+        )
+        .scenario.network
+    )
+    first, last = network.nodes[0].name, network.nodes[-2].name
+    distance = network.dist(first, last)
+    assert distance > 0.0
+    assert network.time(first, last, "agent_1") == pytest.approx(distance / 8.0 / 60.0)

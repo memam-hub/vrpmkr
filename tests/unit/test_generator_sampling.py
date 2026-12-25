@@ -15,7 +15,7 @@ from vrpmkr import (
     ScenarioSize,
     ScenarioTiming,
 )
-from vrpmkr.network import DrivingCycle
+from vrpmkr.driving_cycles import DrivingCycle
 
 pytestmark = pytest.mark.unit
 
@@ -34,7 +34,7 @@ class TestSampleRequests:
             20,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            DrivingCycle.cadc_freight(),
+            DrivingCycle.wltc(),
             context,
         )
         assert len(requests) == 20
@@ -47,7 +47,7 @@ class TestSampleRequests:
                 10,
                 ScenarioArrival.INCREASING,
                 ScenarioTiming.LOOSE,
-                DrivingCycle.cadc_freight(),
+                DrivingCycle.wltc(),
                 ProblemContext.VRPPD,
             )
             earliest = min(requests.values(), key=lambda r: r.tw_early)
@@ -58,7 +58,7 @@ class TestSampleRequests:
             10,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
-            DrivingCycle.cadc_urban(),
+            DrivingCycle.wltc(),
             ProblemContext.DARP,
         )
         assert len(requests) == 10
@@ -72,7 +72,7 @@ class TestSampleRequests:
             5,
             ScenarioArrival.OVERLAPPING,
             ScenarioTiming.TIGHT,
-            DrivingCycle.cadc_freight(),
+            DrivingCycle.wltc(),
             ProblemContext.VRPB,
         )
         assert all(isinstance(r, FreightRequest) for r in requests.values())

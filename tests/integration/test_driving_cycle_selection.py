@@ -1,71 +1,83 @@
-"""Integration tests: driving cycle default selection and overrides."""
+"""Integration tests: which driving cycle, top speed, and traffic level applies."""
+
+import itertools
+import json
 
 import pytest
 
 from vrpmkr import (
+    DrivingCycle,
+    DrivingProfile,
+    FreightAgent,
+    InstanceMaker,
     ProblemContext,
+    ProblemInstance,
     ScenarioArrival,
     ScenarioSize,
     ScenarioTiming,
     ScenarioType,
+    TrafficLevel,
 )
-from vrpmkr.network import DrivingCycle, NodeType
 
 pytestmark = pytest.mark.integration
 
+HERE = {"location": (0.0, 0.0), "node_idx": 0}
 
-def test_default_profile_is_urban_for_passenger_context(maker) -> None:
-    instance = maker.generate_one(
+
+def _generate(context: ProblemContext = ProblemContext.VRPB, **kwargs):
+    return InstanceMaker(seed=3).generate_one(
         ScenarioSize.S,
         ScenarioType.RANDOM,
         ScenarioArrival.INCREASING,
         ScenarioTiming.LOOSE,
-        context=ProblemContext.DARP,
+        context=context,
+        **kwargs,
     )
-    net = instance.scenario.network
-    a_name = next(iter(instance.scenario.agents))
-    r_name = next(iter(instance.scenario.requests))
-    r_nodes = net.node_by_creator[r_name]
-    p_node = next(n for n in r_nodes if n.type == NodeType.pickup)
-    a_node = net.node_by_creator[a_name]
-    dist = net.dist(a_node.name, p_node.name)
-    expected = DrivingCycle.cadc_urban().time_from_dist(dist)
-    assert net.time(a_node.name, p_node.name) == pytest.approx(expected)
 
 
-def test_default_cycle_is_cadc_freight_for_freight_context(maker) -> None:
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.VRPB,
+def _assert_agents_drive_like(
+    instance: ProblemInstance, profiles: list[DrivingProfile]
+) -> None:
+    """Compare the trips of the agents, in their order, with the given profiles."""
+    network = instance.scenario.network
+    names = [n.name for n in network.nodes]
+    for a_name, profile in zip(instance.scenario.agents, profiles, strict=False):
+        for n1, n2 in itertools.pairwise(names):
+            time = sum(t for _, t in profile.segments(network.dist(n1, n2)))
+            assert network.time(n1, n2, a_name) == pytest.approx(time)
+
+
+@pytest.mark.parametrize("context", [ProblemContext.DARP, ProblemContext.VRPB])
+def test_wltc_is_the_default(context) -> None:
+    _assert_agents_drive_like(_generate(context), [DrivingProfile(DrivingCycle.wltc())])
+
+
+def test_own_cycle_and_top_speed_of_an_agent_apply() -> None:
+    cycle = DrivingCycle.constant(8.0)
+    own = DrivingCycle.constant(6.0)
+    instance = _generate(
+        driving_cycle=cycle,
+        agent_pool=[
+            (FreightAgent(**HERE), "depot_1"),
+            (FreightAgent(**HERE, driving_cycle=own), "depot_1"),
+            (FreightAgent(**HERE, max_speed_km_h=18.0), "depot_1"),
+        ],
     )
-    net = instance.scenario.network
-    a_name = next(iter(instance.scenario.agents))
-    r_name = next(iter(instance.scenario.requests))
-    s_node = net.node_by_creator[r_name]
-    a_node = net.node_by_creator[a_name]
-    dist = net.dist(a_node.name, s_node.name)
-    expected = DrivingCycle.cadc_freight().time_from_dist(dist)
-    assert net.time(a_node.name, s_node.name) == pytest.approx(expected)
+    profiles = [
+        DrivingProfile(cycle),
+        DrivingProfile(own),
+        DrivingProfile(cycle, 18.0),
+    ]
+    _assert_agents_drive_like(instance, profiles)
 
 
-def test_explicit_driving_cycle_override_is_honored(maker) -> None:
-    speed = 8.0
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.VRPB,
-        driving_cycle=DrivingCycle.constant(speed),
-    )
-    net = instance.scenario.network
-    a_name = next(iter(instance.scenario.agents))
-    r_name = next(iter(instance.scenario.requests))
-    s_node = net.node_by_creator[r_name]
-    a_node = net.node_by_creator[a_name]
-    dist = net.dist(a_node.name, s_node.name)
-    expected = (dist / speed) / 60.0
-    assert net.time(a_node.name, s_node.name) == pytest.approx(expected)
+def test_light_traffic_is_faster_and_is_saved(tmp_path) -> None:
+    dense, light = _generate(), _generate(traffic=TrafficLevel.LIGHT)
+    profile = DrivingProfile(DrivingCycle.wltc(), 80.0, TrafficLevel.LIGHT)
+    _assert_agents_drive_like(light, [profile])
+    nodes = [n.name for n in light.scenario.network.nodes[-2:]]
+    assert light.scenario.network.time(*nodes) < dense.scenario.network.time(*nodes)
+    loaded = ProblemInstance.from_json(light.to_json(tmp_path / "a.json"))
+    assert json.dumps(loaded.to_dict()) == json.dumps(light.to_dict())
+    again = InstanceMaker.from_recipe(light.recipe())
+    assert json.dumps(again.to_dict()) == json.dumps(light.to_dict())

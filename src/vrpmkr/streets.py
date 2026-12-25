@@ -16,6 +16,7 @@ from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection
 
 from .core import Validator
+from .driving_cycles import DrivingProfile, combine
 
 Point = tuple[float, float]
 
@@ -40,6 +41,17 @@ class RoadClass(StrEnum):
         """Whether requests, stations, and depots can be located along the road."""
         return self != RoadClass.HIGHWAY
 
+    @property
+    def cycle_phase(self) -> int:
+        """Phase of a driving cycle in dense traffic: low, medium, high, extra high."""
+        return {
+            RoadClass.LANE: 0,
+            RoadClass.STREET: 0,
+            RoadClass.ARTERIAL: 1,
+            RoadClass.COUNTRY_ROAD: 2,
+            RoadClass.HIGHWAY: 3,
+        }[self]
+
 
 # color and line width per kind of road, from background to foreground
 _LINE_STYLE: dict[RoadClass, tuple[str, float]] = {
@@ -59,9 +71,9 @@ class Street:
     Attributes:
         start: Index of the first crossing.
         end: Index of the second crossing.
-        speed_limit_km_h: Vehicles drive at this speed, unless their own top speed is
-            lower (see BaseAgent.max_speed_km_h).
-        road: Kind of road.
+        speed_limit_km_h: Speed limit. Vehicles drive slower most of the time, see
+            DrivingCycle.
+        road: Kind of road. Selects the phase of the driving cycle.
         one_way: Whether it can only be used from start to end.
     """
 
@@ -98,24 +110,34 @@ class StreetRoute:
     Attributes:
         points: Coordinates (m) of the origin, the crossings on the way, and the
             destination.
-        length_by_speed: Length (m) driven at each speed (m/s).
+        length_by_road: Length (m) by phase of the driving cycle and speed limit (km/h).
+        profile: How the vehicle drives.
     """
 
     points: list[Point]
-    length_by_speed: dict[float, float]
+    length_by_road: dict[tuple[int, float], float]
+    profile: DrivingProfile
 
     @property
     def distance_m(self) -> float:
         """Total length in meters."""
-        return sum(self.length_by_speed.values())
+        return sum(self.length_by_road.values())
 
     @property
     def segments(self) -> list[tuple[float, float]]:
-        """List of (speed_m_s, time_min), like DrivingCycle.segments_from_dist."""
-        return [
-            (speed, length / speed / 60.0)
-            for speed, length in sorted(self.length_by_speed.items())
-        ] or [(0.0, 0.0)]
+        """The time (min) spent at each speed (m/s)."""
+        return combine(
+            (self.profile.pace(*road), length)
+            for road, length in self.length_by_road.items()
+        )
+
+    @property
+    def time_min(self) -> float:
+        """Total time in minutes."""
+        return sum(
+            length * sum(t for _, t in self.profile.pace(*road))
+            for road, length in self.length_by_road.items()
+        )
 
 
 @dataclass
@@ -136,10 +158,10 @@ class StreetMap:
     _stop_streets: np.ndarray = field(init=False, repr=False, compare=False)
     _stop_starts: np.ndarray = field(init=False, repr=False, compare=False)
     _stop_vectors: np.ndarray = field(init=False, repr=False, compare=False)
-    _costs: dict[float | None, list[int]] = field(
+    _costs: dict[DrivingProfile, list[int]] = field(
         init=False, repr=False, compare=False, default_factory=dict
     )
-    _routes: dict[float | None, list[list[StreetRoute]]] = field(
+    _routes: dict[DrivingProfile, list[list[StreetRoute]]] = field(
         init=False, repr=False, compare=False, default_factory=dict
     )
     _routed_points: tuple[Point, ...] = field(
@@ -175,7 +197,10 @@ class StreetMap:
         self._stop_starts = xy[ends[:, 0]]
         self._stop_vectors = xy[ends[:, 1]] - self._stop_starts
         for backward in (False, True):
-            if len(self._search([(0, 0)], None, None, backward)[0]) < nr:
+            if (
+                len(self._search([(0, 0)], None, [0] * len(self.streets), backward)[0])
+                < nr
+            ):
                 raise ValueError("some crossings cannot be reached from others")
 
     # --- places ----------------------------------------------------------------------
@@ -221,19 +246,15 @@ class StreetMap:
 
     # --- routes ----------------------------------------------------------------------
 
-    def top_speed(self, max_speed_km_h: float | None) -> float | None:
+    def effective_profile(self, profile: DrivingProfile) -> DrivingProfile:
         """
-        Return the top speed (km/h) of a vehicle as far as it matters on this map: None
-        if it can drive at all speed limits. Vehicles with the same value take the same
-        routes.
+        Return the profile without a top speed that has no effect on this map. Vehicles
+        with equal effective profiles take the same routes.
         """
-        fastest = max(s.speed_limit_km_h for s in self.streets)
-        if max_speed_km_h is None or max_speed_km_h >= fastest:
-            return None
-        return max_speed_km_h
+        return profile.simplified({self._road(i) for i in range(len(self.streets))})
 
     def route(
-        self, origin: Point, destination: Point, max_speed_km_h: float | None = None
+        self, origin: Point, destination: Point, profile: DrivingProfile
     ) -> StreetRoute:
         """
         Return the fastest route between two points, each moved to the nearest street
@@ -242,13 +263,12 @@ class StreetMap:
         Args:
             origin: Coordinates (m) of the origin.
             destination: Coordinates (m) of the destination.
-            max_speed_km_h: Optional. Top speed of the vehicle.
+            profile: How the vehicle drives.
         """
-        top_speed = self.top_speed(max_speed_km_h)
-        return self._find_routes([origin], [destination], top_speed)[0][0]
+        return self._find_routes([origin], [destination], profile)[0][0]
 
     def routes(
-        self, points: Sequence[Point], max_speed_km_h: float | None = None
+        self, points: Sequence[Point], profile: DrivingProfile
     ) -> list[list[StreetRoute]]:
         """
         Return the fastest routes between all given points: item [i][j] leads from point
@@ -259,25 +279,24 @@ class StreetMap:
         if key != self._routed_points:
             self._routed_points = key
             self._routes.clear()
-        top_speed = self.top_speed(max_speed_km_h)
-        if top_speed not in self._routes:
-            self._routes[top_speed] = self._find_routes(key, key, top_speed)
-        return self._routes[top_speed]
+        profile = self.effective_profile(profile)
+        if profile not in self._routes:
+            self._routes[profile] = self._find_routes(key, key, profile)
+        return self._routes[profile]
 
     def longest_trips_min(
-        self, places: Iterable[Point], max_speed_km_h: float | None = None
+        self, places: Iterable[Point], profile: DrivingProfile
     ) -> tuple[float, float]:
         """
         Return upper limits for the travel time (min) from any of the places to any
         stop, and from any stop to any of the places.
         """
-        top_speed = self.top_speed(max_speed_km_h)
-        cost = self._street_costs(top_speed)
+        cost = self._street_costs(profile)
         away = back = 0
         for place in map(self.locate, places):
-            reached, _ = self._search(self._exits(place, top_speed), None, top_speed)
+            reached, _ = self._search(self._exits(place, cost), None, cost)
             left, _ = self._search(
-                self._entries(place, top_speed), None, top_speed, backward=True
+                self._entries(place, cost), None, cost, backward=True
             )
             for i in self._stop_streets:
                 s = self.streets[i]
@@ -285,37 +304,42 @@ class StreetMap:
                 back = max(back, cost[i] + left[s.end])
         return away / _MICROSECONDS / 60.0, back / _MICROSECONDS / 60.0
 
-    def _speed_m_s(self, street: int, top_speed: float | None) -> float:
-        """Speed of a vehicle on a street."""
-        limit = self.streets[street].speed_limit_km_h
-        return (limit if top_speed is None else min(limit, top_speed)) / 3.6
+    def _road(self, street: int) -> tuple[int, float]:
+        """Phase of the driving cycle and speed limit (km/h) of a street."""
+        s = self.streets[street]
+        return s.road.cycle_phase, s.speed_limit_km_h
 
-    def _street_costs(self, top_speed: float | None) -> list[int]:
+    def _street_costs(self, profile: DrivingProfile) -> list[int]:
         """Travel time along each street, in microseconds."""
-        if top_speed not in self._costs:
-            self._costs[top_speed] = [
-                round(length / self._speed_m_s(i, top_speed) * _MICROSECONDS)
-                for i, length in enumerate(self._length)
+        if profile not in self._costs:
+            roads = [self._road(i) for i in range(len(self.streets))]
+            pace = {
+                road: sum(t for _, t in profile.pace(*road)) * 60.0 * _MICROSECONDS
+                for road in set(roads)
+            }
+            self._costs[profile] = [
+                round(length * pace[road])
+                for length, road in zip(self._length, roads, strict=True)
             ]
-        return self._costs[top_speed]
+        return self._costs[profile]
 
     def _exits(
-        self, position: StreetPosition, top_speed: float | None
+        self, position: StreetPosition, street_costs: list[int]
     ) -> list[tuple[int, int]]:
         """Crossings directly reachable from a position, and the time to them."""
         i, share = position
-        s, cost = self.streets[i], self._street_costs(top_speed)[i]
+        s, cost = self.streets[i], street_costs[i]
         exits = [(s.end, round((1.0 - share) * cost))]
         if not s.one_way or share * self._length[i] <= _AT_CROSSING_M:
             exits.append((s.start, round(share * cost)))
         return exits
 
     def _entries(
-        self, position: StreetPosition, top_speed: float | None
+        self, position: StreetPosition, street_costs: list[int]
     ) -> list[tuple[int, int]]:
         """Crossings from which a position is directly reachable, and the time."""
         i, share = position
-        s, cost = self.streets[i], self._street_costs(top_speed)[i]
+        s, cost = self.streets[i], street_costs[i]
         entries = [(s.start, round(share * cost))]
         if not s.one_way or (1.0 - share) * self._length[i] <= _AT_CROSSING_M:
             entries.append((s.end, round((1.0 - share) * cost)))
@@ -325,19 +349,20 @@ class StreetMap:
         self,
         origins: Sequence[Point],
         destinations: Sequence[Point],
-        top_speed: float | None,
+        profile: DrivingProfile,
     ) -> list[list[StreetRoute]]:
         """Return the fastest route from each origin to each destination."""
+        street_costs = self._street_costs(profile)
         ends = [self.locate(d) for d in destinations]
-        entries = [self._entries(end, top_speed) for end in ends]
+        entries = [self._entries(end, street_costs) for end in ends]
         targets = {i for entry in entries for i, _ in entry}
         routes = []
         for beg in map(self.locate, origins):
-            exits = self._exits(beg, top_speed)
-            cost, previous = self._search(exits, targets, top_speed)
+            exits = self._exits(beg, street_costs)
+            cost, previous = self._search(exits, targets, street_costs)
             routes.append(
                 [
-                    self._trace(beg, end, entry, cost, previous, top_speed)
+                    self._trace(beg, end, entry, cost, previous, profile)
                     for end, entry in zip(ends, entries, strict=True)
                 ]
             )
@@ -347,7 +372,7 @@ class StreetMap:
         self,
         starts: list[tuple[int, int]],
         targets: set[int] | None,
-        top_speed: float | None,
+        street_costs: list[int],
         backward: bool = False,
     ) -> tuple[dict[int, int], dict[int, int]]:
         """
@@ -356,7 +381,7 @@ class StreetMap:
         Args:
             starts: Crossings to start from, and the time at which each is reached.
             targets: Crossings to reach. None = all.
-            top_speed: Top speed of the vehicle, see top_speed().
+            street_costs: Travel time along each street.
             backward: Whether to search against the direction of travel, i.e., for the
                 times from everywhere to the starts.
 
@@ -364,7 +389,6 @@ class StreetMap:
             dict[int, int]: Time of the fastest route to each crossing visited.
             dict[int, int]: The last street on this route.
         """
-        street_costs = self._street_costs(top_speed)
         neighbors = self._before if backward else self._next
         cost: dict[int, int] = {}
         previous: dict[int, int] = {}
@@ -391,29 +415,28 @@ class StreetMap:
         entries: list[tuple[int, int]],
         cost: dict[int, int],
         previous: dict[int, int],
-        top_speed: float | None,
+        profile: DrivingProfile,
     ) -> StreetRoute:
         """Build the route to a position from the result of a search."""
-        length_by_speed: dict[float, float] = {}
+        length_by_road: dict[tuple[int, float], float] = {}
 
         def _drive(street: int, share: float) -> None:
+            road = self._road(street)
             length = share * self._length[street]
-            if length > 0.0:
-                speed = self._speed_m_s(street, top_speed)
-                length_by_speed[speed] = length_by_speed.get(speed, 0.0) + length
+            length_by_road[road] = length_by_road.get(road, 0.0) + length
 
         first, last = self.coordinates(beg), self.coordinates(end)
         crossing, rest = min(entries, key=lambda e: cost[e[0]] + e[1])
         if beg.street == end.street:
             s = self.streets[beg.street]
             ahead = end.share - beg.share
-            direct = round(abs(ahead) * self._street_costs(top_speed)[beg.street])
+            direct = round(abs(ahead) * self._street_costs(profile)[beg.street])
             allowed = (
                 not s.one_way or ahead * self._length[beg.street] >= -_AT_CROSSING_M
             )
             if allowed and direct <= cost[crossing] + rest:
                 _drive(beg.street, abs(ahead))
-                return StreetRoute(_distinct([first, last]), length_by_speed)
+                return StreetRoute(_distinct([first, last]), length_by_road, profile)
         end_street = self.streets[end.street]
         _drive(
             end.street, end.share if crossing == end_street.start else 1.0 - end.share
@@ -429,7 +452,7 @@ class StreetMap:
             beg.share if crossings[-1] == beg_street.start else 1.0 - beg.share,
         )
         points = [first, *(self.crossings[i] for i in reversed(crossings)), last]
-        return StreetRoute(_distinct(points), length_by_speed)
+        return StreetRoute(_distinct(points), length_by_road, profile)
 
     # --- plotting and serialization --------------------------------------------------
 

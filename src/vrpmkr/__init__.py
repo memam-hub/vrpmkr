@@ -55,6 +55,9 @@ from .core import (
     Validator,
 )
 
+# --- driving_cycles: how fast agents drive ------------------------------------------
+from .driving_cycles import DrivingCycle, DrivingProfile, TrafficLevel
+
 # --- evrptw: exchange with E-VRPTW benchmark files ---------------------------------
 from .evrptw import load_evrptw, save_evrptw
 
@@ -80,8 +83,8 @@ from .journey import (
     StationSolutionNode,
 )
 
-# --- network: nodes, driving cycles, distance/time matrices -----------------------
-from .network import DrivingCycle, Network, NetworkNode, NodeName, NodeType
+# --- network: nodes, distance/time matrices -----------------------------------------
+from .network import Network, NetworkNode, NodeName, NodeType
 
 # --- recipe: recreating a generated instance ---------------------------------
 from .recipe import InstanceRecipe, RecipeError
@@ -154,8 +157,11 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "SpeedUnit",
     "TimeUnit",
     "Validator",
-    # network
+    # driving_cycles
     "DrivingCycle",
+    "DrivingProfile",
+    "TrafficLevel",
+    # network
     "Network",
     "NetworkNode",
     "NodeName",

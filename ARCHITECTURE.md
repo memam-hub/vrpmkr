@@ -63,11 +63,12 @@ _Generated._
 | Module | Purpose | Public classes |
 |---|---|---|
 | `core.py` | Basic data classes for EV/generic VRP and DARP problems. | `SpeedUnit`, `TimeUnit`, `PowerUnit`, `Validator`, `RequestKind`, `BaseRequest`, `PassengerRequest`, `FreightRequest`, `EnergyConsumptionModel`, `EnergyChargingModel`, `LoadCapacityModel`, `AgentKind`, `BaseAgent`, `PassengerAgent`, `FreightAgent`, `LinearFreightAgent`, `BaseStation`, `ChargingStation`, `BatterySwapStation`, `RefuelStation`, `DepotNode` |
+| `driving_cycles.py` | Driving cycles: how fast vehicles really drive, including the time they stand still. | `TrafficLevel`, `DrivingCycle`, `DrivingProfile` |
 | `evrptw.py` | Import and export of E-VRPTW instances in the text format of Schneider et al. |  |
 | `generator.py` | EV/generic VRP and DARP scenario generator. | `InstanceGenerationError`, `InstanceMaker` |
 | `instance.py` | A problem instance: a scenario together with its solution. | `InstanceCompatibilityError`, `ProblemInstance` |
 | `journey.py` | Agent journeys: the visited nodes of one agent, and the propagation of time, load, and SoC along its route. | `BaseSolutionNode`, `InitialSolutionNode`, `RequestSolutionNode`, `StationSolutionNode`, `FinalSolutionNode`, `JourneyFeasibilityError`, `BaseJourney`, `PassengerJourney`, `FreightJourney` |
-| `network.py` | Road-network utilities for VRP/DARP scenario generation. | `DrivingCycle`, `NodeType`, `NodeName`, `NetworkNode`, `Network` |
+| `network.py` | Road-network utilities for VRP/DARP scenario generation. | `NodeType`, `NodeName`, `NetworkNode`, `Network` |
 | `plotting.py` | Solution plots: routes, timing, SoC, and load, for every problem context. |  |
 | `recipe.py` | Recipes: small files from which InstanceMaker recreates a generated instance. | `RecipeError`, `InstanceRecipe` |
 | `registry.py` | Registries mapping AGENT_TYPE/STATION_TYPE strings to concrete classes, used to resolve which class to instantiate when deserializing an agent/station from a dict. | `UnknownAgentTypeError`, `UnknownStationTypeError` |
@@ -85,8 +86,10 @@ Imports between modules, _generated_, with `solvers/` shown as one box. Dotted a
 <!-- generated:dependencies -->
 ```mermaid
 flowchart LR
-  core -.-> network
+  core -.-> driving_cycles
+  driving_cycles --> core
   evrptw --> core
+  evrptw --> driving_cycles
   evrptw --> generator
   evrptw --> instance
   evrptw --> network
@@ -94,6 +97,7 @@ flowchart LR
   evrptw --> solution
   evrptw --> spec
   generator --> core
+  generator --> driving_cycles
   generator --> instance
   generator --> network
   generator --> recipe
@@ -114,6 +118,7 @@ flowchart LR
   journey -.-> scenario
   journey --> spec
   network --> core
+  network --> driving_cycles
   network --> streets
   plotting --> core
   plotting --> journey
@@ -138,6 +143,7 @@ flowchart LR
   solvers --> spec
   spec --> core
   streets --> core
+  streets --> driving_cycles
   validation --> core
   validation --> journey
   validation --> network
@@ -201,6 +207,7 @@ Built-in agents, _generated_.
 | The same seed and parameters give the same scenario and solution. All randomness comes from `InstanceMaker._rng`. | `tests/regression/test_golden_seeds.py::test_fresh_instance_makers_reproduce_identical_output` |
 | A recipe recreates the same instance on every operating system, unless the generator version changes. | `tests/regression/test_generator_versions.py::test_scenarios_change_only_with_the_generator_version` |
 | On a street map, every agent takes the fastest route for its own top speed, and distance, time, energy, and cost belong to this route. | `tests/integration/test_street_instances.py::test_solution_matches_a_calculation_by_hand` |
+| The phases of the WLTC match its published distances and average speeds. | `tests/unit/test_driving_cycles.py::test_phases_match_the_published_values` |
 | The time windows leave enough time for the slowest agent of the pool. | `tests/integration/test_street_instances.py::test_time_windows_suit_the_slowest_agent` |
 | Every request fits into a fixed working day: more requests make an instance denser, not longer. | `tests/unit/test_generator_working_day.py::test_all_requests_fit_into_the_working_day` |
 | Saving an instance to JSON and loading it again loses nothing. | `tests/integration/test_json_persistence.py::test_to_json_from_json_round_trip` |
@@ -232,6 +239,9 @@ Built-in agents, _generated_.
 - **Agents and stations are interfaces.** Other modules use only the `BaseAgent` and
   `BaseStation` methods, which is what allows non-electric vehicles.
 
+- **The road decides the phase, not the speed limit.** A side street and a main road with
+  the same limit have different speeds: about 19 and 37 km/h at 50 km/h. Speed limits and
+  top speeds only cap the phase; the time at a standstill stays.
 - **Trips belong to agents.** `Network` keeps one table of distances, times, and speeds for
   all agents that drive alike. Always pass the agent name to `dist()`, `time()`, and
   `segments()`: without it, they return nominal trips.
@@ -246,8 +256,10 @@ Built-in agents, _generated_.
 
 ## Known limitations
 
-- **Street maps are not generated yet.** They have to be given, agents drive on them at the
-  speed limit instead of a driving cycle, and only `RANDOM` is supported.
+- **Street maps are not generated yet.** They have to be given, and only `RANDOM` is
+  supported.
+- **Speeding up is not counted.** Energy use depends on the speeds of the driving cycle,
+  but not on accelerating and braking, so it is too low in city traffic.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),
   the fleet stops growing once capacity, SoC, and shift are feasible, even if visits are
   late.

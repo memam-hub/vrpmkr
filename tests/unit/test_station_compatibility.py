@@ -40,7 +40,7 @@ pytestmark = pytest.mark.unit
 def _soc_per_km() -> float:
     """SoC that a default freight agent uses per km (nearly linear beyond 15 km)."""
     agent = FreightAgent(location=(0.0, 0.0), node_idx=0)
-    segments = DrivingCycle.cadc_freight().segments_from_dist(20_000.0)
+    segments = DrivingCycle.wltc().segments_from_dist(20_000.0)
     return agent.energy_per_trip(segments, 0.0) / 20.0
 
 
@@ -80,7 +80,7 @@ def _scenario(
     }
     depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
     network = Network.from_data(
-        agents, requests, stations, depots, driving_cycle=DrivingCycle.cadc_freight()
+        agents, requests, stations, depots, driving_cycle=DrivingCycle.wltc()
     )
     spec = ScenarioSpec(
         size=ScenarioSize.XS,

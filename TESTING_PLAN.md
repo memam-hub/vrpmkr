@@ -81,7 +81,7 @@ tests/
   │   ├── test_instance_solution_nodes.py
   │   ├── test_instance_zero_cs_heuristic.py
   │   ├── test_network_container.py
-  │   ├── test_network_driving_cycles.py
+  │   ├── test_driving_cycles.py
   │   └── test_registry.py
   ├── integration/
   │   ├── test_benchmarks_run.py
@@ -151,18 +151,13 @@ under a few seconds).
 - **`ChargingStation`, `DepotNode`:** construction validation and
   `to_dict()`/`from_dict()` round-trip.
 
-#### 4.1.2 `network.py`
+#### 4.1.2 `driving_cycles.py` and `network.py`
 
-- **`DrivingCycle`:**
-  - Each preset (`urban()`, `cadc_freight()`, `constant()`) constructs
-    without raising errors, and its anchors satisfy the model's own invariants
-    (shares sum to 1 per anchor, distances strictly increasing, identical
-    speed set across anchors).
-  - `time_from_dist` is monotonically non-decreasing in distance for each
-    preset.
-  - `constant(speed_m_s)` produces exactly `distance / speed` (in minutes)
-    for several distances, and rejects non-positive `speed_m_s`.
-  - `to_dict()`/`from_dict()` round-trip preserves computed times exactly.
+- **`DrivingCycle`, `DrivingProfile`:**
+  - The phases of the WLTC match its published duration, distance, and average speed.
+  - A cap keeps the distance and the time at a standstill.
+  - Road, speed limit, top speed, and traffic level give the expected average speeds.
+  - `to_dict()`/`from_dict()` round-trip preserves the cycle exactly.
 - **`NodeType`, `NodeName`:** name/index formatting helpers
   (`make_freight_name`, `make_request_names`, `make_final_name`, ...) and
   their inverse (`NodeName.index`) are consistent for a range of indices.
@@ -282,13 +277,12 @@ function, 5 cases): `generate_one` at a small size succeeds, and:
 - Invalid `agent_pool` (wrong agent class for the context, or an unknown
   `depot_name`) raises a clear `ValueError` before generation proceeds.
 
-#### 4.2.3 Driving Cycle (Speed Profile) Selection
+#### 4.2.3 Driving Cycles
 
-- Default profile is `urban()` for passenger contexts and `cadc_freight()` for
-  freight contexts, when `driving_cycle` is not given (assert via the
-  resulting `Network`'s travel times, not implementation internals).
-- An explicit `driving_cycle=DrivingCycle.constant(v)` override is honored
-  (every pairwise time equals `distance / v`).
+- The WLTC is the default in every context. A cycle given for the instance applies to all
+  agents without their own one.
+- The top speed of an agent and the traffic level have an effect, and are kept when saving
+  and recreating an instance.
 
 #### 4.2.4 Suite generation
 

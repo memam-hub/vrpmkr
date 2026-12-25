@@ -8,7 +8,7 @@ can use every station. This example builds a genuinely heterogeneous fleet
 that overrides all three, independently, per agent:
 
   - A city van, dispatched from "depot_1", left at its defaults (the
-    default FreightAgent.driving_cycle, cadc_freight(); no station-kind
+    driving cycle of the instance, DrivingCycle.wltc(); no station-kind
     restriction -- can use any station in the pool).
   - A long-haul truck, dispatched from "depot_2", LINKED to its own custom
     driving cycle (a faster, more highway-like profile than the urban-ish
@@ -46,10 +46,8 @@ def main() -> None:
         cost_dispatch=50.0,
         cost_per_km_opr=1.1,
         load_model_in=LoadCapacityModel(min_load=0.0, max_load=400.0),
-        # driving_cycle left unset: FreightAgent fills it with its own
-        # default, cadc_freight(), at construction (unlike PassengerAgent,
-        # which stays None and tracks whichever cycle is nominal for the
-        # instance -- see examples/07_driving_cycles.py).
+        # driving_cycle left unset: the van uses the cycle of the instance,
+        # see examples/07_driving_cycles.py.
     )
 
     truck = FreightAgent(
@@ -97,13 +95,8 @@ def main() -> None:
     instance.solution.validate_solution_feasibility()
 
     print(f"Generated scenario: {instance.scenario.spec.name}")
-    fleet_default_sig = DrivingCycle.cadc_freight().signature()
     for a_name, agent in instance.scenario.agents.items():
-        cycle_note = (
-            "fleet default (cadc_freight)"
-            if agent.driving_cycle.signature() == fleet_default_sig
-            else "own custom cycle"
-        )
+        cycle_note = "of the instance (WLTC)" if agent.driving_cycle is None else "own"
         print(
             f"  {a_name}: depot={agent.depot_name}, "
             f"capacity={agent.load_model.max_load:.0f} kg, "

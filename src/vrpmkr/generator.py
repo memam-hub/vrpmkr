@@ -27,15 +27,15 @@ from .core import (
     ChargingStation,
     DepotNode,
     FreightRequest,
-    PassengerAgent,
     PassengerRequest,
     RequestKind,
     Validator,
 )
+from .driving_cycles import DrivingCycle, DrivingProfile, TrafficLevel
 from .instance import (
     ProblemInstance,
 )
-from .network import DrivingCycle, Network
+from .network import Network
 from .recipe import (
     InstanceRecipe,
     RecipeError,
@@ -470,6 +470,7 @@ class InstanceMaker:
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
         streets: StreetMap | None = None,
+        traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> ProblemInstance:
         """
         Generate one reproducible instance; a scenario and its heuristic solution.
@@ -511,18 +512,17 @@ class InstanceMaker:
                 ChargingStation kind. Use InstanceMaker.link_agent_stations (or
                 set agent.compatible_station_kinds directly) to restrict which
                 agents can use which station kinds.
-            driving_cycle: Optional. driving cycle override, applied to every agent
-                in the instance. Defaults to DrivingCycle.cadc_urban() for DARP-like
-                DrivingCycle.cadc_freight() for VRP-like contexts.
+            driving_cycle: Optional. Driving cycle of all agents that do not have their
+                own (see BaseAgent.driving_cycle). Defaults to DrivingCycle.wltc().
             limits: Optional. Hard limits on delay and ride time. Defaults to
                 ScenarioLimits.default(context): up to 15 min of delay for DARP, and
                 soft time windows without a limit for freight. For hard time windows,
                 use ScenarioLimits(max_delay_min=0.0).
             streets: Optional. Street map. All locations are then on its streets, and
-                every agent takes the fastest route for its top speed (see
-                BaseAgent.max_speed_km_h). By default, agents travel in straight lines,
-                at the speeds of their driving cycle. Cannot be combined with
-                driving_cycle, and only with type RANDOM so far.
+                every agent takes its fastest route. By default, agents travel in
+                straight lines. Only supports type RANDOM so far.
+            traffic: Optional. Traffic level. In light traffic, agents use the next
+                faster phase of their driving cycle.
 
         Returns:
             ProblemInstance: The generated instance (scenario and heuristic solution).
@@ -545,11 +545,9 @@ class InstanceMaker:
         seed = self.seed if seed is None else seed
         if seed is None:
             raise ValueError("A seed must be provided for reproducible generation.")
-        if streets is not None:
-            if driving_cycle is not None:
-                raise ValueError("driving_cycle has no effect on a street map")
-            if type != ScenarioType.RANDOM:
-                raise ValueError(f"type {type} is not supported on a street map yet")
+        if streets is not None and type != ScenarioType.RANDOM:
+            raise ValueError(f"type {type} is not supported on a street map yet")
+        traffic = TrafficLevel(traffic)
         self._streets = streets
         spec = ScenarioSpec(
             size=size,
@@ -571,6 +569,7 @@ class InstanceMaker:
             driving_cycle,
             limits,
             streets,
+            traffic,
         )
         last_error = ""
         for attempt in range(max_attempts):
@@ -592,8 +591,9 @@ class InstanceMaker:
                     nr_depots,
                     agent_pool,
                     station_pool,
-                    driving_cycle,
+                    driving_cycle or DrivingCycle.wltc(),
                     limits,
+                    traffic,
                 )
             except (
                 InstanceGenerationError,
@@ -627,6 +627,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
+        traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> list[dict[str, Any]]:
         """
         Generate a balanced scenario suite for a single problem context.
@@ -654,8 +655,9 @@ class InstanceMaker:
             nr_depots: Number of depots per generated scenario.
             agent_pool: Optional list of (agent_template, depot_name) pairs to sample
                 agents from; see generate_one.
-            driving_cycle: Optional speed profile override; see generate_one.
+            driving_cycle: Optional driving cycle; see generate_one.
             limits: Optional hard limits on delay and ride time; see generate_one.
+            traffic: Optional traffic level; see generate_one.
 
         Returns:
             list[dict[str, Any]]: Manifest rows, one per generated scenario.
@@ -706,6 +708,7 @@ class InstanceMaker:
                     agent_pool=agent_pool,
                     station_pool=station_pool,
                     driving_cycle=driving_cycle,
+                    traffic=traffic,
                     limits=limits,
                 )
                 generation_time_s = time.perf_counter() - t0
@@ -858,6 +861,7 @@ class InstanceMaker:
         driving_cycle: DrivingCycle | None,
         limits: ScenarioLimits,
         streets: StreetMap | None,
+        traffic: TrafficLevel,
     ) -> dict[str, Any]:
         """
         Collect what the result of generate_one depends on: its arguments, and the
@@ -889,6 +893,7 @@ class InstanceMaker:
                 None if driving_cycle is None else driving_cycle.to_dict()
             ),
             "streets": None if streets is None else streets.to_dict(),
+            "traffic": traffic,
             "limits": limits.to_dict(),
             "count_ranges": (
                 None
@@ -924,8 +929,9 @@ class InstanceMaker:
         nr_depots: int,
         agent_pool: list[tuple[BaseAgent, str]] | None,
         station_pool: list[BaseStation] | None,
-        driving_cycle: DrivingCycle | None,
+        driving_cycle: DrivingCycle,
         limits: ScenarioLimits,
+        traffic: TrafficLevel,
     ) -> ProblemInstance:
         """
         Build one instance (scenario) candidate with its constructive solution.
@@ -941,7 +947,6 @@ class InstanceMaker:
         at every fleet size in-between.
         """
         cfg = PROBLEM_CONTEXT_CONFIG[spec.context]
-        driving_cycle = driving_cycle or self._default_driving_cycle(spec.context)
         if spec.type is None or spec.arrival is None or spec.timing is None:
             raise ValueError("an imported scenario has no settings to generate from")
         counts = self._sample_counts(spec.size, spec.context, custom_counts)
@@ -964,6 +969,7 @@ class InstanceMaker:
             reference_max_load,
             agent_pool,
             depots,
+            traffic,
         )
 
         def _try_build(nr_agents: int) -> tuple[ProblemInstance | None, str]:
@@ -994,8 +1000,9 @@ class InstanceMaker:
                 stations,
                 depots,
                 nr_duplicates,
-                driving_cycle if self._streets is None else None,
+                driving_cycle,
                 self._streets,
+                traffic,
             )
             generation_data = spec.to_dict() | {
                 "context": str(spec.context),
@@ -1128,13 +1135,6 @@ class InstanceMaker:
         return best_instance
 
     @staticmethod
-    def _default_driving_cycle(context: ProblemContext) -> DrivingCycle:
-        """Default driving cycle for a context: CADC_urban or CADC_freight."""
-        if PROBLEM_CONTEXT_CONFIG[context].agent_cls is PassengerAgent:
-            return DrivingCycle.cadc_urban()
-        return DrivingCycle.cadc_freight()
-
-    @staticmethod
     def _validate_agent_pool(
         agent_pool: list[tuple[BaseAgent, str]],
         depots: dict[str, DepotNode],
@@ -1263,6 +1263,7 @@ class InstanceMaker:
         reference_max_load: float | None = None,
         agent_pool: list[tuple[BaseAgent, str]] | None = None,
         depots: dict[str, DepotNode] | None = None,
+        traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> Mapping[str, AnyRequest]:
         """
         Generate a group of requests for the given context, balanced-cycling over
@@ -1280,9 +1281,9 @@ class InstanceMaker:
                 or the context's default agent preset's max_load if no pool is
                 given. Defaults to a fresh default-preset agent's max_load.
             agent_pool: Optional. The time windows leave enough time for the slowest
-                agent of the pool on each trip. Without a pool, they are based on the
-                given driving cycle or, on a street map, on the speed limits.
+                agent of the pool on each trip. Defaults to the built-in agent.
             depots: The depots. Only needed on a street map.
+            traffic: Traffic level.
         """
         Validator.is_positive("nr_gen", nr_gen)
         arrival = ScenarioArrival(arrival)
@@ -1290,10 +1291,19 @@ class InstanceMaker:
         cfg = PROBLEM_CONTEXT_CONFIG[context]
         # every agent can reach the first request in time from any depot, and be back at
         # any depot after the last one before the working day ends
-        trip_time = self._slowest_trip_time(driving_cycle, agent_pool)
-        longest_there, longest_back = self._longest_trips_min(
-            trip_time, agent_pool, depots
+        agents = (
+            [cfg.agent_cls(location=(0.0, 0.0), node_idx=0)]
+            if agent_pool is None
+            else [agent for agent, _ in agent_pool]
         )
+        profiles = {
+            DrivingProfile(
+                agent.driving_cycle or driving_cycle, agent.max_speed_km_h, traffic
+            )
+            for agent in agents
+        }
+        trip_time = self._slowest_trip_time(profiles)
+        longest_there, longest_back = self._longest_trips_min(profiles, depots)
         service_end = self.WORKDAY_MIN[cfg.request_cls.KIND] - longest_back
         latest_start = service_end - self.LATEST_START_BUFFER_MIN
         if latest_start <= longest_there:
@@ -1374,55 +1384,32 @@ class InstanceMaker:
         scale = min(1.0, (latest - earliest) / max(e_starts))
         return [float(math.floor(earliest + e * scale)) for e in e_starts]
 
-    def _top_speed(
-        self, agent_pool: list[tuple[BaseAgent, str]] | None
-    ) -> float | None:
-        """Top speed (km/h) of the slowest agent on a street map; None = no limit."""
-        speeds = [agent.max_speed_km_h for agent, _ in agent_pool or []]
-        return min((v for v in speeds if v is not None), default=None)
-
     def _slowest_trip_time(
-        self,
-        driving_cycle: DrivingCycle,
-        agent_pool: list[tuple[BaseAgent, str]] | None,
+        self, profiles: set[DrivingProfile]
     ) -> Callable[[Point, Point], float]:
         """
-        Return a function for the travel time (min) between two locations that every
-        agent of the pool can meet. Without a pool, it follows the driving cycle or the
-        speed limits.
+        Return a function for the travel time (min) between two locations that agents
+        with any of the profiles can meet.
         """
         if (streets := self._streets) is not None:
-            top_speed = self._top_speed(agent_pool)
-            return lambda a, b: sum(
-                t for _, t in streets.route(a, b, top_speed).segments
-            )
-        cycles = {
-            cycle.signature(): cycle
-            for cycle in (
-                [agent.driving_cycle or driving_cycle for agent, _ in agent_pool]
-                if agent_pool
-                else [driving_cycle]
-            )
-        }.values()
-        return lambda a, b: max(c.time_from_dist(math.dist(a, b)) for c in cycles)
+            return lambda a, b: max(streets.route(a, b, p).time_min for p in profiles)
+        return lambda a, b: max(
+            sum(t for _, t in p.segments(math.dist(a, b))) for p in profiles
+        )
 
     def _longest_trips_min(
-        self,
-        trip_time: Callable[[Point, Point], float],
-        agent_pool: list[tuple[BaseAgent, str]] | None,
-        depots: dict[str, DepotNode] | None,
+        self, profiles: set[DrivingProfile], depots: dict[str, DepotNode] | None
     ) -> tuple[float, float]:
         """
         Upper limits for the travel time (min) from the depots to any request, and back.
         On the grid, both are the time from corner to corner.
         """
         if self._streets is not None:
-            return self._streets.longest_trips_min(
-                [depot.location for depot in (depots or {}).values()],
-                self._top_speed(agent_pool),
-            )
+            places = [depot.location for depot in (depots or {}).values()]
+            limits = [self._streets.longest_trips_min(places, p) for p in profiles]
+            return max(there for there, _ in limits), max(back for _, back in limits)
         side = float(self._nr_blocks * self.BLOCK_SIZE)
-        longest = trip_time((0.0, 0.0), (side, side))
+        longest = self._slowest_trip_time(profiles)((0.0, 0.0), (side, side))
         return longest, longest
 
     def _sample_tw_class(self, timing: ScenarioTiming) -> RequestTimeWindowClass:

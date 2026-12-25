@@ -46,21 +46,21 @@ runnable quickstart.
   linearized, load-aware battery discharge model (aerodynamic drag, rolling
   resistance, drivetrain efficiency, regenerative braking) and configurable
   charging model.
-- **Configurable driving cycles.** `DrivingCycle.cadc_urban()` (CADC-based,
-  passenger cars; the network-wide nominal default for DARP instances),
-  `DrivingCycle.cadc_freight()` (CADC-based, freight; `FreightAgent`'s own
-  default), or `DrivingCycle.constant(speed_m_s)` for simpler scenarios.
-  If needed, a specific agent can be linked to its own uniquely-defined
-  cycle (`agent.driving_cycle = ...`), overriding the network's nominal one
-  (cf. `examples/07_driving_cycles.py`). With an `agent_pool`, the time windows of
-  the requests suit its slowest agent.
+- **Realistic driving speeds.** All agents drive by the WLTC (`DrivingCycle.wltc()`), the
+  test cycle for cars and vans, including the time they stand still. Its four phases range
+  from slow side streets (19 km/h on average) to highways (92 km/h). Straight-line trips
+  count as city trips: the longer, the more on main roads. Set another cycle for an
+  instance (`generate_one(driving_cycle=...)`) or an agent (`agent.driving_cycle`), a top
+  speed per agent (`max_speed_km_h`, 80 km/h for `FreightAgent`), and dense or light
+  traffic (`generate_one(traffic=...)`). See `examples/07_driving_cycles.py`. With an
+  `agent_pool`, the time windows of the requests suit its slowest agent.
 - **Street maps.** By default, agents travel in straight lines. With
   `generate_one(..., streets=StreetMap(...))`, all locations are on the streets of the
-  map, and every agent takes the fastest route for its own top speed
-  (`max_speed_km_h`), respecting speed limits and one-way streets. Distances, travel
-  times, energy use, costs, and plots follow these routes. So far, you have to define the
-  map yourself, agents drive at the speed limit instead of a driving cycle, and only the
-  type `RANDOM` is supported. See `examples/15_street_routes.py`.
+  map, and every agent takes its own fastest route, respecting one-way streets. The kind
+  of road selects the phase of the driving cycle, and the speed limit caps it. Distances,
+  travel times, energy use, costs, and plots follow these routes. So far, you have to
+  define the map yourself, and only the type `RANDOM` is supported. See
+  `examples/15_street_routes.py`.
 - **Hard limits per agent.** `max_shift_h` (default: 8h for passenger and 10h for
   freight agents) limits the total elapsed time after leaving the depot, including
   waiting and charging. Agents can leave later to start their shift just in time.
@@ -291,13 +291,9 @@ directly on the following:
   *Transportation Research Part B: Methodological*, *103*, 87--110.
   https://doi.org/10.1016/j.trb.2017.02.004 -- the piecewise charging-curve
   approach this project's `EnergyChargingModel` follows.
-- Barlow, T. J., Latham, S., McCrae, I. S., & Boulter, P. G. (2009). A
-  reference book of driving cycles for use in the measurement of road
-  vehicle emissions (PPR354). *TRL Limited*.
-  https://assets.publishing.service.gov.uk/media/5a7984f440f0b642860d8c2d/ppr-354.pdf
-  -- the source for deriving the Common Artemis Driving Cycle (CADC)
-  parameters for the different transportation agents (passenger and
-  freight) in urban settings.
+- United Nations Economic Commission for Europe (2014). *Global technical regulation No.
+  15: Worldwide harmonized Light vehicles Test Procedure*. -- the speeds of the WLTC,
+  class 3b, taken from the package [`wltp`](https://pypi.org/project/wltp/).
 - Xu, W., Zhang, C., Cheng, M., & Huang, Y. (2022). Electric vehicle routing
   problem with simultaneous pickup and delivery: Mathematical modeling and
   adaptive large neighborhood search heuristic method. *Energies*, *15(23)*,

@@ -28,9 +28,10 @@ from .core import (
     PowerUnit,
     TimeUnit,
 )
+from .driving_cycles import DrivingCycle
 from .generator import InstanceGenerationError, InstanceMaker
 from .instance import ProblemInstance
-from .network import DrivingCycle, Network, NodeName
+from .network import Network, NodeName
 from .scenario import ProblemScenario, ScenarioLimits
 from .solution import SolutionGenerationError
 from .spec import ProblemContext, ScenarioSize, ScenarioSpec
