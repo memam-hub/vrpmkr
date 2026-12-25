@@ -41,6 +41,8 @@ class TownStyle:
         side_m: Side length of the square map.
         street_spacing_m: Distance between side streets.
         center_spacing_m: Distance between side streets in the center.
+        block_aspect: Length of a block relative to its width. The distances above are the
+            width.
         main_spacing_m: Distance between main roads.
         has_square: Whether main roads and side streets surround a central square in
             rings. Otherwise, they form a grid.
@@ -71,6 +73,7 @@ class TownStyle:
     street_spacing_m: float
     center_spacing_m: float
     main_spacing_m: float
+    block_aspect: float
     has_square: bool
     nr_districts: int
     irregularity: float
@@ -98,6 +101,7 @@ class TownStyle:
             Validator.is_positive(name, getattr(self, name))
         for name in ("four_way_share", "dead_end_share", "one_way_share"):
             Validator.is_between(name, getattr(self, name), 0.0, 1.0)
+        Validator.is_between("block_aspect", self.block_aspect, 1.0, 4.0)
         Validator.is_non_negative("nr_districts", self.nr_districts)
         Validator.is_non_negative("irregularity", self.irregularity)
         Validator.is_between("winding", self.winding, 0.0, 0.2)
@@ -122,14 +126,15 @@ class TownStyle:
         """A large city with a street grid, such as Chicago (12 x 12 km)."""
         return cls(
             side_m=12_000.0,
-            street_spacing_m=95.0,
-            center_spacing_m=85.0,
+            street_spacing_m=68.0,
+            center_spacing_m=62.0,
+            block_aspect=3.1,
             main_spacing_m=800.0,
             has_square=False,
             nr_districts=3,
             irregularity=0.0,
             winding=0.0,
-            four_way_share=0.52,
+            four_way_share=0.5,
             dead_end_share=0.05,
             one_way_share=0.3,
             center_radius_m=2_500.0,
@@ -142,14 +147,15 @@ class TownStyle:
         return cls(
             side_m=10_000.0,
             street_spacing_m=85.0,
-            center_spacing_m=65.0,
+            center_spacing_m=60.0,
+            block_aspect=1.4,
             main_spacing_m=750.0,
             has_square=True,
             nr_districts=7,
             irregularity=0.5,
-            winding=0.13,
-            four_way_share=0.2,
-            dead_end_share=0.11,
+            winding=0.2,
+            four_way_share=0.265,
+            dead_end_share=0.075,
             one_way_share=0.4,
             center_radius_m=1_800.0,
             has_lanes=True,
@@ -161,14 +167,15 @@ class TownStyle:
         return cls(
             side_m=8_000.0,
             street_spacing_m=95.0,
-            center_spacing_m=75.0,
+            center_spacing_m=42.0,
+            block_aspect=1.5,
             main_spacing_m=700.0,
             has_square=True,
             nr_districts=0,
             irregularity=0.4,
-            winding=0.1,
-            four_way_share=0.24,
-            dead_end_share=0.18,
+            winding=0.2,
+            four_way_share=0.13,
+            dead_end_share=0.24,
             one_way_share=0.0,
             center_radius_m=700.0,
             town_radius_m=1_150.0,
@@ -265,6 +272,9 @@ class _Town:
         self.villages: list[Point] = []
         self.built_up: np.ndarray | None = None
         self.junctions: list[Point] = []
+        # places without, or with only a few side streets, and their radius
+        self.parks: list[tuple[Point, float]] = []
+        self.industry: list[tuple[Point, float]] = []
 
     # --- fields ----------------------------------------------------------------------
 
@@ -578,6 +588,36 @@ class _Town:
                 kept.append(point)
         return kept
 
+    def _place_parks_and_industry(self) -> None:
+        """
+        Choose places for parks, and for industry: at the edge of the town, with access to
+        a main road.
+        """
+        style, rng = self.style, self.rng
+        reach = style.town_radius_m or self.side / 2
+        for _ in range(max(1, round(math.pi * reach**2 / 6.0e6))):
+            for _ in range(100):
+                spot = _rounded(
+                    rng.uniform(0.0, self.side), rng.uniform(0.0, self.side)
+                )
+                away = math.dist(spot, self.center)
+                if self._is_built_up(spot) and away > 0.2 * reach:
+                    self.parks.append((spot, rng.uniform(0.04, 0.08) * reach))
+                    break
+        outside = [
+            point
+            for line in self.lines
+            if line.kind == _MAIN
+            for point in line.points
+            if self._is_built_up(point)
+            and 0.6 * reach < math.dist(point, self.center) <= reach
+        ]
+        if not outside:
+            raise TownGenerationError("no space for industry at a main road")
+        for _ in range(1 if style.town_radius_m else 3):
+            radius = max(300.0, rng.uniform(0.12, 0.2) * reach)
+            self.industry.append((rng.choice(outside), radius))
+
     # --- traced roads ----------------------------------------------------------------
 
     def _trace_streets(
@@ -593,19 +633,28 @@ class _Town:
             seeds: Where to start. Further streets start next to the ones already there.
         """
         shortest = 1.0 if kind == _MAIN else 1.6
+        spacings = [
+            spacing,
+            spacing * (self.style.block_aspect if kind == _SIDE else 1),
+        ]
         blocked = [np.zeros((self.n, self.n), dtype=bool) for _ in range(2)]
         if self.built_up is not None:
             blocked = [~self.built_up for _ in range(2)]
         if self.style.has_square:  # its first ring road is not too close
             free = 70.0 if kind == _SIDE else 0.45 * self.style.main_spacing_m
             blocked = [b | (self._distance_to(self.center) < free) for b in blocked]
+        if kind == _SIDE:
+            for spot, radius in self.parks:
+                blocked = [b | (self._distance_to(spot) < radius) for b in blocked]
         masks: dict[int, np.ndarray] = {}
 
         def _block(family: int, points: list[Point]) -> None:
             """Keep other streets of the family away."""
             for i, j in dict.fromkeys(map(self._index, points)):
                 r = round(
-                    float(spacing[i, j]) * (0.6 if kind == _MAIN else 0.72) / _CELL_M
+                    float(spacings[family][i, j])
+                    * (0.6 if kind == _MAIN else 0.72)
+                    / _CELL_M
                 )
                 if r not in masks:
                     q = np.arange(-r, r + 1)
@@ -619,18 +668,23 @@ class _Town:
 
         def _offer(family: int, points: list[Point]) -> None:
             """Start further streets next to and across a street."""
-            passed = 0.0
+            since_across = since_beside = 0.0
             for a, b in itertools.pairwise(points):
                 length = math.dist(a, b)
                 if length == 0.0:
                     continue
-                passed += length
-                gap = float(spacing[self._index(a)])
-                if passed >= gap:
-                    passed = 0.0
-                    ux, uy = _heading(a, b)
+                since_across += length
+                since_beside += length
+                beside, across = (
+                    float(spacings[f][self._index(a)]) for f in (family, 1 - family)
+                )
+                if since_across >= across:
+                    since_across = 0.0
                     queue.append((1 - family, a))
-                    for side in (gap, -gap):
+                if since_beside >= beside:
+                    since_beside = 0.0
+                    ux, uy = _heading(a, b)
+                    for side in (beside, -beside):
                         queue.append((family, (a[0] - side * uy, a[1] + side * ux)))
 
         for line in self.lines:
@@ -657,9 +711,10 @@ class _Town:
             if not self._contains(seed) or blocked[family][self._index(seed)]:
                 continue
             points = self._trace(
-                _rounded(*seed), family, kind, blocked[family], spacing
+                _rounded(*seed), family, kind, blocked[family], spacings[family]
             )
-            if len(points) * _STEP_M < shortest * float(spacing[self._index(seed)]):
+            across = float(spacings[1 - family][self._index(seed)])
+            if len(points) * _STEP_M < shortest * across:
                 continue
             self.lines.append(_Line(family, kind, points))
             _block(family, points)
@@ -809,6 +864,9 @@ class _Town:
         self.spacing = style.center_spacing_m + (
             style.street_spacing_m - style.center_spacing_m
         ) * np.clip(away, 0.0, 1.0)
+        self._place_parks_and_industry()
+        for spot, radius in self.industry:  # large plots
+            self.spacing[self._distance_to(spot) < radius] *= 1.8
         self._trace_streets(_SIDE, self.spacing, [])
         nodes, edges = self._split_lines()
         edges = self._without_stubs(nodes, edges)
@@ -845,7 +903,9 @@ class _Town:
             if line.kind == _SIDE and points[0] != points[-1]:
                 for _ in range(2):
                     ux, uy = _heading(points[-2], points[-1])
-                    reach = 0.95 * self._spacing_at(points[-1])
+                    # the streets across are as far apart as blocks are long, or wide
+                    across = self.style.block_aspect if line.family == 0 else 1.0
+                    reach = 0.95 * across * self._spacing_at(points[-1])
                     x, y = points[-1]
                     points = [*points, (x + ux * reach, y + uy * reach)][::-1]
                 added[len(starts)] = True
@@ -977,16 +1037,19 @@ class _Town:
         largest = max(sizes, key=lambda g: (sizes[g], -g))
         edges = {e: p for e, p in edges.items() if groups.of(e[0]) == largest}
 
-        # streets that are not needed to keep all crossings connected
-        chains = _chains(edges)
-        self.rng.shuffle(chains)
-        chains.sort(key=lambda chain: -min(edges[e].kind for e in chain))
+        # streets that are not needed to keep all crossings connected; long ones are left
+        # out more often, as in real cities, where most streets between crossings are short
+        def _rank(chain: list[tuple[int, int]]) -> tuple[int, float]:
+            length = sum(math.dist(nodes[a], nodes[b]) for a, b in chain)
+            return -min(edges[e].kind for e in chain), length * self.rng.uniform(0.6, 1)
+
+        chains = sorted(_chains(edges), key=_rank)
         groups = _Groups()
         spare = [
             (chain, _ends(chain))
             for chain in chains
             if not groups.join(*_ends(chain)) and edges[chain[0]].kind == _SIDE
-        ]
+        ][::-1]
         degree = Counter(node for edge in edges for node in edge)
         count = Counter(degree.values())
 
@@ -1096,8 +1159,11 @@ class _Town:
     def _bent(self, a: Point, b: Point) -> list[Point]:
         """Give a straight side street a bend in the middle."""
         offset = self.rng.gauss(0.0, 1.0) * self.style.winding
-        offset = min(0.25, max(-0.25, offset))
-        if abs(offset) < 0.03 or math.dist(a, b) < 40.0:
+        length = math.dist(a, b)
+        # not so far that it could meet a street next to it
+        most = min(0.25, 0.25 * self._spacing_at(a) / length)
+        offset = min(most, max(-most, offset))
+        if abs(offset) < 0.03 or length < 40.0:
             return [a, b]
         dx, dy = b[0] - a[0], b[1] - a[1]
         x, y = (a[0] + b[0]) / 2 - offset * dy, (a[1] + b[1]) / 2 + offset * dx
@@ -1157,8 +1223,10 @@ class _Town:
             if is_one_way and chain[0][0] != path[0]:
                 path = path[::-1]
             points = [nodes[i] for i in path]
-            if edges[chain[0]].kind == _SIDE and len(points) == 2:
-                points = self._bent(*points)
+            if edges[chain[0]].kind == _SIDE:
+                points = _without_straight_points(points)
+                if len(points) == 2:
+                    points = self._bent(*points)
             middle = points[len(points) // 2]
             demand = 0.0 if road == RoadClass.HIGHWAY else self._demand(middle)
             for node in (path[0], path[-1]):
@@ -1212,37 +1280,26 @@ class _Town:
                 # offices in the center of a grid city, homes above shops in an old one
                 share = 0.25 if style.has_square else 0.7
                 use = LandUse.COMMERCIAL if rng.random() < share else LandUse.MIXED
-            elif on_main_road and trade > 0.3:
+            elif on_main_road and trade > 0.4:
                 use = LandUse.COMMERCIAL
-            elif (on_main_road and trade > -0.1) or (away < 1.0 and rng.random() < 0.4):
+            elif (on_main_road and trade > 0.1) or (away < 1.0 and rng.random() < 0.4):
                 use = LandUse.MIXED
             uses.append(use)
 
-        def _spread_use(use: LandUse, spot: Point, radius: float) -> None:
-            for k, middle in enumerate(middles):
-                if built_up[k] and math.dist(middle, spot) < radius:
-                    uses[k] = use
-
-        built = [k for k, is_built_up in enumerate(built_up) if is_built_up]
-        if not built:
-            raise TownGenerationError("no blocks between the streets")
-        reach = style.town_radius_m or self.side / 2
-        for _ in range(max(1, round(math.pi * reach**2 / 6.0e6))):
-            park = middles[rng.choice(built)]
-            if math.dist(park, self.center) > 0.2 * reach:
-                _spread_use(LandUse.OPEN_SPACE, park, rng.uniform(0.04, 0.08) * reach)
-        # industry at the edge of the town, with access to a main road
-        outside = [
-            k
-            for k in built
-            if is_main[k] and 0.6 * reach < math.dist(middles[k], self.center) <= reach
-        ]
-        if not outside:
-            raise TownGenerationError("no space for industry at a main road")
-        for _ in range(1 if style.town_radius_m else 3):
-            spot = middles[rng.choice(outside)]
-            radius = max(300.0, rng.uniform(0.12, 0.2) * reach)
-            _spread_use(LandUse.INDUSTRIAL, spot, radius)
+        for use, places in (
+            (LandUse.OPEN_SPACE, self.parks),
+            (LandUse.INDUSTRIAL, self.industry),
+        ):
+            for spot, radius in places:
+                for k, middle in enumerate(middles):
+                    if built_up[k] and math.dist(middle, spot) < radius:
+                        uses[k] = use
+        at_main_road = [k for k in range(len(blocks)) if is_main[k] and built_up[k]]
+        if not at_main_road:
+            raise TownGenerationError("no blocks at a main road")
+        for spot, _ in self.industry:  # its plots can be larger than the radius
+            nearest = min(at_main_road, key=lambda k: math.dist(middles[k], spot))
+            uses[nearest] = LandUse.INDUSTRIAL
 
         left: dict[int, LandUse] = {}
         right: dict[int, LandUse] = {}

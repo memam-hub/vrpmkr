@@ -33,6 +33,6 @@ coverage.xml
 # Generated instance/example output (figures, JSON exports, suite manifests)
 examples/output/
 figures/
-data/
+/data/
 vrpmkr_suite/
 benchmarks/output/
