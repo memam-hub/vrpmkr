@@ -74,6 +74,6 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 warn_return_any = true
 
-[[tool.mypy.overrides]]  # only needed by scripts/measure_reference_cities.py
-module = ["networkx", "osmnx"]
+[[tool.mypy.overrides]]  # only needed by the scripts for the reference places
+module = ["networkx", "osmnx", "rasterio.*", "scipy.*", "shapely"]
 ignore_missing_imports = true

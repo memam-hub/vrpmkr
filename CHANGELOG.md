@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `TownStyle.block_aspect`: length of a block relative to its width.
 - `scripts/measure_reference_cities.py` measures the streets of real cities with
   OpenStreetMap data. The results are the targets for the generated towns.
+- `scripts/collect_reference_data.py` collects the streets and land cover of real places,
+  and `scripts/measure_streets.py` measures them and generated towns in the same way:
+  connectivity, layout, blocks, kinds of roads, and detours of trips. The results for 20
+  places are in `tests/data/street_measures.csv`.
 - Land use: every block of a generated town is residential, mixed, commercial, industrial,
   public, open space, or farmland (`LandUse`, `Street.left`, `Street.right`,
   `StreetMap.blocks()`). It decides where rides start and end, where freight is picked up
