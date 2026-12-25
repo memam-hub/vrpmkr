@@ -6,7 +6,14 @@ import random
 import numpy as np
 import pytest
 
-from vrpmkr import DrivingCycle, DrivingProfile, RoadClass, Street, StreetMap
+from vrpmkr import (
+    DrivingCycle,
+    DrivingProfile,
+    RoadClass,
+    Street,
+    StreetMap,
+    StreetPosition,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -152,7 +159,7 @@ class TestRoutes:
     def test_no_trip_is_longer_than_the_upper_limit(self, town, top_speed) -> None:
         depot, profile = (4000.0, 0.0), _at_limit(top_speed)
         there, back = town.longest_trips_min([depot], profile)
-        stops = [town.point_at(i / 50) for i in range(51)]
+        stops = [town.sampler(town.demand)(i / 50) for i in range(51)]
         longest_there = max(_minutes(town.route(depot, p, profile)) for p in stops)
         longest_back = max(_minutes(town.route(p, depot, profile)) for p in stops)
         # at most one street longer (12 min)
@@ -169,9 +176,16 @@ class TestPlaces:
         x, y = town.snap((3000.0, 3900.0))
         assert (x, y) == pytest.approx((3000.0, 6000.0))
 
-    def test_point_at_covers_all_streets_that_allow_stops(self, town) -> None:
-        points = [town.point_at(share) for share in (0.0, 0.125, 0.5, 0.875, 1.0)]
+    def test_sampler_covers_all_streets_that_allow_stops(self, town) -> None:
+        place = town.sampler(town.demand)
+        points = [place(share) for share in (0.0, 0.125, 0.5, 0.875, 1.0)]
         assert points == [A, (3000.0, 0.0), C, (0.0, 3000.0), A]
+
+    def test_sampler_follows_the_weights(self, town) -> None:
+        place = town.sampler(np.array([0.0, 1.0, 0.0, 3.0, 0.0, 0.0]))
+        assert place(0.125) == pytest.approx((6000.0, 3000.0))
+        assert place(0.625) == pytest.approx((0.0, 3000.0))
+        assert place(1.0) == pytest.approx(A)
 
 
 class TestInvalidMaps:
@@ -198,3 +212,51 @@ class TestInvalidMaps:
 
 def test_dict_round_trip(town) -> None:
     assert StreetMap.from_dict(town.to_dict()) == town
+
+
+class TestBends:
+    """A winding street from (0, 0) over (300, 400) and (300, 1000) to (1000, 1000)."""
+
+    @pytest.fixture
+    def winding(self) -> StreetMap:
+        bends = ((300.0, 400.0), (300.0, 1000.0))
+        return StreetMap(
+            [(0.0, 0.0), (1000.0, 1000.0), (2000.0, 1000.0)],
+            [
+                Street(0, 1, 36.0, demand=2.0, bends=bends),
+                Street(1, 2, 36.0, demand=0.5),
+            ],
+        )
+
+    def test_routes_follow_the_bends(self, winding) -> None:
+        route = winding.route((150.0, 200.0), (1500.0, 1000.0), _at_limit())
+        assert route.distance_m == pytest.approx(250 + 600 + 700 + 500)
+        assert route.points == [
+            pytest.approx((150.0, 200.0)),
+            (300.0, 400.0),
+            (300.0, 1000.0),
+            (1000.0, 1000.0),
+            pytest.approx((1500.0, 1000.0)),
+        ]
+        back = winding.route((1500.0, 1000.0), (150.0, 200.0), _at_limit())
+        assert back.points == route.points[::-1]
+
+    def test_part_of_a_street(self, winding) -> None:
+        route = winding.route((300.0, 900.0), (240.0, 320.0), _at_limit())
+        assert route.distance_m == pytest.approx(500 + 100)
+        assert route.points == [
+            pytest.approx((300.0, 900.0)),
+            (300.0, 400.0),
+            pytest.approx((240.0, 320.0)),
+        ]
+
+    def test_positions_survive_a_round_trip(self, winding) -> None:
+        for share in (0.0, 0.2, 500 / 1800, 0.7, 1.0):
+            point = winding.coordinates(StreetPosition(0, share))
+            assert winding.locate(point) == (0, pytest.approx(share))
+
+    def test_demand_counts_the_length(self, winding) -> None:
+        assert list(winding.demand) == pytest.approx([2.0 * 1800, 0.5 * 1000])
+
+    def test_dict_round_trip(self, winding) -> None:
+        assert StreetMap.from_dict(winding.to_dict()) == winding

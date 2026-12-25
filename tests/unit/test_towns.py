@@ -1,0 +1,296 @@
+"""Unit tests: generated towns."""
+
+import json
+import math
+import os
+import statistics
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from dataclasses import replace
+
+import pytest
+
+from vrpmkr import RoadClass, StreetMap, TownGenerationError, TownStyle
+from vrpmkr.towns import _Town
+
+STYLES = {
+    "grid_city": TownStyle.grid_city(),
+    "old_town": TownStyle.old_town(),
+    "small_town": TownStyle.small_town(),
+}
+# Smallest and largest mean for each town, from Boeing (2019) for Chicago, Manhattan, and
+# Detroit (grid city), and Vienna, Munich, Paris, and Rome (old town), and from Boeing
+# (2020) for US towns: mean minus and plus one standard deviation (small town). The
+# streets of the grid city are straighter than in reality (1.01 to 1.02).
+TARGETS = {
+    "grid_city": {
+        "streets_per_node": (3.3, 3.5),
+        "dead_ends": (0.03, 0.07),
+        "four_way": (0.48, 0.57),
+        "median_length": (82.0, 105.0),
+        "grid_order": (0.58, 0.90),
+        "circuity": (1.0, 1.02),
+    },
+    "old_town": {
+        "streets_per_node": (2.8, 3.1),
+        "dead_ends": (0.05, 0.16),
+        "four_way": (0.15, 0.24),
+        "median_length": (72.0, 96.0),
+        "grid_order": (0.0, 0.08),
+        "circuity": (1.02, 1.07),
+    },
+    "small_town": {
+        "streets_per_node": (2.6, 3.1),
+        "dead_ends": (0.10, 0.29),
+        "four_way": (0.11, 0.37),
+    },
+}
+
+
+def statistics_of(town: StreetMap) -> dict[str, float]:
+    """
+    Indicators of Boeing (2019) for the streets in towns and villages: on the undirected
+    graph of crossings and dead ends, without places where only the kind of road changes.
+    """
+    around = defaultdict(list)
+    for i, s in enumerate(town.streets):
+        around[s.start].append(i)
+        around[s.end].append(i)
+    nodes = {node for node, at in around.items() if len(at) != 2}
+    streets, seen = [], set()
+    for node in nodes:
+        for i in around[node]:
+            if i in seen:
+                continue
+            here, length = node, 0.0
+            while True:
+                seen.add(i)
+                length += float(town.lengths[i])
+                here = town.streets[i].start + town.streets[i].end - here
+                if here in nodes:
+                    break
+                i = next(j for j in around[here] if j != i)
+            streets.append((node, here, length))
+    outside = (RoadClass.COUNTRY_ROAD, RoadClass.HIGHWAY)
+    inside = {
+        node
+        for node in nodes
+        if any(town.streets[i].road not in outside for i in around[node])
+    }
+    streets = [s for s in streets if s[0] in inside or s[1] in inside]
+    degree = [len(around[node]) for node in inside]
+    directions, direct = [0] * 36, 0.0
+    for a, b, _ in streets:
+        if a != b:
+            (x0, y0), (x1, y1) = town.crossings[a], town.crossings[b]
+            direct += math.dist((x0, y0), (x1, y1))
+            angle = math.degrees(math.atan2(x1 - x0, y1 - y0))
+            for heading in (angle, angle + 180.0):
+                directions[int(((heading + 5.0) % 360.0) // 10.0) % 36] += 1
+    shares = [n / sum(directions) for n in directions if n]
+    entropy = -sum(share * math.log(share) for share in shares)
+    grid, most = math.log(4), math.log(36)
+    return {
+        "streets_per_node": statistics.mean(degree),
+        "dead_ends": degree.count(1) / len(degree),
+        "four_way": degree.count(4) / len(degree),
+        "median_length": statistics.median(length for *_, length in streets),
+        "grid_order": 1.0 - ((entropy - grid) / (most - grid)) ** 2,
+        "circuity": sum(length for *_, length in streets) / direct,
+    }
+
+
+def loose_main_roads(town: StreetMap, side_m: float) -> list[tuple[float, float]]:
+    """Places where a main road ends, but neither at another one nor at the map edge."""
+    through = (RoadClass.ARTERIAL, RoadClass.COUNTRY_ROAD, RoadClass.HIGHWAY)
+    degree = Counter(
+        node for s in town.streets if s.road in through for node in (s.start, s.end)
+    )
+    ends = [town.crossings[node] for node, count in degree.items() if count == 1]
+    return [(x, y) for x, y in ends if min(x, y, side_m - x, side_m - y) > 45.0]
+
+
+@pytest.fixture(scope="module", params=list(STYLES))
+def example(request) -> tuple[str, TownStyle, StreetMap]:
+    style = STYLES[request.param]
+    return request.param, style, style.make_map(seed=11)
+
+
+@pytest.mark.unit
+class TestMaps:
+    def test_map_looks_like_the_reference_cities(self, example) -> None:
+        name, _, town = example
+        found = statistics_of(town)
+        for indicator, (low, high) in TARGETS[name].items():
+            if indicator != "grid_order":  # varies a lot between maps
+                assert low * 0.97 <= found[indicator] <= high * 1.03, indicator
+
+    def test_main_roads_do_not_stop_abruptly(self, example) -> None:
+        _, style, town = example
+        assert loose_main_roads(town, style.side_m) == []
+
+    def test_map_has_the_requested_size(self, example) -> None:
+        _, style, town = example
+        points = [p for i in range(len(town.streets)) for p in town.line(i)]
+        assert all(0.0 <= v <= style.side_m for p in points for v in p)
+        assert town.side_m == pytest.approx(style.side_m, rel=0.02)
+
+    def test_map_survives_a_round_trip(self, example) -> None:
+        _, _, town = example
+        assert StreetMap.from_dict(json.loads(json.dumps(town.to_dict()))) == town
+
+    def test_origin_recreates_the_map(self, example) -> None:
+        _, _, town = example
+        style = TownStyle.from_dict(json.loads(json.dumps(town.origin["style"])))
+        assert style.make_map(town.origin["seed"]) == town
+
+
+@pytest.mark.unit
+class TestSmallTown:
+    @pytest.fixture(scope="class")
+    def town(self) -> StreetMap:
+        return STYLES["small_town"].make_map(seed=11)
+
+    def test_almost_all_demand_is_in_towns_and_villages(self, town) -> None:
+        country = [s.road == RoadClass.COUNTRY_ROAD for s in town.streets]
+        assert town.demand[country].sum() < 0.05 * town.demand.sum()
+
+    def test_highway_has_no_stops_but_junctions(self, town) -> None:
+        highway = [s for s in town.streets if s.road == RoadClass.HIGHWAY]
+        assert highway
+        assert not any(s.demand for s in highway)
+        on_highway = {node for s in highway for node in (s.start, s.end)}
+        others = {
+            node for s in town.streets if s not in highway for node in (s.start, s.end)
+        }
+        assert 1 <= len(on_highway & others) <= 2
+
+    def test_no_side_street_crosses_the_countryside(self) -> None:
+        """Country roads between villages stay country roads and end at others."""
+        for seed in (4, 8, 11, 20):
+            town = STYLES["small_town"].make_map(seed)
+            is_side = [s.road == RoadClass.STREET for s in town.streets]
+            assert town.lengths[is_side].max() < 600.0, seed
+
+    def test_speed_limits_belong_to_the_kind_of_road(self, town) -> None:
+        limits = {(s.road, s.speed_limit_km_h) for s in town.streets}
+        assert limits == {
+            (RoadClass.STREET, 30.0),
+            (RoadClass.ARTERIAL, 50.0),
+            (RoadClass.COUNTRY_ROAD, 100.0),
+            (RoadClass.HIGHWAY, 130.0),
+        }
+
+
+@pytest.mark.unit
+def test_old_town_has_a_square_instead_of_a_spiral() -> None:
+    """Close to the center, there are only the square and radial main roads."""
+    town = STYLES["old_town"].make_map(seed=11)
+    main = [i for i, s in enumerate(town.streets) if s.road == RoadClass.ARTERIAL]
+    square = min(
+        (town.middles[i] for i in main),
+        key=lambda p: math.dist(p, (5_000.0, 5_000.0)),
+    )
+    near = [i for i in main if math.dist(town.middles[i], square) < 300.0]
+    # four sides of 106 m, and at most eight radial roads
+    assert 400.0 < sum(town.lengths[i] for i in near) < 4 * 110.0 + 8 * 350.0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("seed", [1, 5, 18])
+def test_no_street_is_a_spiral(seed) -> None:
+    """A ring road turns once around the center, and no street turns further."""
+    town = _Town(STYLES["old_town"], seed)
+    town.build()
+    for line in town.lines:
+        turned = 0.0
+        for a, b, c in zip(line.points, line.points[1:], line.points[2:]):
+            if a != b and b != c:
+                before = math.atan2(b[1] - a[1], b[0] - a[0])
+                after = math.atan2(c[1] - b[1], c[0] - b[0])
+                turned += math.remainder(after - before, 2 * math.pi)
+        assert abs(turned) < 2.25 * math.pi
+
+
+@pytest.mark.unit
+def test_one_way_streets_follow_the_style() -> None:
+    style = replace(STYLES["small_town"], one_way_share=0.5)
+    town = style.make_map(seed=3)  # StreetMap checks that all places can be reached
+    share = sum(s.one_way for s in town.streets) / len(town.streets)
+    assert 0.2 < share < 0.6
+    assert not any(s.one_way for s in STYLES["small_town"].make_map(3).streets)
+
+
+@pytest.mark.unit
+def test_same_seed_gives_the_same_map_in_another_process() -> None:
+    """The order of sets of strings differs between processes."""
+    code = (
+        "import hashlib, json; from vrpmkr import TownStyle;"
+        "town = TownStyle.small_town().make_map(seed=5);"
+        "print(hashlib.sha256(json.dumps(town.to_dict()).encode()).hexdigest())"
+    )
+    found = {
+        subprocess.run(
+            [sys.executable, "-c", code],
+            env=os.environ | {"PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for seed in ("1", "2")
+    }
+    assert len(found) == 1
+
+
+@pytest.mark.unit
+class TestStyles:
+    @pytest.mark.parametrize(
+        ("changes", "message"),
+        [
+            ({"side_m": -1.0}, "side_m"),
+            ({"side_m": 2_000.0}, "three times main_spacing_m"),
+            ({"dead_end_share": 1.2}, "dead_end_share"),
+            ({"street_spacing_m": 20.0}, "at least 40 m apart"),
+            ({"nr_villages": (3, 2)}, "increasing range"),
+            ({"town_radius_m": None}, "need a town_radius_m"),
+            ({"town_radius_m": 3_900.0}, "35% of side_m"),
+            ({"has_square": False}, "needs has_square"),
+        ],
+    )
+    def test_invalid_style_is_rejected(self, changes, message) -> None:
+        with pytest.raises(ValueError, match=message):
+            replace(STYLES["small_town"], **changes)
+
+    def test_impossible_town_fails_with_a_reason(self) -> None:
+        style = replace(STYLES["small_town"], nr_villages=(30, 30))
+        with pytest.raises(TownGenerationError, match="no space for all villages"):
+            style.make_map(seed=1)
+
+    @pytest.mark.parametrize(
+        "style",
+        [
+            replace(STYLES["grid_city"], side_m=4_000.0, irregularity=0.4),
+            replace(STYLES["old_town"], side_m=4_000.0, nr_districts=0),
+            replace(STYLES["small_town"], nr_villages=(0, 0), has_highway=False),
+            replace(STYLES["small_town"], side_m=12_000.0, nr_villages=(6, 6)),
+        ],
+        ids=["winding_grid", "small_old_town", "lonely_town", "many_villages"],
+    )
+    def test_other_styles_work(self, style) -> None:
+        for seed in range(3):
+            assert loose_main_roads(style.make_map(seed), style.side_m) == []
+
+
+@pytest.mark.integration
+@pytest.mark.slow
+@pytest.mark.parametrize("name", list(STYLES))
+def test_held_out_maps_look_like_the_reference_cities(name) -> None:
+    """The mean over 20 maps with seeds that were not used to choose the settings."""
+    style = STYLES[name]
+    towns = [style.make_map(seed) for seed in range(101, 121)]
+    found = [statistics_of(town) for town in towns]
+    for indicator, (low, high) in TARGETS[name].items():
+        mean = statistics.mean(values[indicator] for values in found)
+        assert low <= mean <= high, indicator
+    assert all(loose_main_roads(town, style.side_m) == [] for town in towns)

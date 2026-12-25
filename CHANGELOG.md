@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Generated towns: with `streets=TownStyle.grid_city()`, `old_town()`, or `small_town()`,
+  every instance gets its own street map from its seed. `TownStyle.make_map()` returns a map
+  for several instances. The generator of the maps has its own version. See
+  `examples/16_generated_towns.py`.
+- All spatial types work on street maps. Requests follow the demand of the streets, the new
+  `Street.demand`, and depots and stations are on main roads.
+- `Street.bends`: streets do not have to be straight.
 - `TrafficLevel` (`traffic=` in `generate_one()` and `generate_suite()`): dense by default.
   In light traffic, agents use the next faster phase of their driving cycle.
 - `max_speed_km_h` also caps straight-line trips. `FreightAgent` drives at most 80 km/h by
@@ -51,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- Locations on street maps change, and with them the pinned checksum of an instance on a
+  street map. Instances without a street map are unchanged.
+- Instances with a street map are saved as JSON without line breaks, as they are large.
 - **BREAKING:** `DrivingCycle.wltc()` (WLTC, class 3b) replaces `cadc_urban()` and
   `cadc_freight()`, whose speeds were tuned by hand. It is the default for all agents, and
   also applies on street maps. City trips are faster than before, so DARP instances need

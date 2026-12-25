@@ -19,6 +19,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
+import numpy as np
+
 from . import __version__, registry
 from .core import (
     AnyRequest,
@@ -64,7 +66,8 @@ from .spec import (
     ScenarioTiming,
     ScenarioType,
 )
-from .streets import Point, StreetMap
+from .streets import Point, RoadClass, StreetMap
+from .towns import TownStyle
 
 
 class InstanceGenerationError(RuntimeError):
@@ -82,6 +85,7 @@ class InstanceMaker:
     BLOCK_SIZE = 1_000
     NR_BLOCKS = 10
     LOCATION_BUFFER_M = 500.0
+    STREET_BUFFER_M = 50.0  # the same on street maps
     # Clustered/Mixed spatial family: k clusters, each a truncated 2D Gaussian in
     # meters (real density gradient, not a uniform disk). Cluster count scales
     # with request count so density stays roughly constant across scenario sizes;
@@ -235,6 +239,7 @@ class InstanceMaker:
         self._grid_max = self.GRID_MAX
         self._nr_blocks = self.NR_BLOCKS
         self._streets: StreetMap | None = None
+        self._demand_samplers: list[Callable[[float], Point]] = []
 
     @property
     def size_ranges(
@@ -469,7 +474,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
-        streets: StreetMap | None = None,
+        streets: StreetMap | TownStyle | None = None,
         traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> ProblemInstance:
         """
@@ -518,9 +523,11 @@ class InstanceMaker:
                 ScenarioLimits.default(context): up to 15 min of delay for DARP, and
                 soft time windows without a limit for freight. For hard time windows,
                 use ScenarioLimits(max_delay_min=0.0).
-            streets: Optional. Street map. All locations are then on its streets, and
-                every agent takes its fastest route. By default, agents travel in
-                straight lines. Only supports type RANDOM so far.
+            streets: Optional. Street map, or the style of a town, e.g.,
+                TownStyle.old_town(), for which a map is generated from the seed. All
+                locations are then on the streets, and every agent takes its fastest
+                route. Requests follow the demand of the streets; stations and depots are
+                on main roads. By default, agents travel in straight lines.
             traffic: Optional. Traffic level. In light traffic, agents use the next
                 faster phase of their driving cycle.
 
@@ -545,8 +552,10 @@ class InstanceMaker:
         seed = self.seed if seed is None else seed
         if seed is None:
             raise ValueError("A seed must be provided for reproducible generation.")
-        if streets is not None and type != ScenarioType.RANDOM:
-            raise ValueError(f"type {type} is not supported on a street map yet")
+        if isinstance(streets, TownStyle):
+            # one map for all attempts, with its own seed
+            self._rng = random.Random(seed)
+            streets = streets.make_map(self._rng.getrandbits(32))
         traffic = TrafficLevel(traffic)
         self._streets = streets
         spec = ScenarioSpec(
@@ -605,7 +614,9 @@ class InstanceMaker:
             instance.scenario.generation_data["recipe"] = InstanceRecipe(
                 inputs=inputs,
                 checksum=scenario_checksum(instance.scenario),
-                generators=generator_versions(),
+                generators=generator_versions(
+                    has_generated_map=streets is not None and streets.origin is not None
+                ),
             ).to_dict()
             return instance
         raise InstanceGenerationError(
@@ -627,6 +638,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
+        streets: StreetMap | TownStyle | None = None,
         traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> list[dict[str, Any]]:
         """
@@ -657,6 +669,8 @@ class InstanceMaker:
                 agents from; see generate_one.
             driving_cycle: Optional driving cycle; see generate_one.
             limits: Optional hard limits on delay and ride time; see generate_one.
+            streets: Optional street map for all instances, or the style of a town, for
+                which every instance gets its own map; see generate_one.
             traffic: Optional traffic level; see generate_one.
 
         Returns:
@@ -708,6 +722,7 @@ class InstanceMaker:
                     agent_pool=agent_pool,
                     station_pool=station_pool,
                     driving_cycle=driving_cycle,
+                    streets=streets,
                     traffic=traffic,
                     limits=limits,
                 )
@@ -805,6 +820,12 @@ class InstanceMaker:
         station_pool = inputs.pop("station_pool")
         driving_cycle = inputs.pop("driving_cycle")
         streets = inputs.pop("streets")
+        if streets is None:
+            street_map = None
+        elif "style" in streets:
+            street_map = TownStyle.from_dict(streets["style"]).make_map(streets["seed"])
+        else:
+            street_map = StreetMap.from_dict(streets)
 
         maker = cls(context=context)
         maker.freight_window_share = inputs.pop("freight_window_share")
@@ -837,7 +858,7 @@ class InstanceMaker:
             driving_cycle=(
                 None if driving_cycle is None else DrivingCycle.from_dict(driving_cycle)
             ),
-            streets=None if streets is None else StreetMap.from_dict(streets),
+            streets=street_map,
             limits=ScenarioLimits.from_dict(inputs.pop("limits")),
             **inputs,
         )
@@ -892,7 +913,9 @@ class InstanceMaker:
             "driving_cycle": (
                 None if driving_cycle is None else driving_cycle.to_dict()
             ),
-            "streets": None if streets is None else streets.to_dict(),
+            "streets": (
+                None if streets is None else streets.origin or streets.to_dict()
+            ),
             "traffic": traffic,
             "limits": limits.to_dict(),
             "count_ranges": (
@@ -1690,7 +1713,7 @@ class InstanceMaker:
                 Validator.is_instance("station_pool template", template, BaseStation)
         else:
             station_pool = [ChargingStation(location=(0.0, 0.0), node_idx=0)]
-        locations = self._sample_separated_locations(nr_gen)
+        locations = self._sample_separated_locations(nr_gen, near_demand=True)
         stations: dict[str, BaseStation] = {}
         for i, location in enumerate(locations):
             template = station_pool[i % len(station_pool)]
@@ -1708,7 +1731,9 @@ class InstanceMaker:
         """
         Validator.is_positive("nr_gen", nr_gen)
         depots: dict[str, DepotNode] = {}
-        for i, location in enumerate(self._sample_separated_locations(nr_gen)):
+        for i, location in enumerate(
+            self._sample_separated_locations(nr_gen, near_demand=False)
+        ):
             depot = DepotNode(location=location, node_idx=0)
             depots[DepotNode.make_name(i + 1)] = depot
         return depots
@@ -1717,16 +1742,30 @@ class InstanceMaker:
     # longer side of the map. The distance is lowered until all of them fit.
     STREET_SEPARATION_SHARE = 0.4
 
-    def _sample_separated_locations(self, nr_gen: int) -> list[Point]:
-        """Sample locations for depots or stations, away from each other."""
+    def _sample_separated_locations(
+        self, nr_gen: int, near_demand: bool
+    ) -> list[Point]:
+        """
+        Sample locations for depots or stations, away from each other.
+
+        Args:
+            nr_gen: Number of locations.
+            near_demand: Only on a street map: whether to prefer main roads with much
+                demand. Otherwise, all main roads count the same.
+        """
         if (streets := self._streets) is None:
             blocks = self._sample_separated_blocks(nr_gen, min_chebyshev=4)
             return [self._jitter_within_block(block) for block in blocks]
+        is_main = np.array([s.road == RoadClass.ARTERIAL for s in streets.streets])
+        weights = streets.demand
+        if is_main.any():
+            weights = weights * is_main if near_demand else streets.lengths * is_main
+        draw = streets.sampler(weights)
         separation = self.STREET_SEPARATION_SHARE * streets.side_m
         locations: list[Point] = []
         while len(locations) < nr_gen:
             for _ in range(100):
-                location = self._street_location(streets)
+                location = self._round_location(*draw(self._rng.random()))
                 if all(math.dist(location, other) >= separation for other in locations):
                     locations.append(location)
                     break
@@ -1734,9 +1773,28 @@ class InstanceMaker:
                 separation *= 0.8
         return locations
 
-    def _street_location(self, streets: StreetMap) -> Point:
-        """Sample a location, uniformly over all streets that allow stops."""
-        return self._round_location(*streets.point_at(self._rng.random()))
+    def _setup_street_demand(self, streets: StreetMap) -> None:
+        """
+        Prepare the sampling of request locations on a street map: one sampler for the
+        whole map, and one for the neighborhood of each cluster.
+        """
+        self._demand_samplers = [streets.sampler(streets.demand)]
+        for cluster in self._clusters or []:
+            away = np.hypot(*(streets.middles - cluster["center"]).T)
+            sigma = cluster["sigma_m"]
+            weights = streets.demand * np.exp(-0.5 * (away / sigma) ** 2)
+            near = away <= self.CLUSTER_TRUNCATION_SIGMAS * sigma
+            if (weights * near).any():
+                weights = weights * near
+            self._demand_samplers.append(streets.sampler(weights))
+
+    def _street_location(self) -> Point:
+        """Sample a request location on a street map, by demand."""
+        draw = self._demand_samplers[0]
+        if self._draw_from_cluster():
+            weights = [cluster["weight"] for cluster in self._clusters or []]
+            draw = self._rng.choices(self._demand_samplers[1:], weights=weights)[0]
+        return self._round_location(*draw(self._rng.random()))
 
     def _setup_clusters(
         self,
@@ -1761,8 +1819,10 @@ class InstanceMaker:
             if type == ScenarioType.MIXED
             else 1.0
         )
+        self._clusters = None
+        if self._streets is not None:
+            self._setup_street_demand(self._streets)
         if type not in (ScenarioType.CLUSTERED, ScenarioType.MIXED):
-            self._clusters = None
             return
         k = min(
             self.CLUSTER_COUNT_MAX,
@@ -1772,9 +1832,13 @@ class InstanceMaker:
         clusters: list[dict] = []
         for weight in weights:
             sigma_m = self.CLUSTER_SIGMA_M * math.sqrt(weight * k)
+            if self._streets is not None:  # the constant is for a map of 10 km
+                sigma_m *= self._streets.side_m / 10_000.0
             center = self._sample_cluster_center(clusters, sigma_m)
             clusters.append({"center": center, "sigma_m": sigma_m, "weight": weight})
         self._clusters = clusters
+        if self._streets is not None:
+            self._setup_street_demand(self._streets)
 
     def _sample_cluster_weights(self, k: int) -> list[float]:
         """
@@ -1820,16 +1884,23 @@ class InstanceMaker:
                 for c in existing
             )
 
-        for _ in range(100):
-            pt = self._round_location(
+        def _candidate() -> Point:
+            if (
+                self._streets is not None
+            ):  # a neighborhood with much demand, or a village
+                return self._round_location(
+                    *self._demand_samplers[0](self._rng.random())
+                )
+            return self._round_location(
                 self._rng.uniform(lo, hi), self._rng.uniform(lo, hi)
             )
+
+        for _ in range(100):
+            pt = _candidate()
             if _separated(pt):
                 return pt
         # separation is a nice-to-have, never fail generation over it
-        return self._round_location(
-            self._rng.uniform(lo, hi), self._rng.uniform(lo, hi)
-        )
+        return _candidate()
 
     def _draw_from_cluster(self) -> bool:
         """
@@ -1901,22 +1972,22 @@ class InstanceMaker:
         full_grid = [
             (x, y) for x in range(self._nr_blocks) for y in range(self._nr_blocks)
         ]
+        buffer = (
+            self.LOCATION_BUFFER_M if self._streets is None else self.STREET_BUFFER_M
+        )
         for _ in range(2000):
             if self._streets is not None:
-                loc = self._street_location(self._streets)
+                loc = self._street_location()
             elif self._draw_from_cluster():
                 loc = self._sample_within_cluster()
             else:
                 loc = self._jitter_within_block(self._rng.choice(full_grid))
-            if all(
-                math.dist(loc, used) >= self.LOCATION_BUFFER_M
-                for used in self._used_locations
-            ):
+            if all(math.dist(loc, used) >= buffer for used in self._used_locations):
                 self._used_locations.append(loc)
                 return loc
         # Fallback without buffer if the grid/cluster/map becomes too crowded.
         loc = (
-            self._street_location(self._streets)
+            self._street_location()
             if self._streets is not None
             else self._sample_within_cluster()
             if self._draw_from_cluster()
@@ -1935,9 +2006,9 @@ class InstanceMaker:
         direction and distance from it, so it may land inside the same cluster,
         a different one, or the open background, depending on distance class).
         """
-        p_loc = self._random_location()
         if self._streets is not None:
-            return p_loc, self._sample_street_delivery(self._streets, p_loc, dist_class)
+            return self._sample_street_trip(self._streets, dist_class)
+        p_loc = self._random_location()
         lo, hi = self._DIST_CLASS_RANGES_M[dist_class]
         if hi is None:
             hi = self._nr_blocks * self.BLOCK_SIZE
@@ -1980,32 +2051,42 @@ class InstanceMaker:
         RequestDistanceClass.FAR: (0.6, math.inf),
     }
 
-    def _sample_street_delivery(
-        self, streets: StreetMap, pickup: Point, dist_class: RequestDistanceClass
-    ) -> Point:
+    def _sample_street_trip(
+        self, streets: StreetMap, dist_class: RequestDistanceClass
+    ) -> tuple[Point, Point]:
         """
-        Sample a delivery location on a street, with a trip length of the given class.
-        If the map has no such place, the closest match of all samples is used.
+        Sample a pickup and a delivery location on a street map, with a trip length of
+        the given class. The pickup honors the spatial family, the delivery follows the
+        demand of the whole map.
+
+        Raises:
+            ValueError: If the map has no such trip.
         """
         lo, hi = (
             share * streets.side_m for share in self._DIST_CLASS_SHARES[dist_class]
         )
-        best, best_miss = pickup, math.inf
-        for _ in range(2000):
-            location = self._street_location(streets)
-            distance = math.dist(pickup, location)
-            miss = max(lo - distance, distance - hi, 0.0)
-            is_free = all(
-                math.dist(location, used) >= self.LOCATION_BUFFER_M
+
+        def _anywhere() -> Point:
+            return self._round_location(*self._demand_samplers[0](self._rng.random()))
+
+        for i in range(15_000):
+            # no cluster may be far enough from all other places
+            pickup = self._street_location() if i < 5_000 else _anywhere()
+            delivery = _anywhere()
+            if not lo <= math.dist(pickup, delivery) <= hi:
+                continue
+            # keep a distance from other locations, unless the map is too crowded
+            if i > 10_000 or all(
+                math.dist(location, used) >= self.STREET_BUFFER_M
+                for location in (pickup, delivery)
                 for used in self._used_locations
-            )
-            if miss == 0.0 and is_free:
-                best = location
-                break
-            if miss < best_miss:
-                best, best_miss = location, miss
-        self._used_locations.append(best)
-        return best
+            ):
+                self._used_locations += [pickup, delivery]
+                return pickup, delivery
+        raise ValueError(
+            f"the street map has no trips with a length of {lo:.0f} to {hi:.0f} m between "
+            "places with demand"
+        )
 
     def _sample_separated_blocks(
         self, n: int, min_chebyshev: int

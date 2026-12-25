@@ -78,6 +78,7 @@ _Generated._
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
 | `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
 | `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `Street`, `StreetPosition`, `StreetRoute`, `StreetMap` |
+| `towns.py` | Generated towns: street maps that look like a grid city, an old town, or a small town. | `TownGenerationError`, `TownStyle` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
 
@@ -106,6 +107,7 @@ flowchart LR
   generator --> solution
   generator --> spec
   generator --> streets
+  generator --> towns
   instance --> core
   instance --> journey
   instance --> recipe
@@ -144,6 +146,8 @@ flowchart LR
   spec --> core
   streets --> core
   streets --> driving_cycles
+  towns --> core
+  towns --> streets
   validation --> core
   validation --> journey
   validation --> network
@@ -204,9 +208,12 @@ Built-in agents, _generated_.
 
 | Rule | Enforced by |
 |---|---|
-| The same seed and parameters give the same scenario and solution. All randomness comes from `InstanceMaker._rng`. | `tests/regression/test_golden_seeds.py::test_fresh_instance_makers_reproduce_identical_output` |
+| The same seed and parameters give the same scenario and solution. All randomness comes from `InstanceMaker._rng`, including the seeds of street maps. | `tests/regression/test_golden_seeds.py::test_fresh_instance_makers_reproduce_identical_output` |
 | A recipe recreates the same instance on every operating system, unless the generator version changes. | `tests/regression/test_generator_versions.py::test_scenarios_change_only_with_the_generator_version` |
 | On a street map, every agent takes the fastest route for its own top speed, and distance, time, energy, and cost belong to this route. | `tests/integration/test_street_instances.py::test_solution_matches_a_calculation_by_hand` |
+| Generated towns have the connectivity, dead ends, and street lengths of real cities. | `tests/unit/test_towns.py::test_held_out_maps_look_like_the_reference_cities` |
+| Main roads end at another main road or at the edge of the map. | `tests/unit/test_towns.py::test_main_roads_do_not_stop_abruptly` |
+| No street turns more than once around the center. | `tests/unit/test_towns.py::test_no_street_is_a_spiral` |
 | The phases of the WLTC match its published distances and average speeds. | `tests/unit/test_driving_cycles.py::test_phases_match_the_published_values` |
 | The time windows leave enough time for the slowest agent of the pool. | `tests/integration/test_street_instances.py::test_time_windows_suit_the_slowest_agent` |
 | Every request fits into a fixed working day: more requests make an instance denser, not longer. | `tests/unit/test_generator_working_day.py::test_all_requests_fit_into_the_working_day` |
@@ -247,6 +254,12 @@ Built-in agents, _generated_.
   `segments()`: without it, they return nominal trips.
 - **Routes are compared in whole microseconds.** Equally fast routes are then really equal,
   and the order of the streets decides on every operating system.
+- **A map depends only on its style and seed.** `TownStyle.make_map()` has its own random
+  numbers, so that a recipe can store both instead of the map, and other settings of the
+  instance do not change the map.
+- **Connectivity is set, not hoped for.** Streets are traced through a field of directions,
+  and then removed until the map has the shares of four-way crossings and dead ends of the
+  style. All places stay connected.
 - **Generators have their own versions.** The version in `recipe.py` changes only if the
   same recipe gives another instance, so most releases of vrpmkr keep it. Only the latest
   version can be run; an error names the release to use for older recipes.
@@ -256,8 +269,9 @@ Built-in agents, _generated_.
 
 ## Known limitations
 
-- **Street maps are not generated yet.** They have to be given, and only `RANDOM` is
-  supported.
+- **Generated grid cities are too straight.** Their streets are as long as the straight
+  line; in reality, they are 1-2% longer. The number of crossings per km² has not been
+  compared with real cities yet.
 - **Speeding up is not counted.** Energy use depends on the speeds of the driving cycle,
   but not on accelerating and braking, so it is too low in city traffic.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),

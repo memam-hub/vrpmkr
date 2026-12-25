@@ -3,6 +3,9 @@ Regression tests: a recipe gives the same scenario in every release and on every
 operating system, unless the version of the scenario generator changes.
 """
 
+import hashlib
+import json
+
 import pytest
 
 from vrpmkr import (
@@ -13,6 +16,7 @@ from vrpmkr import (
     ScenarioSize,
     ScenarioTiming,
     ScenarioType,
+    TownStyle,
 )
 from vrpmkr.recipe import generator_versions
 
@@ -20,7 +24,7 @@ pytestmark = pytest.mark.regression
 
 # If these scenarios change on purpose, add a version to GENERATOR_RELEASES and replace
 # both the version and the checksums.
-PINNED_VERSION = 3
+PINNED_VERSION = 4
 PINNED_CHECKSUMS = {
     (
         ProblemContext.DARP,
@@ -59,8 +63,15 @@ PINNED_CHECKSUMS = {
     ): "7d9e9ee01658ec655253e04ea429b8b9aba9f3081c0f22e3a8ef73287cf9c028",
 }
 PINNED_STREET_CHECKSUM = (
-    "539195f6ef3e5fa146080eb39bf153a5f589274f8249b4a3c107912111ad995a"
+    "a7600ee98a7749e06170e77999c1cd78e9e210ea4a906bab1f1ec474b5263464"
 )
+# Same for the generated maps, see TownStyle.
+PINNED_MAP_VERSION = 1
+PINNED_MAP_CHECKSUMS = {
+    "grid_city": "b4ac6f0ab8107ff039317dafd87b52c60209542ee88956f9c17c648c6e81b3ae",
+    "old_town": "569fbfb2766b02c8c125dc4d1213e8c650765e79e183b347c4929df49203067e",
+    "small_town": "286262755ba06df78e2f02123124c0723f7eb61e76e84152b864ca0ba93e3701",
+}
 
 
 def _checksum(
@@ -77,7 +88,15 @@ def _checksum(
 
 
 def test_checksums_are_pinned_for_the_current_version() -> None:
-    assert generator_versions()["scenario"] == PINNED_VERSION
+    current = generator_versions(has_generated_map=True)
+    assert current == {"scenario": PINNED_VERSION, "map": PINNED_MAP_VERSION}
+
+
+@pytest.mark.parametrize("name", list(PINNED_MAP_CHECKSUMS))
+def test_maps_change_only_with_the_generator_version(name) -> None:
+    town = getattr(TownStyle, name)().make_map(seed=42)
+    content = json.dumps(town.to_dict()).encode()
+    assert hashlib.sha256(content).hexdigest() == PINNED_MAP_CHECKSUMS[name]
 
 
 @pytest.mark.parametrize("key", list(PINNED_CHECKSUMS))

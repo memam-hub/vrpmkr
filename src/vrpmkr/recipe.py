@@ -27,7 +27,8 @@ RECIPE_SCHEMA = 1
 # version whenever the same recipe gives another result, including changes to the
 # built-in algorithm, as it sets the fleet size. Only the latest version can be run.
 GENERATOR_RELEASES: dict[str, dict[int, str]] = {
-    "scenario": {1: "unreleased", 2: "unreleased", 3: "unreleased"},
+    "scenario": {1: "unreleased", 2: "unreleased", 3: "unreleased", 4: "unreleased"},
+    "map": {1: "unreleased"},
 }
 
 
@@ -35,9 +36,17 @@ class RecipeError(ValueError):
     """Raised when a recipe is missing, unreadable, or does not give the same result."""
 
 
-def generator_versions() -> dict[str, int]:
-    """Return the current version of each generator."""
-    return {name: max(releases) for name, releases in GENERATOR_RELEASES.items()}
+def generator_versions(has_generated_map: bool = False) -> dict[str, int]:
+    """
+    Return the current version of each generator that an instance depends on.
+
+    Args:
+        has_generated_map: Whether its street map was generated, see TownStyle.make_map.
+    """
+    versions = {name: max(releases) for name, releases in GENERATOR_RELEASES.items()}
+    if not has_generated_map:
+        del versions["map"]
+    return versions
 
 
 def _canonical(value: Any) -> Any:
@@ -96,11 +105,11 @@ class InstanceRecipe:
         Raises:
             RecipeError: If it does not, with the release to use instead.
         """
-        current = generator_versions()
-        if self.generators.keys() != current.keys():
+        current = generator_versions(has_generated_map=True)
+        if unknown := self.generators.keys() - current.keys():
             raise RecipeError(
-                f"the recipe uses the generators {sorted(self.generators)}, but this "
-                f"vrpmkr has {sorted(current)}"
+                f"the recipe uses the generators {sorted(unknown)}, which this vrpmkr "
+                "does not have"
             )
         for name, version in self.generators.items():
             if version == current[name]:
