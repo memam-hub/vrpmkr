@@ -352,7 +352,7 @@ class _RouteBuilder:
         """
         agent = self.scenario.agents[a_name]
         candidates = self._usable_stations(a_name)
-        candidates.sort(key=lambda f: self.scenario.trip_dist[n_beg, f])
+        candidates.sort(key=lambda f: self.scenario.network.dist(n_beg, f, a_name))
         for f in candidates:
             soc_drop = self.scenario.travel_soc_drop_agent(
                 a_name, n_beg, f, load_native
@@ -531,8 +531,12 @@ class _RouteBuilder:
             for f in self._usable_stations(a_name)
             if self._can_reach(a_name, last.name, last.soc_dep, f, load)
         ]
-        dist = scenario.trip_dist
-        return sorted(reachable, key=lambda f: dist[last.name, f] + dist[f, first])
+
+        def _detour(f: str) -> float:
+            dist = scenario.network.dist
+            return dist(last.name, f, a_name) + dist(f, first, a_name)
+
+        return sorted(reachable, key=_detour)
 
     def _station_after(
         self,
@@ -557,7 +561,7 @@ class _RouteBuilder:
                 the hub can be reached.
         """
         h_name = self.agent_journeys[a_name].node(-1).name
-        dist = self.scenario.trip_dist
+        dist = self.scenario.network.dist
         return min(
             (
                 f
@@ -565,7 +569,7 @@ class _RouteBuilder:
                 if self._can_reach(a_name, n_beg, soc_beg, f, load)
                 and self._can_reach(a_name, f, 1.0, h_name, load)
             ),
-            key=lambda f: dist[n_beg, f] + dist[f, h_name],
+            key=lambda f: dist(n_beg, f, a_name) + dist(f, h_name, a_name),
             default=None,
         )
 
@@ -735,26 +739,17 @@ class _RouteBuilder:
             return request.tw_early
 
         def _expected_arrival_at_pickup(a_name: str, r_name: str) -> float:
-            """Return departure time at the journey end plus travel time to
-            pickup -- a candidate-ranking heuristic only (which agent to try
-            first), not a feasibility determination, so the nominal
-            (agent-independent) trip_time approximation is fine here even for
-            an agent with its own driving-cycle override: the actual
-            feasibility check (via can_do_then_reach_cs/_hub below) already
-            goes through the agent-aware travel_soc_drop_agent/travel_arc, so
-            a ranking imprecision here cannot produce a wrong result, only a
-            possibly-suboptimal try-order."""
+            """Departure time at the journey end plus travel time to the pickup, to
+            decide which agent to try first."""
             last = self.agent_journeys[a_name].node(-2)  # last service (non-hub) node
             p_name = self.scenario.network.pickup_delivery_nodes(r_name)[0].name
-            return last.t_dep + self.scenario.trip_time[(last.name, p_name)]
+            return last.t_dep + self.scenario.network.time(last.name, p_name, a_name)
 
         def _expected_arrival_at_freight_stop(a_name: str, r_name: str) -> float:
-            """Return departure time at the journey end plus travel time to
-            stop -- same nominal-approximation reasoning as
-            _expected_arrival_at_pickup above."""
+            """Like _expected_arrival_at_pickup, for a freight stop."""
             last = self.agent_journeys[a_name].node(-2)  # last service (non-hub) node
             s_name = self.scenario.network.single_node(r_name).name
-            return last.t_dep + self.scenario.trip_time[(last.name, s_name)]
+            return last.t_dep + self.scenario.network.time(last.name, s_name, a_name)
 
         # reversed, to pop(-1) for faster execution; ties keep the order of the requests
         r_unassigned = sorted(self.scenario.requests, key=_request_sort_key)[::-1]

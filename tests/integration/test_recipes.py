@@ -163,12 +163,13 @@ def test_other_result_is_rejected() -> None:
 def test_other_generator_version_is_rejected(monkeypatch) -> None:
     recipe = _generate().recipe()
     monkeypatch.setattr(
-        "vrpmkr.recipe.GENERATOR_RELEASES", {"scenario": {1: "0.4.0", 2: "0.5.0"}}
+        "vrpmkr.recipe.GENERATOR_RELEASES",
+        {"scenario": {recipe.generators["scenario"]: "0.4.0", 9: "0.5.0"}},
     )
     with pytest.raises(RecipeError, match=r"release: 0\.4\.0"):
         InstanceMaker.from_recipe(recipe)
     with pytest.raises(RecipeError, match="unknown to this version"):
-        InstanceMaker.from_recipe(replace(recipe, generators={"scenario": 9}))
+        InstanceMaker.from_recipe(replace(recipe, generators={"scenario": 99}))
     with pytest.raises(RecipeError, match="uses the generators"):
         InstanceMaker.from_recipe(replace(recipe, generators={"map": 1}))
 

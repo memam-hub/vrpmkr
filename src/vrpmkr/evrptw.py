@@ -260,6 +260,8 @@ def _exact_parameters(scenario: ProblemScenario) -> dict[str, float]:
         )
     if agent.soc_min > 0.0 or agent.soc_beg < 1.0 or agent.service_time > 0.0:
         raise ValueError("agents must start full, may run empty, and charge at once")
+    if scenario.network.streets is not None:
+        raise ValueError("distances must be straight lines, not routes on a street map")
     if not scenario.limits.has_hard_time_windows:
         raise ValueError("time windows must be hard")
     if not scenario.limits.allows_consecutive_stations:
@@ -287,14 +289,20 @@ def _exact_parameters(scenario: ProblemScenario) -> dict[str, float]:
 
 def _approximate_parameters(scenario: ProblemScenario) -> dict[str, float]:
     """Return vehicle parameters that fit a scenario on average; see save_evrptw."""
-    agent = next(iter(scenario.agents.values()))
+    a_name, agent = next(iter(scenario.agents.items()))
     network = scenario.network
     names = [n.name for n in network.nodes]
-    pairs = [(a, b) for a in names for b in names if network.dist(a, b) > 1.0]
-    distance_km = sum(network.dist(a, b) for a, b in pairs) / 1_000.0
-    minutes = sum(network.time(a, b) for a, b in pairs)
+    # straight-line distances, as readers of the file compute them
+    length = {
+        (a, b): math.dist(network.node(a).location, network.node(b).location)
+        for a in names
+        for b in names
+    }
+    pairs = [pair for pair, distance in length.items() if distance > 1.0]
+    distance_km = sum(length[pair] for pair in pairs) / 1_000.0
+    minutes = sum(network.time(a, b, a_name) for a, b in pairs)
     used = sum(
-        agent.energy_per_trip(network.segments(a, b), 0.5 * agent.max_load)
+        agent.energy_per_trip(network.segments(a, b, a_name), 0.5 * agent.max_load)
         for a, b in pairs
     )
     # energy in kWh if known, or else as a percentage of the battery capacity
@@ -363,7 +371,7 @@ def save_evrptw(
     )
     source_names = scenario.generation_data.get("source_names", {})
     depot_name, depot = next(iter(scenario.depots.items()))
-    agent = next(iter(scenario.agents.values()))
+    a_name, agent = next(iter(scenario.agents.items()))
     horizon = depot.closing_time
     if horizon is None:
         latest = max(
@@ -372,6 +380,7 @@ def save_evrptw(
             + scenario.network.time(
                 scenario.network.single_node(r).name,
                 scenario.network.single_node(depot_name).name,
+                a_name,
             )
             for r in scenario.requests
         )

@@ -980,17 +980,11 @@ class BaseAgent(ABC):
             compatible. An empty list = no station
             is compatible at all (e.g., a short-range agent that must always
             return to its depot). A populated list = exactly those kinds.
-        driving_cycle: This agent's own driving cycle, overriding the
-            network-wide nominal one (see Network.__init__) for this agent
-            specifically. None (default) = no override, uses the nominal
-            cycle -- this is the common case; a real override should stay
-            rare, both because most fleets genuinely share one cycle and
-            because request time windows are always sized against the
-            nominal cycle regardless of any agent's own override (see
-            InstanceMaker.sample_requests's driving_cycle/nominal-cycle
-            parameter), so a large mismatch between an agent's own cycle and
-            the nominal one can make that agent's windows tighter or looser
-            than intended, not just its energy consumption.
+        driving_cycle: This agent's own driving cycle. None (default) = the nominal
+            cycle of the network. Has no effect on a street map.
+        max_speed_km_h: Top speed of this agent on a street map, where it takes the
+            fastest route for this speed. None (default) = it can drive at all speed
+            limits. Has no effect without a street map.
     """
 
     KIND: ClassVar[AgentKind]
@@ -1009,6 +1003,7 @@ class BaseAgent(ABC):
     max_cost: float | None = None
     compatible_station_kinds: list[str] | None = None
     driving_cycle: DrivingCycle | None = None
+    max_speed_km_h: float | None = None
 
     def __post_init__(self) -> None:
         """Verify common agent data. Concrete subclasses call this explicitly
@@ -1024,6 +1019,8 @@ class BaseAgent(ABC):
         Validator.is_between("soc_min", self.soc_min, 0.0, 1.0)
         if self.max_cost is not None:
             Validator.is_positive("max_cost", self.max_cost)
+        if self.max_speed_km_h is not None:
+            Validator.is_positive("max_speed_km_h", self.max_speed_km_h)
 
     def can_use_station(self, station: BaseStation) -> bool:
         """
@@ -1101,6 +1098,7 @@ class BaseAgent(ABC):
             "driving_cycle": (
                 self.driving_cycle.to_dict() if self.driving_cycle is not None else None
             ),
+            "max_speed_km_h": self.max_speed_km_h,
         }
 
     @abstractmethod

@@ -29,7 +29,7 @@ from .journey import (
     SolutionNode,
     StationSolutionNode,
 )
-from .network import Network
+from .network import Network, NetworkNode
 from .spec import (
     ProblemContext,
     ScenarioSize,
@@ -149,16 +149,6 @@ class ProblemScenario:
         generation_data: Dict of additional generation-related data.
         objective_costs: Dict of objective (cost) parameters, e.g., cost_dly.
         limits: Hard service limits: maximum delay and ride time.
-        trip_dist: Inferred data. Dist matrix with key (i, j) -- agent-independent
-            (purely geometric).
-        trip_time: Inferred data. Time matrix with key (i, j) -- agent-independent
-            (one shared driving cycle per instance). Energy consumption itself
-            is *not* precomputed into a matrix (unlike dist/time): it's
-            agent-specific and, since agents are now pluggable, is not assumed
-            to follow any particular formula -- see travel_soc_drop_agent,
-            which calls each agent's own energy_per_trip() on demand, reusing
-            the (agent-independent, already-cached) raw segment breakdown
-            from Network.segments().
     """
 
     spec: ScenarioSpec
@@ -173,12 +163,9 @@ class ProblemScenario:
         default_factory=ObjectiveCostParameters
     )
     limits: ScenarioLimits = field(default_factory=ScenarioLimits)
-    trip_dist: dict[tuple, float] = field(init=False, default_factory=dict)
-    trip_time: dict[tuple, float] = field(init=False, default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Compute inferred trip data and validate the scenario elements."""
-        self.trip_dist, self.trip_time = self._build_trip_dicts(self.network)
+        """Validate the scenario elements."""
         self.validate_basic_feasibility(
             self.agents, self.requests, self.stations, self.network
         )
@@ -206,34 +193,6 @@ class ProblemScenario:
         if not isinstance(request, FreightRequest):
             raise TypeError(f"{r_name} is not a freight request")
         return request
-
-    @staticmethod
-    def _build_trip_dicts(
-        network: Network,
-    ) -> tuple[dict[tuple, float], dict[tuple, float]]:
-        """
-        Precompute trip dist/time for every node pair. Agent-independent
-        (purely geometric + one shared driving cycle per instance), so this
-        is the only precomputed trip data -- energy consumption is agent-
-        specific and computed on demand (see travel_soc_drop_agent), since
-        agents are pluggable and their energy_per_trip() is not assumed to
-        follow any particular formula.
-
-        Args:
-            network: The problem network with unique node names.
-
-        Returns:
-            dict[tuple, float]: Dist matrix with key (i, j).
-            dict[tuple, float]: Time matrix with key (i, j).
-        """
-        dist: dict[tuple, float] = {}
-        time: dict[tuple, float] = {}
-        names = [n.name for n in network.nodes]
-        for n_i in names:
-            for n_j in names:
-                dist[(n_i, n_j)] = network.dist(n_i, n_j)
-                time[(n_i, n_j)] = network.time(n_i, n_j)
-        return dist, time
 
     def travel_soc_drop_agent(
         self,
@@ -310,7 +269,8 @@ class ProblemScenario:
         # an agent that serves no request is "not dispatched", but may still move
         is_used = any(isinstance(n, RequestSolutionNode) for n in nodes)
         distance_m = sum(
-            self.trip_dist[(i.name, j.name)] for i, j in itertools.pairwise(nodes)
+            self.network.dist(i.name, j.name, a_name)
+            for i, j in itertools.pairwise(nodes)
         )
         return {
             ObjectiveComponents.DISPATCH: agent.cost_dispatch if is_used else 0.0,
@@ -415,11 +375,19 @@ class ProblemScenario:
             for a_name, agent in agents.items()
         }
 
-        def _nearest_station(a_name: str, n_name: str) -> str | None:
-            """Return the agent's nearest compatible station to a node, if any."""
+        def _nearest_station(
+            a_name: str, before: str | None = None, after: str | None = None
+        ) -> str | None:
+            """
+            Return the agent's compatible station, if any, with the shortest trip to the
+            node before which, and from the node after which, it is visited.
+            """
             return min(
                 station_nodes[a_name],
-                key=lambda n: network.dist(n, n_name),
+                key=lambda n: (
+                    (network.dist(n, before, a_name) if before else 0.0)
+                    + (network.dist(after, n, a_name) if after else 0.0)
+                ),
                 default=None,
             )
 
@@ -439,8 +407,8 @@ class ProblemScenario:
                 for a_name in a_compatible:
                     agent = agents[a_name]
                     hub_name = network.single_node(agent.depot_name).name
-                    s_near_p = _nearest_station(a_name, p_name)
-                    s_near_d = _nearest_station(a_name, d_name)
+                    s_near_p = _nearest_station(a_name, before=p_name)
+                    s_near_d = _nearest_station(a_name, after=d_name)
                     for n_beg, n_end in ((s_near_p, s_near_d), (hub_name, hub_name)):
                         if n_beg is None or n_end is None:
                             continue  # no CS round-trip possible: skip that option
@@ -478,7 +446,7 @@ class ProblemScenario:
                 for a_name in a_compatible:
                     agent = agents[a_name]
                     hub_name = network.single_node(agent.depot_name).name
-                    for anchor in (_nearest_station(a_name, s_name), hub_name):
+                    for anchor in (_nearest_station(a_name, s_name, s_name), hub_name):
                         if anchor is None:
                             continue  # no CS round-trip possible: skip that option
                         # assume the round trip starts fully charged (SoC=1.0),
@@ -622,8 +590,11 @@ class ProblemScenario:
         Returns:
             dict[str, Any]: "requests" (per-request rows: normalized pickup/delivery
                 coordinates, demands, and time-window bounds), "stations" (normalized
-                coordinates and duplicate capacity), "depot" (normalized coordinate),
-                and "meta" (scenario-level scalars and the normalization constants
+                coordinates and duplicate capacity), "depots" (normalized coordinates),
+                "trip_nodes" (what each row and column of the trips stands for), "trips"
+                (one entry per kind of agent that drives alike: their names, distances
+                in m, and travel times, normalized like the time windows, from row to
+                column), and "meta" (scenario-level scalars and the normalization constants
                 used, so features can be denormalized downstream).
         """
         xs = [node.location[0] for node in self.network.nodes]
@@ -698,6 +669,28 @@ class ProblemScenario:
             {"name": d_name, "xy": _norm_loc(depot.location)}
             for d_name, depot in self.depots.items()
         ]
+        trip_nodes: list[NetworkNode] = []
+        for r_name, request in self.requests.items():
+            if isinstance(request, PassengerRequest):
+                trip_nodes += self.network.pickup_delivery_nodes(r_name)
+            else:
+                trip_nodes.append(self.network.single_node(r_name))
+        for name in (*self.stations, *self.depots):
+            trip_nodes.append(self.network.single_node(name))
+        names = [node.name for node in trip_nodes]
+        trips = [
+            {
+                "agents": group,
+                "distances_m": [
+                    [self.network.dist(i, j, group[0]) for j in names] for i in names
+                ],
+                "times": [
+                    [_norm_tw(self.network.time(i, j, group[0])) for j in names]
+                    for i in names
+                ],
+            }
+            for group in self.network.agents_by_trips(self.agents)
+        ]
         meta = {
             "context": str(self.spec.context),
             "nr_agents": len(self.agents),
@@ -718,5 +711,9 @@ class ProblemScenario:
             "requests": requests,
             "stations": stations,
             "depots": depot_features,
+            "trip_nodes": [
+                {"name": node.creator, "type": node.type.name} for node in trip_nodes
+            ],
+            "trips": trips,
             "meta": meta,
         }

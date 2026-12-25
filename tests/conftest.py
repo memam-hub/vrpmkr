@@ -23,11 +23,14 @@ from vrpmkr import (
     PassengerRequest,
     ProblemContext,
     ProblemScenario,
+    RoadClass,
     ScenarioArrival,
     ScenarioSize,
     ScenarioSpec,
     ScenarioTiming,
     ScenarioType,
+    Street,
+    StreetMap,
 )
 from vrpmkr.network import DrivingCycle, Network
 
@@ -41,6 +44,37 @@ def _spec(context: ProblemContext) -> ScenarioSpec:
         index=1,
         seed=1,
         context=context,
+    )
+
+
+@pytest.fixture
+def town() -> StreetMap:
+    r"""
+    A small street map. The street at the top is one-way, from 2 to 3.
+
+        3 <--50--- 2      0 to 1: 6 km at 50 km/h (7.2 min), or
+        |          |              10 km at 120 km/h on the highway (5 min)
+        30  4      30     0 to 3: 6 km at 30 km/h (12 min)
+        | /   \    |     1 to 2: 6 km at 30 km/h (12 min)
+        0 ---50--- 1      2 to 3: 6 km at 50 km/h (7.2 min)
+    """
+    highway = RoadClass.HIGHWAY
+    return StreetMap(
+        crossings=[
+            (0.0, 0.0),
+            (6000.0, 0.0),
+            (6000.0, 6000.0),
+            (0.0, 6000.0),
+            (3000.0, 4000.0),
+        ],
+        streets=[
+            Street(0, 1, 50.0),
+            Street(1, 2, 30.0),
+            Street(2, 3, 50.0, one_way=True),
+            Street(3, 0, 30.0),
+            Street(0, 4, 120.0, highway),
+            Street(4, 1, 120.0, highway),
+        ],
     )
 
 
