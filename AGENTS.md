@@ -9,7 +9,8 @@ Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing code, and
 - A bug fix needs a regression test that fails without the fix.
 - The project is in alpha: replace outdated code instead of keeping it compatible, and
   mark breaking changes in `CHANGELOG.md`.
-- Draw random numbers only from `InstanceMaker._rng`.
+- Draw random numbers only from `InstanceMaker._rng`, or, for street maps, from the
+  generator of the town in `towns.py`, whose seed comes from `InstanceMaker._rng`.
 - Update a golden seed only for an intended change, and explain it in `CHANGELOG.md`.
 - If the same recipe gives another instance, add a version to `GENERATOR_RELEASES` in
   `recipe.py` and update `tests/regression/test_generator_versions.py`.

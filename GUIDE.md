@@ -58,9 +58,11 @@ runnable quickstart.
   `generate_one(..., streets=StreetMap(...))`, all locations are on the streets of the
   map, and every agent takes its own fastest route, respecting one-way streets. The kind
   of road selects the phase of the driving cycle, and the speed limit caps it. Distances,
-  travel times, energy use, costs, and plots follow these routes. So far, you have to
-  define the map yourself, and only the type `RANDOM` is supported. See
+  travel times, energy use, costs, and plots follow these routes. See
   `examples/15_street_routes.py`.
+- **Generated towns.** With `streets=TownStyle.grid_city()`, `old_town()`, or
+  `small_town()`, every instance gets its own map, from its seed. See
+  [Generated towns](#generated-towns).
 - **Hard limits per agent.** `max_shift_h` (default: 8h for passenger and 10h for
   freight agents) limits the total elapsed time after leaving the depot, including
   waiting and charging. Agents can leave later to start their shift just in time.
@@ -130,6 +132,37 @@ instances, it is 78%. Set `InstanceMaker.freight_window_share` to change this.
 (2006). Freight service is flat per load class (light 2-5, medium 5-10, heavy 10-20
 min per operation). That suits freight deliveries; parcel deliveries are much shorter,
 at about 2.5 min per stop.
+
+### Generated towns
+
+| `TownStyle` | Map | Streets | Main roads | Others |
+|---|---|---|---|---|
+| `grid_city()` | 12 x 12 km | 50 km/h, many of them one-way | 50 km/h | |
+| `old_town()` | 10 x 10 km | 30 km/h, narrow lanes in the center | 50 km/h | |
+| `small_town()` | 8 x 8 km, a town with villages | 30 km/h | 50 km/h | country roads 100 km/h, a highway 130 km/h |
+
+```python
+instance = maker.generate_one(..., streets=TownStyle.old_town())  # map from the seed
+town = TownStyle.old_town().make_map(seed=7)  # one map for many
+style = replace(TownStyle.small_town(), nr_villages=(5, 5))  # your own style
+```
+
+- **Locations** are on streets. The density of requests falls from the center outwards.
+  Almost none are outside of towns and villages, and none on highways. `RANDOM` uses the
+  whole map, `CLUSTERED` a few neighborhoods or villages, and `MIXED` both. Depots and
+  stations are on main roads, stations where the demand is.
+- **Rides** cover 10-30%, 30-60%, or more than 60% of the side of the map.
+- **Recipes** contain the style and the seed instead of the map. A saved instance contains
+  the whole map (up to 2 MB). Generating a map takes a few seconds.
+- **Realism.** Roads follow a field of directions (Chen et al. 2008, *Interactive procedural
+  street modeling*, [doi:10.1145/1360612.1360702](https://doi.org/10.1145/1360612.1360702)).
+  Connectivity, dead ends, street lengths, and orientation are compared with real cities
+  (Boeing 2019, *Urban spatial order*,
+  [doi:10.1007/s41109-019-0189-1](https://doi.org/10.1007/s41109-019-0189-1)). The streets
+  of the grid city are slightly straighter than in reality, and the number of crossings per
+  km² is not compared yet.
+
+See `examples/16_generated_towns.py`.
 
 ### Limits
 

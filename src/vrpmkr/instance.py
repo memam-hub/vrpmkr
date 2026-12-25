@@ -259,5 +259,7 @@ class ProblemInstance:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8") as file:
-            json.dump(self.to_dict(), file, indent=2)
+            # a street map has too many numbers for one line each
+            indent = 2 if self.scenario.network.streets is None else None
+            json.dump(self.to_dict(), file, indent=indent)
         return str(path)

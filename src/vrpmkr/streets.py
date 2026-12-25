@@ -5,11 +5,13 @@ Street maps: road networks, and the fastest routes of a vehicle on them.
 from __future__ import annotations
 
 import heapq
+import itertools
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import NamedTuple
+from functools import cached_property
+from typing import Any, NamedTuple
 
 import numpy as np
 from matplotlib.axes import Axes
@@ -66,7 +68,7 @@ _LINE_STYLE: dict[RoadClass, tuple[str, float]] = {
 @dataclass(frozen=True)
 class Street:
     """
-    A straight piece of road between two crossings.
+    A piece of road between two crossings.
 
     Attributes:
         start: Index of the first crossing.
@@ -75,6 +77,8 @@ class Street:
             DrivingCycle.
         road: Kind of road. Selects the phase of the driving cycle.
         one_way: Whether it can only be used from start to end.
+        demand: Number of requests per meter, relative to other streets.
+        bends: Coordinates (m) of the bends on the way. Empty for a straight street.
     """
 
     start: int
@@ -82,9 +86,12 @@ class Street:
     speed_limit_km_h: float
     road: RoadClass = RoadClass.STREET
     one_way: bool = False
+    demand: float = 1.0
+    bends: tuple[Point, ...] = ()
 
     def __post_init__(self) -> None:
         Validator.is_positive("speed_limit_km_h", self.speed_limit_km_h)
+        Validator.is_non_negative("demand", self.demand)
         if self.start == self.end:
             raise ValueError("a street must connect two different crossings")
 
@@ -108,17 +115,24 @@ class StreetRoute:
     The fastest route of a vehicle between two points.
 
     Attributes:
-        points: Coordinates (m) of the origin, the crossings on the way, and the
-            destination.
         length_by_road: Length (m) by phase of the driving cycle and speed limit (km/h).
         profile: How the vehicle drives.
+        find_points: Returns the points of the route.
     """
 
-    points: list[Point]
     length_by_road: dict[tuple[int, float], float]
     profile: DrivingProfile
+    find_points: Callable[[], list[Point]] = field(repr=False, compare=False)
 
-    @property
+    @cached_property
+    def points(self) -> list[Point]:
+        """
+        Coordinates (m) of the origin, all crossings and bends on the way, and the
+        destination. Computed when first needed.
+        """
+        return self.find_points()
+
+    @cached_property
     def distance_m(self) -> float:
         """Total length in meters."""
         return sum(self.length_by_road.values())
@@ -131,7 +145,7 @@ class StreetRoute:
             for road, length in self.length_by_road.items()
         )
 
-    @property
+    @cached_property
     def time_min(self) -> float:
         """Total time in minutes."""
         return sum(
@@ -148,20 +162,28 @@ class StreetMap:
     Attributes:
         crossings: Coordinates of the crossings in meters.
         streets: Streets between the crossings.
+        origin: Settings from which the map was generated, see TownStyle.make_map. None
+            for other maps.
     """
 
     crossings: list[Point]
     streets: list[Street]
+    origin: dict[str, Any] | None = field(default=None, repr=False, compare=False)
     _length: list[float] = field(init=False, repr=False, compare=False)
     _next: list[list[tuple[int, int]]] = field(init=False, repr=False, compare=False)
     _before: list[list[tuple[int, int]]] = field(init=False, repr=False, compare=False)
-    _stop_streets: np.ndarray = field(init=False, repr=False, compare=False)
-    _stop_starts: np.ndarray = field(init=False, repr=False, compare=False)
-    _stop_vectors: np.ndarray = field(init=False, repr=False, compare=False)
+    # straight pieces of the streets that allow stops
+    _piece_street: np.ndarray = field(init=False, repr=False, compare=False)
+    _piece_offset: np.ndarray = field(init=False, repr=False, compare=False)
+    _piece_start: np.ndarray = field(init=False, repr=False, compare=False)
+    _piece_vector: np.ndarray = field(init=False, repr=False, compare=False)
     _costs: dict[DrivingProfile, list[int]] = field(
         init=False, repr=False, compare=False, default_factory=dict
     )
     _routes: dict[DrivingProfile, list[list[StreetRoute]]] = field(
+        init=False, repr=False, compare=False, default_factory=dict
+    )
+    _located: dict[Point, StreetPosition] = field(
         init=False, repr=False, compare=False, default_factory=dict
     )
     _routed_points: tuple[Point, ...] = field(
@@ -175,8 +197,8 @@ class StreetMap:
         if not all(0 <= i < nr for s in self.streets for i in (s.start, s.end)):
             raise ValueError("a street starts or ends at an unknown crossing")
         self._length = [
-            math.dist(self.crossings[s.start], self.crossings[s.end])
-            for s in self.streets
+            sum(itertools.starmap(math.dist, itertools.pairwise(self.line(i))))
+            for i in range(len(self.streets))
         ]
         if not (all(map(math.isfinite, self._length)) and min(self._length) > 0.0):
             raise ValueError("every street must have a finite, positive length")
@@ -187,20 +209,23 @@ class StreetMap:
             for a, b in [(s.start, s.end)] + [(s.end, s.start)] * (not s.one_way):
                 self._next[a].append((b, i))
                 self._before[b].append((a, i))
-        self._stop_streets = np.array(
-            [i for i, s in enumerate(self.streets) if s.road.allows_stops], dtype=int
-        )
-        if self._stop_streets.size == 0:
+        pieces = []
+        for i, s in enumerate(self.streets):
+            if s.road.allows_stops:
+                offset = 0.0
+                for p, q in itertools.pairwise(self.line(i)):
+                    if p != q:
+                        pieces.append((i, offset, *p, q[0] - p[0], q[1] - p[1]))
+                        offset += math.dist(p, q)
+        if not pieces:
             raise ValueError("no street allows stops")
-        xy = np.array(self.crossings, dtype=float)
-        ends = np.array([(s.start, s.end) for s in self.streets])[self._stop_streets]
-        self._stop_starts = xy[ends[:, 0]]
-        self._stop_vectors = xy[ends[:, 1]] - self._stop_starts
+        table = np.array(pieces, dtype=float)
+        self._piece_street = table[:, 0].astype(int)
+        self._piece_offset = table[:, 1]
+        self._piece_start, self._piece_vector = table[:, 2:4], table[:, 4:6]
         for backward in (False, True):
-            if (
-                len(self._search([(0, 0)], None, [0] * len(self.streets), backward)[0])
-                < nr
-            ):
+            cost, _ = self._search([(0, 0)], None, [0] * len(self.streets), backward)
+            if min(cost) < 0:
                 raise ValueError("some crossings cannot be reached from others")
 
     # --- places ----------------------------------------------------------------------
@@ -211,38 +236,103 @@ class StreetMap:
         xy = np.array(self.crossings, dtype=float)
         return float((xy.max(0) - xy.min(0)).max())
 
+    def line(self, street: int) -> list[Point]:
+        """Return the points of a street from its start to its end."""
+        s = self.streets[street]
+        return [self.crossings[s.start], *s.bends, self.crossings[s.end]]
+
     def locate(self, point: Point) -> StreetPosition:
         """Return the nearest position on a street that allows stops."""
-        along = self._stop_vectors
-        offset = np.array(point) - self._stop_starts
+        if point not in self._located:  # the same stops are needed again and again
+            self._located[point] = self._find_position(point)
+        return self._located[point]
+
+    def _find_position(self, point: Point) -> StreetPosition:
+        """Compare all streets, see locate."""
+        along = self._piece_vector
+        offset = np.array(point) - self._piece_start
         share = np.clip((offset * along).sum(1) / (along * along).sum(1), 0.0, 1.0)
         gap = np.hypot(*(offset - share[:, None] * along).T)
         best = int(np.argmin(np.round(gap, 3)))  # the first one if equally close
-        return StreetPosition(int(self._stop_streets[best]), float(share[best]))
+        street = int(self._piece_street[best])
+        meters = float(self._piece_offset[best]) + share[best] * math.hypot(
+            *along[best]
+        )
+        return StreetPosition(street, min(1.0, float(meters) / self._length[street]))
 
     def coordinates(self, position: StreetPosition) -> Point:
         """Return the coordinates of a position in meters."""
-        s = self.streets[position.street]
-        (x0, y0), (x1, y1) = self.crossings[s.start], self.crossings[s.end]
-        return x0 + position.share * (x1 - x0), y0 + position.share * (y1 - y0)
+        return self._part(position.street, position.share, position.share)[0]
+
+    def _part(self, street: int, first: float, last: float) -> list[Point]:
+        """Return the points of a street between two positions (0 to 1) along it."""
+        begin, end = sorted((first * self._length[street], last * self._length[street]))
+        points: list[Point] = []
+        passed = 0.0
+        line = self.line(street)
+        for i, (a, b) in enumerate(itertools.pairwise(line)):
+            length = math.dist(a, b)
+            is_last = i == len(line) - 2
+            for at in (begin, end):
+                if passed <= at < passed + length or (
+                    is_last and at >= passed + length
+                ):
+                    t = min(1.0, (at - passed) / length) if length > 0.0 else 0.0
+                    points.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+            if begin < passed + length < end and not is_last:
+                points.append(b)
+            passed += length
+        return points if first <= last else points[::-1]
 
     def snap(self, point: Point) -> Point:
         """Return the nearest point on a street that allows stops."""
         return self.coordinates(self.locate(point))
 
-    def point_at(self, share: float) -> Point:
-        """
-        Return a point by its share (0 to 1) of the total length of all streets that
-        allow stops. A uniformly random share gives a uniformly random place.
-        """
-        rest = share * sum(self._length[i] for i in self._stop_streets)
-        for i in self._stop_streets:
-            if rest <= self._length[i]:
-                break
-            rest -= self._length[i]
-        return self.coordinates(
-            StreetPosition(int(i), min(1.0, rest / self._length[i]))
+    @cached_property
+    def middles(self) -> np.ndarray:
+        """Coordinates (m) halfway along each street."""
+        half = [
+            self.coordinates(StreetPosition(i, 0.5)) for i in range(len(self.streets))
+        ]
+        return np.array(half)
+
+    @cached_property
+    def lengths(self) -> np.ndarray:
+        """Length (m) of each street."""
+        return np.array(self._length)
+
+    @cached_property
+    def demand(self) -> np.ndarray:
+        """Relative number of requests on each street; 0 where stops are not allowed."""
+        return np.array(
+            [
+                length * s.demand if s.road.allows_stops else 0.0
+                for length, s in zip(self._length, self.streets, strict=True)
+            ]
         )
+
+    def sampler(self, weights: np.ndarray) -> Callable[[float], Point]:
+        """
+        Return a function that turns uniformly random numbers (0 to 1) into random
+        places on the streets.
+
+        Args:
+            weights: Relative number of places on each street, e.g., demand.
+        """
+        total = np.cumsum(weights)
+        if not total[-1] > 0.0:
+            raise ValueError("no street has a positive weight")
+
+        def _place(share: float) -> Point:
+            at = share * float(total[-1])
+            i = min(int(np.searchsorted(total, at, side="right")), len(total) - 1)
+            while weights[i] <= 0.0:  # share = 1 with streets without weight at the end
+                i -= 1
+            rest = at - float(total[i] - weights[i])
+            along = min(1.0, max(0.0, rest / float(weights[i])))
+            return self.coordinates(StreetPosition(i, along))
+
+        return _place
 
     # --- routes ----------------------------------------------------------------------
 
@@ -251,7 +341,12 @@ class StreetMap:
         Return the profile without a top speed that has no effect on this map. Vehicles
         with equal effective profiles take the same routes.
         """
-        return profile.simplified({self._road(i) for i in range(len(self.streets))})
+        return profile.simplified(self._roads)
+
+    @cached_property
+    def _roads(self) -> set[tuple[int, float]]:
+        """Phase of the driving cycle and speed limit of all streets, see _road."""
+        return {self._road(i) for i in range(len(self.streets))}
 
     def route(
         self, origin: Point, destination: Point, profile: DrivingProfile
@@ -298,8 +393,9 @@ class StreetMap:
             left, _ = self._search(
                 self._entries(place, cost), None, cost, backward=True
             )
-            for i in self._stop_streets:
-                s = self.streets[i]
+            for i, s in enumerate(self.streets):
+                if not s.road.allows_stops:
+                    continue
                 away = max(away, reached[s.start] + cost[i])
                 back = max(back, cost[i] + left[s.end])
         return away / _MICROSECONDS / 60.0, back / _MICROSECONDS / 60.0
@@ -360,9 +456,10 @@ class StreetMap:
         for beg in map(self.locate, origins):
             exits = self._exits(beg, street_costs)
             cost, previous = self._search(exits, targets, street_costs)
+            lengths: dict[int, dict[tuple[int, float], float]] = {}
             routes.append(
                 [
-                    self._trace(beg, end, entry, cost, previous, profile)
+                    self._trace(beg, end, entry, cost, previous, lengths, profile)
                     for end, entry in zip(ends, entries, strict=True)
                 ]
             )
@@ -374,7 +471,7 @@ class StreetMap:
         targets: set[int] | None,
         street_costs: list[int],
         backward: bool = False,
-    ) -> tuple[dict[int, int], dict[int, int]]:
+    ) -> tuple[list[int], list[int]]:
         """
         Dijkstra's algorithm, until all targets are reached.
 
@@ -386,26 +483,26 @@ class StreetMap:
                 times from everywhere to the starts.
 
         Returns:
-            dict[int, int]: Time of the fastest route to each crossing visited.
-            dict[int, int]: The last street on this route.
+            list[int]: Time of the fastest route to each crossing; -1 = not visited.
+            list[int]: The last street on this route; -1 = started here.
         """
         neighbors = self._before if backward else self._next
-        cost: dict[int, int] = {}
-        previous: dict[int, int] = {}
+        cost = [-1] * len(self.crossings)
+        previous = [-1] * len(self.crossings)
         missing = set(range(len(self.crossings)) if targets is None else targets)
         queue = [(c, i, -1) for i, c in starts]
         heapq.heapify(queue)
+        push, pop = heapq.heappush, heapq.heappop
         while queue and missing:
-            c, i, street = heapq.heappop(queue)
-            if i in cost:
+            c, i, street = pop(queue)
+            if cost[i] >= 0:
                 continue
             cost[i] = c
+            previous[i] = street
             missing.discard(i)
-            if street >= 0:
-                previous[i] = street
             for j, k in neighbors[i]:
-                if j not in cost:
-                    heapq.heappush(queue, (c + street_costs[k], j, k))
+                if cost[j] < 0:
+                    push(queue, (c + street_costs[k], j, k))
         return cost, previous
 
     def _trace(
@@ -413,19 +510,15 @@ class StreetMap:
         beg: StreetPosition,
         end: StreetPosition,
         entries: list[tuple[int, int]],
-        cost: dict[int, int],
-        previous: dict[int, int],
+        cost: list[int],
+        previous: list[int],
+        lengths: dict[int, dict[tuple[int, float], float]],
         profile: DrivingProfile,
     ) -> StreetRoute:
-        """Build the route to a position from the result of a search."""
-        length_by_road: dict[tuple[int, float], float] = {}
-
-        def _drive(street: int, share: float) -> None:
-            road = self._road(street)
-            length = share * self._length[street]
-            length_by_road[road] = length_by_road.get(road, 0.0) + length
-
-        first, last = self.coordinates(beg), self.coordinates(end)
+        """
+        Build the route to a position from the result of a search. lengths keeps the
+        length of the way from beg to each crossing for the next routes of this search.
+        """
         crossing, rest = min(entries, key=lambda e: cost[e[0]] + e[1])
         if beg.street == end.street:
             s = self.streets[beg.street]
@@ -435,35 +528,67 @@ class StreetMap:
                 not s.one_way or ahead * self._length[beg.street] >= -_AT_CROSSING_M
             )
             if allowed and direct <= cost[crossing] + rest:
-                _drive(beg.street, abs(ahead))
-                return StreetRoute(_distinct([first, last]), length_by_road, profile)
-        end_street = self.streets[end.street]
-        _drive(
-            end.street, end.share if crossing == end_street.start else 1.0 - end.share
-        )
-        crossings = [crossing]
-        while (street := previous.get(crossings[-1])) is not None:
-            _drive(street, 1.0)
-            s = self.streets[street]
-            crossings.append(s.start if s.end == crossings[-1] else s.end)
-        beg_street = self.streets[beg.street]
-        _drive(
-            beg.street,
-            beg.share if crossings[-1] == beg_street.start else 1.0 - beg.share,
-        )
-        points = [first, *(self.crossings[i] for i in reversed(crossings)), last]
-        return StreetRoute(_distinct(points), length_by_road, profile)
+                meters = abs(ahead) * self._length[beg.street]
+                return StreetRoute(
+                    {self._road(beg.street): meters},
+                    profile,
+                    lambda: _distinct(self._part(beg.street, beg.share, end.share)),
+                )
+
+        def _way_back(i: int) -> Iterable[tuple[int, int]]:
+            """Yield (crossing, street to it) from a crossing back to the first one."""
+            while (street := previous[i]) >= 0:
+                yield i, street
+                s = self.streets[street]
+                i = s.start if s.end == i else s.end
+            yield i, -1
+
+        def _to_end(street: int, share: float, i: int) -> float:
+            """Share of a street between a position and one of its crossings."""
+            return share if self.streets[street].start == i else 1.0 - share
+
+        # measure the way to the crossing, from the last crossing already measured
+        way = []
+        for i, street in _way_back(crossing):
+            if i in lengths:
+                break
+            way.append((i, street))
+        for i, street in reversed(way):
+            if street < 0:
+                part = beg.street, _to_end(beg.street, beg.share, i)
+                lengths[i] = {}
+            else:
+                s = self.streets[street]
+                part = street, 1.0
+                lengths[i] = dict(lengths[s.start if s.end == i else s.end])
+            road = self._road(part[0])
+            meters = part[1] * self._length[part[0]]
+            lengths[i][road] = lengths[i].get(road, 0.0) + meters
+        length_by_road = dict(lengths[crossing])
+        road = self._road(end.street)
+        meters = _to_end(end.street, end.share, crossing) * self._length[end.street]
+        length_by_road[road] = length_by_road.get(road, 0.0) + meters
+
+        def _points() -> list[Point]:
+            first = 0.0 if self.streets[end.street].start == crossing else 1.0
+            points = self._part(end.street, end.share, first)
+            for i, street in _way_back(crossing):
+                if street < 0:
+                    last = 0.0 if self.streets[beg.street].start == i else 1.0
+                    points += self._part(beg.street, last, beg.share)
+                else:
+                    line = self.line(street)
+                    points += line[::-1] if self.streets[street].end == i else line
+            return _distinct(points[::-1])
+
+        return StreetRoute(length_by_road, profile, _points)
 
     # --- plotting and serialization --------------------------------------------------
 
     def plot(self, ax: Axes) -> None:
         """Draw the streets behind everything else, faster roads wider and darker."""
         for road, (color, width) in _LINE_STYLE.items():
-            lines = [
-                (self.crossings[s.start], self.crossings[s.end])
-                for s in self.streets
-                if s.road == road
-            ]
+            lines = [self.line(i) for i, s in enumerate(self.streets) if s.road == road]
             ax.add_collection(
                 LineCollection(
                     lines, colors=color, linewidths=width, capstyle="round", zorder=-2
@@ -476,8 +601,16 @@ class StreetMap:
         return cls(
             crossings=[(float(x), float(y)) for x, y in data["crossings"]],
             streets=[
-                Street(int(start), int(end), float(limit), RoadClass(road), one_way)
-                for start, end, limit, road, one_way in data["streets"]
+                Street(
+                    int(start),
+                    int(end),
+                    float(limit),
+                    RoadClass(road),
+                    one_way,
+                    float(demand),
+                    tuple(zip(bends[::2], bends[1::2], strict=True)),
+                )
+                for start, end, limit, road, one_way, demand, bends in data["streets"]
             ],
         )
 
@@ -486,7 +619,11 @@ class StreetMap:
         return {
             "crossings": [list(c) for c in self.crossings],
             "streets": [
-                [s.start, s.end, s.speed_limit_km_h, str(s.road), s.one_way]
+                [
+                    *(s.start, s.end, s.speed_limit_km_h, str(s.road), s.one_way),
+                    s.demand,
+                    [value for bend in s.bends for value in bend],
+                ]
                 for s in self.streets
             ],
         }

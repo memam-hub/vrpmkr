@@ -30,5 +30,6 @@ instead.
 | 13 | `13_custom_algorithm.py` | Your own solution algorithm: `SolutionAlgorithm`, `ProblemInstance.solve_with()`, and changing routes with `insert_request()`/`remove_request()` in a small local search. |
 | 14 | `14_evrptw_files.py` | Loading and saving E-VRPTW benchmark files in the format of Schneider et al. (2014) with `load_evrptw()` and `save_evrptw()`. |
 | 15 | `15_street_routes.py` | A small `StreetMap` with a highway and a one-way street, on which fast and slow vans take different routes. |
+| 16 | `16_generated_towns.py` | `TownStyle`: instances on generated grid cities, old towns, and small towns with villages, changing a style, and sharing a map between instances. |
 
 Each script's docstring explains the specific API it exercises in more detail.

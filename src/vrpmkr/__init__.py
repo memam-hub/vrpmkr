@@ -124,6 +124,9 @@ from .spec import (
 # --- streets: road networks and the fastest routes on them --------------------
 from .streets import RoadClass, Street, StreetMap, StreetPosition, StreetRoute
 
+# --- towns: generated street maps -----------------------------------------------
+from .towns import TownGenerationError, TownStyle
+
 # --- validation: feasibility checks for any solution -------------------------
 from .validation import (
     SolutionFeasibilityError,
@@ -172,6 +175,9 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "StreetMap",
     "StreetPosition",
     "StreetRoute",
+    # towns
+    "TownGenerationError",
+    "TownStyle",
     # spec
     "PROBLEM_CONTEXT_CONFIG",
     "ProblemContext",

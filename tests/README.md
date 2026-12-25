@@ -10,7 +10,7 @@ categories, fixtures in `conftest.py`, `slow`-marked tests for larger sizes).
 pip install -e ".[dev]"        # from the project root, once
 
 pytest -m "not slow"           # fast subset (~30s): run this locally/on every push
-pytest                         # everything, including slow tests (~2 min)
+pytest                         # everything, including slow tests (~5 min)
 pytest tests/unit              # just unit tests
 pytest -m regression           # just regression tests (golden seeds, known-bug guards)
 ```

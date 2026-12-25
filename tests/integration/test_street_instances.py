@@ -225,9 +225,10 @@ class TestGeneratedInstances:
         depots = [d.location for d in instance.scenario.depots.values()]
         assert min(math.dist(a, b) for a in depots for b in depots if a != b) > 1_000.0
 
-    def test_unsupported_settings_are_rejected(self, town) -> None:
-        with pytest.raises(ValueError, match="not supported on a street map yet"):
-            _generate(town, ProblemContext.DARP, type=ScenarioType.CLUSTERED)
+    @pytest.mark.parametrize("spatial_type", list(ScenarioType))
+    def test_all_types_work_on_a_given_map(self, town, spatial_type) -> None:
+        instance = _generate(town, ProblemContext.VRPL, type=spatial_type)
+        instance.solution.validate_solution_feasibility()
 
     def test_too_large_map_is_rejected(self, town) -> None:
         data = town.to_dict()
