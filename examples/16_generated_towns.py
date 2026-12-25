@@ -79,8 +79,8 @@ def main() -> None:
         instance.recipe().save(OUTDIR / f"16_{name}.recipe.json")
 
     # all settings of a style can be changed
-    remote = replace(TownStyle.small_town(), nr_villages=(5, 5), has_highway=False)
-    print(f"five villages: {describe(remote.make_map(seed=3))}")
+    remote = replace(TownStyle.small_town(), nr_villages=(5, 5), has_highway=True)
+    print(f"five villages and a highway: {describe(remote.make_map(seed=3))}")
 
     # one map for several instances
     town = TownStyle.small_town().make_map(seed=3)

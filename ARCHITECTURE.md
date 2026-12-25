@@ -212,6 +212,7 @@ Built-in agents, _generated_.
 | A recipe recreates the same instance on every operating system, unless the generator version changes. | `tests/regression/test_generator_versions.py::test_scenarios_change_only_with_the_generator_version` |
 | On a street map, every agent takes the fastest route for its own top speed, and distance, time, energy, and cost belong to this route. | `tests/integration/test_street_instances.py::test_solution_matches_a_calculation_by_hand` |
 | Generated towns have the connectivity, dead ends, and street lengths of real cities. | `tests/unit/test_towns.py::test_held_out_maps_look_like_the_reference_cities` |
+| Only ramps lead to the highway of a generated town, and they cross no other road. | `tests/unit/test_towns.py::test_only_ramps_lead_to_the_highway` |
 | Main roads end at another main road or at the edge of the map. | `tests/unit/test_towns.py::test_main_roads_do_not_stop_abruptly` |
 | Depots and stations are on main roads in suitable zones, and requests never in a park. | `tests/integration/test_town_instances.py::test_depots_are_on_main_roads_in_suitable_zones` |
 | The blocks of a town cover the whole map without gaps. | `tests/unit/test_land_use.py::test_blocks_of_a_town_cover_the_whole_map` |
@@ -268,6 +269,10 @@ Built-in agents, _generated_.
 - **The number of crossings per km² comes from the shape of the blocks.** Real blocks are
   longer than wide (`TownStyle.block_aspect`), parks have no side streets, and industry has
   few. Square blocks everywhere give almost twice as many crossings as real cities have.
+- **Only ramps lead to a generated highway.** Its two directions are separate one-way roads,
+  so no route turns around on it. All other roads pass over or under it, which on a map
+  means crossing without a common node. It is optional, as urban maps are compared with
+  real towns without highways.
 - **Generators have their own versions.** The version in `recipe.py` changes only if the
   same recipe gives another instance, so most releases of vrpmkr keep it. Only the latest
   version can be run; an error names the release to use for older recipes.

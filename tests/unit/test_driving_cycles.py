@@ -54,6 +54,7 @@ class TestWltc:
             (RoadClass.ARTERIAL, 50.0, 36.7, 42.6),
             (RoadClass.COUNTRY_ROAD, 100.0, 56.7, 83.5),
             (RoadClass.HIGHWAY, 130.0, 92.0, 92.0),
+            (RoadClass.RAMP, 50.0, 36.7, 42.6),
         ],
     )
     def test_road_limit_and_traffic_decide_the_speed(

@@ -137,14 +137,15 @@ at about 2.5 min per stop.
 
 | `TownStyle` | Map | Streets | Main roads | Others |
 |---|---|---|---|---|
-| `grid_city()` | 12 x 12 km | 50 km/h, many of them one-way | 50 km/h | |
+| `grid_city()` | 12 x 12 km | 30 km/h, many of them one-way | 50 km/h | |
 | `old_town()` | 10 x 10 km | 30 km/h, narrow lanes in the center | 50 km/h | |
-| `small_town()` | 8 x 8 km, a town with villages | 30 km/h | 50 km/h | country roads 100 km/h, a highway 130 km/h |
+| `small_town()` | 8 x 8 km, a town with villages | 30 km/h | 50 km/h | country roads 100 km/h; optional: a highway 130 km/h, with ramps 50 km/h |
 
 ```python
 instance = maker.generate_one(..., streets=TownStyle.old_town())  # map from the seed
 town = TownStyle.old_town().make_map(seed=7)  # one map for many
 style = replace(TownStyle.small_town(), nr_villages=(5, 5))  # your own style
+style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
 ```
 
 - **Land use.** Every block is residential, mixed, commercial, industrial, public, open
@@ -152,8 +153,10 @@ style = replace(TownStyle.small_town(), nr_villages=(5, 5))  # your own style
   the town, and farmland outside. `StreetMap.blocks()` returns the blocks, and plots show
   them. For your own maps, set `Street.left` and `Street.right`; without them, land use has
   no effect.
+- **Highway.** With `has_highway=True`, a highway passes the small town. It has one or two
+  junctions, each with four one-way ramps, and passes over or under all other roads.
 - **Locations** are on streets. The density of requests falls from the center outwards.
-  Almost none are outside of towns and villages, and none on highways. `RANDOM` uses the
+  Almost none are outside of towns and villages, and none on highways or ramps. `RANDOM` uses the
   whole map, `CLUSTERED` a few neighborhoods or villages, and `MIXED` both.
 
   | Location | Where |

@@ -2,11 +2,13 @@
 
 import json
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from vrpmkr import (
+    DrivingCycle,
     InstanceMaker,
     LandUse,
     ProblemContext,
@@ -20,10 +22,12 @@ from vrpmkr import (
     StreetMap,
     TownStyle,
 )
+from vrpmkr.driving_cycles import DrivingProfile
 
 pytestmark = pytest.mark.integration
 
 SMALL = TownStyle.small_town()
+WITH_HIGHWAY = replace(SMALL, has_highway=True)
 FREIGHT, RIDES = ProblemContext.VRPL, ProblemContext.DARP
 
 
@@ -84,7 +88,26 @@ def test_most_requests_are_in_built_up_areas() -> None:
         for road in _roads(instance, instance.scenario.requests.values())
     ]
     assert requests.count(RoadClass.COUNTRY_ROAD) < 0.05 * len(requests)
-    assert RoadClass.HIGHWAY not in requests
+
+
+@pytest.mark.parametrize("context", [FREIGHT, RIDES])
+def test_instances_work_on_a_map_with_a_highway(context, tmp_path) -> None:
+    instance = _generate(context, WITH_HIGHWAY)
+    instance.solution.validate_solution_feasibility()
+    places = [*instance.scenario.stations.values(), *instance.scenario.depots.values()]
+    assert all(road.allows_stops for road in _roads(instance, places))
+    path = instance.recipe().save(tmp_path / "a.recipe.json")
+    again = InstanceMaker.from_recipe(path)
+    assert json.dumps(again.to_dict()) == json.dumps(instance.to_dict())
+
+
+def test_trips_between_two_junctions_use_the_highway() -> None:
+    town = WITH_HIGHWAY.make_map(seed=11)
+    first, *_, last = sorted(town.highway_accesses(100.0))
+    road = RoadClass.HIGHWAY.cycle_phase, WITH_HIGHWAY.highway_limit_km_h
+    for origin, destination in ((first, last), (last, first)):
+        route = town.route(origin, destination, DrivingProfile(DrivingCycle.wltc()))
+        assert route.length_by_road[road] > 1_000.0
 
 
 def _land_uses(instance, location) -> set[LandUse | None]:
@@ -107,7 +130,7 @@ def test_depots_are_on_main_roads_in_suitable_zones(context, size) -> None:
 
 @pytest.mark.parametrize("size", [ScenarioSize.L, ScenarioSize.XXL])
 def test_stations_are_near_shops_or_a_highway(size) -> None:
-    instance = _generate(FREIGHT, SMALL, size=size)
+    instance = _generate(FREIGHT, WITH_HIGHWAY, size=size)
     accesses = instance.scenario.network.streets.highway_accesses(100.0)
     stations = [s.location for s in instance.scenario.stations.values()]
     suitable = {LandUse.COMMERCIAL, LandUse.MIXED, LandUse.PUBLIC}

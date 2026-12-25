@@ -67,6 +67,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** The side streets of `TownStyle.grid_city()` have a speed limit of 30 instead
+  of 50 km/h, like those of the other styles.
+- **BREAKING:** `TownStyle.small_town()` has no highway by default. Set `has_highway=True` to
+  add one. It now has a separate road for each direction, and only ramps lead to it (the
+  new `RoadClass.RAMP` and `TownStyle.ramp_limit_km_h`). It was a single road before that
+  met country roads at ordinary crossings, where vehicles could also turn around. All
+  generated maps change (version 4).
 - Generated towns have as many crossings per km² as real cities, about half as many as
   before: blocks are longer than wide, parks have no side streets, and industry has few.
   All generated maps change (version 3), and files with maps are smaller.
