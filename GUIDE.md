@@ -135,11 +135,11 @@ at about 2.5 min per stop.
 
 ### Generated towns
 
-| `TownStyle` | Map | Streets | Main roads | Others |
-|---|---|---|---|---|
-| `grid_city()` | 12 x 12 km | 30 km/h, many of them one-way | 50 km/h | |
-| `old_town()` | 10 x 10 km | 30 km/h, narrow lanes in the center | 50 km/h | |
-| `small_town()` | 8 x 8 km, a town with villages | 30 km/h | 50 km/h | country roads 100 km/h; optional: a highway 130 km/h, with ramps 50 km/h |
+| `TownStyle` | Map | Streets | Collector streets | Main roads | Others |
+|---|---|---|---|---|---|
+| `grid_city()` | 12 x 12 km | 30 km/h, many of them one-way | 30 km/h | 50 km/h | |
+| `old_town()` | 10 x 10 km | 30 km/h, narrow lanes in the center | 30 km/h | 50 km/h | |
+| `small_town()` | 8 x 8 km, a town with villages | 30 km/h | none | 50 km/h | country roads 100 km/h; optional: a highway 130 km/h, with ramps 50 km/h |
 
 ```python
 instance = maker.generate_one(..., streets=TownStyle.old_town())  # map from the seed
@@ -153,6 +153,10 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
   the town, and farmland outside. `StreetMap.blocks()` returns the blocks, and plots show
   them. For your own maps, set `Street.left` and `Street.right`; without them, land use has
   no effect.
+- **Collector streets** gather the traffic of side streets and lead to a main road. They
+  make up 15% of the length of the streets (`collector_share`). With the same limit, they
+  are as slow as side streets. Try `collector_limit_km_h=40.0` for collectors with few
+  driveways.
 - **Highway.** With `has_highway=True`, a highway passes the small town. It has one or two
   junctions, each with four one-way ramps, and passes over or under all other roads.
 - **Locations** are on streets. The density of requests falls from the center outwards.

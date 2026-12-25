@@ -28,6 +28,7 @@ _EDGE_M = 45.0  # roads ending this close to the edge leave the map
 _LANES_M = 12.0  # distance of the two sides of a highway from its middle
 _RAMP_ON_HIGHWAY_M = 200.0  # distance of the ramps from the crossing of both roads
 _RAMP_ON_ROAD_M = 120.0
+_COLLECTOR_M = 300.0  # shortest collector street
 
 
 class TownGenerationError(RuntimeError):
@@ -63,11 +64,14 @@ class TownStyle:
         dead_end_share: Share of dead ends among crossings and dead ends. Side streets
             are cut until it is reached. Streets that leave the map do not count.
         one_way_share: Share of side streets that are one-way.
+        collector_share: Share of collector streets in the length of all streets in towns
+            and villages. They gather the traffic of side streets and lead to a main road.
         center_radius_m: Radius of the center. Demand falls with the distance from the
             center, to about a third at this radius.
         has_lanes: Whether the side streets of the center are narrow lanes, which are the
             only one-way streets then.
         street_limit_km_h: Speed limit of side streets.
+        collector_limit_km_h: Speed limit of collector streets.
         main_limit_km_h: Speed limit of main roads.
         country_limit_km_h: Speed limit of roads between towns and villages.
         highway_limit_km_h: Speed limit of highways.
@@ -92,7 +96,9 @@ class TownStyle:
     village_radius_m: float = 550.0
     has_highway: bool = False
     has_lanes: bool = False
+    collector_share: float = 0.0
     street_limit_km_h: float = 30.0
+    collector_limit_km_h: float = 30.0
     main_limit_km_h: float = 50.0
     country_limit_km_h: float = 100.0
     highway_limit_km_h: float = 130.0
@@ -102,12 +108,14 @@ class TownStyle:
         for name in (
             *("side_m", "street_spacing_m", "center_spacing_m", "main_spacing_m"),
             *("village_radius_m", "center_radius_m", "street_limit_km_h"),
+            "collector_limit_km_h",
             *("main_limit_km_h", "country_limit_km_h", "highway_limit_km_h"),
             "ramp_limit_km_h",
         ):
             Validator.is_positive(name, getattr(self, name))
         for name in ("four_way_share", "dead_end_share", "one_way_share"):
             Validator.is_between(name, getattr(self, name), 0.0, 1.0)
+        Validator.is_between("collector_share", self.collector_share, 0.0, 0.3)
         Validator.is_between("block_aspect", self.block_aspect, 1.0, 4.0)
         Validator.is_non_negative("nr_districts", self.nr_districts)
         Validator.is_non_negative("irregularity", self.irregularity)
@@ -144,6 +152,7 @@ class TownStyle:
             four_way_share=0.5,
             dead_end_share=0.05,
             one_way_share=0.3,
+            collector_share=0.15,
             center_radius_m=2_500.0,
         )
 
@@ -163,6 +172,7 @@ class TownStyle:
             four_way_share=0.265,
             dead_end_share=0.075,
             one_way_share=0.4,
+            collector_share=0.15,
             center_radius_m=1_800.0,
             has_lanes=True,
         )
@@ -238,13 +248,13 @@ class _Line(NamedTuple):
 
 class _Piece(NamedTuple):
     """Part of a line between two nodes. It can be used from its first to its last node,
-    and also backwards unless it is one-way."""
+    and also backwards unless it is one-way. Its kind can also be _COLLECTOR."""
 
     kind: int
     line: int
 
 
-_SIDE, _MAIN = 0, 1
+_SIDE, _COLLECTOR, _MAIN = 0, 1, 2
 _Edges = dict[tuple[int, int], _Piece]
 
 
@@ -873,8 +883,12 @@ class _Town:
         self._trace_streets(_SIDE, self.spacing, [])
         nodes, edges = self._split_lines()
         edges = self._without_stubs(nodes, edges)
+        links = self._plan_collectors(nodes, edges)
+        for edge in itertools.chain.from_iterable(links):
+            edges[edge] = edges[edge]._replace(kind=_COLLECTOR)
         edges = self._thinned(nodes, edges)
         edges = self._without_loose_main_roads(nodes, edges)
+        edges = self._without_spare_collectors(nodes, edges, links)
         crossings, streets = self._streets(nodes, edges)
         streets = self._with_land_uses(crossings, streets)
         return (
@@ -1047,7 +1061,8 @@ class _Town:
         spare = [
             (chain, _ends(chain))
             for chain in chains
-            if not groups.join(*_ends(chain)) and edges[chain[0]].kind == _SIDE
+            if not groups.join(*_ends(chain))
+            and all(edges[edge].kind == _SIDE for edge in chain)
         ][::-1]
         degree = Counter(node for edge in edges for node in edge)
         # streets that leave the map do not end there
@@ -1147,15 +1162,124 @@ class _Town:
                     edges[edge] = edges[edge]._replace(kind=_SIDE)
         groups = _Groups()
         for edge, piece in edges.items():
-            if piece.kind != _SIDE:
+            if piece.kind == _MAIN:
                 groups.join(*edge)
-        sizes = Counter(groups.of(a) for (a, _), p in edges.items() if p.kind != _SIDE)
+        sizes = Counter(groups.of(a) for (a, _), p in edges.items() if p.kind == _MAIN)
         if not sizes:
             raise TownGenerationError("no main road crosses the map")
         largest = max(sizes, key=lambda g: (sizes[g], -g))
         for edge, piece in edges.items():
             if piece.kind == _MAIN and groups.of(edge[0]) != largest:
                 edges[edge] = piece._replace(kind=_SIDE)
+        return edges
+
+    # --- collector streets -----------------------------------------------------------
+
+    def _urban_length(self, nodes: list[Point], edge: tuple[int, int]) -> float:
+        """Length of a street, or 0 outside of towns and villages."""
+        (x0, y0), (x1, y1) = nodes[edge[0]], nodes[edge[1]]
+        inside = self._is_built_up(((x0 + x1) / 2, (y0 + y1) / 2))
+        return math.dist((x0, y0), (x1, y1)) if inside else 0.0
+
+    def _plan_collectors(
+        self, nodes: list[Point], edges: _Edges
+    ) -> list[list[tuple[int, int]]]:
+        """
+        Choose side streets that gather the traffic of others: long straight-on parts of
+        a line that start at a main road and meet at least three other streets. The next
+        one is always as far as possible from the main roads and collectors that run in
+        the same direction. Returns the edges of each, the most important one first.
+        """
+        if self.style.collector_share == 0.0:
+            return []
+        by_line: dict[int, list[tuple[int, int]]] = defaultdict(list)
+        meeting: Counter[int] = Counter()
+        at_main: set[int] = set()
+        # points on main roads and collectors, for each of the two directions
+        taken: list[list[Point]] = [[], []]
+        for edge, piece in edges.items():
+            meeting.update(edge)
+            if piece.kind == _SIDE:
+                by_line[piece.line].append(edge)
+            else:
+                at_main.update(edge)
+                family = self.lines[piece.line].family
+                for f in (0, 1) if family < 0 else (family,):
+                    taken[f].append(nodes[edge[0]])
+
+        links: list[tuple[list[tuple[int, int]], int, bool]] = []
+        middles: list[Point] = []
+        for k, own in by_line.items():
+            for chain in _chains(own):
+                part: list[tuple[int, int]] = []
+                path = _path(chain)
+                for there, edge in zip(path[1:], chain, strict=True):
+                    part.append(edge)
+                    if there not in at_main and there != path[-1]:
+                        continue
+                    length = sum(math.dist(nodes[a], nodes[b]) for a, b in part)
+                    ends = _ends(part)
+                    crossed = {n for e in part for n in e} - at_main
+                    joining = sum(meeting[n] - 2 for n in crossed if meeting[n] > 2)
+                    is_long = length >= _COLLECTOR_M and joining >= 3
+                    if is_long and at_main.intersection(ends):
+                        links.append(
+                            (part, self.lines[k].family, at_main.issuperset(ends))
+                        )
+                        middles.append(nodes[_path(part)[len(part) // 2]])
+                    part = []
+        if not links:
+            return []
+        spots = np.array(middles)
+        families = np.array([family for _, family, _ in links])
+        # one that connects two main roads is worth more than one that ends inside
+        worth = np.array([1.0 if connects else 0.5 for *_, connects in links])
+        away = np.full(len(links), math.inf)
+
+        def _update(family: int, points: list[Point]) -> None:
+            same = np.flatnonzero(families == family)
+            for start in range(0, len(points), 200):  # in parts, to save memory
+                some = np.array(points[start : start + 200])
+                gaps = np.hypot(*(spots[same, None] - some[None]).transpose(2, 0, 1))
+                away[same] = np.minimum(away[same], gaps.min(axis=1))
+
+        for family in (0, 1):
+            _update(family, taken[family])
+        chosen = []
+        room = self.style.collector_share * sum(
+            self._urban_length(nodes, edge) for edge in edges
+        )
+        away = np.minimum(away, 10 * self.side)
+        while room > 0.0:
+            best = int(np.argmax(np.round(away * worth, 3)))
+            if away[best] < _COLLECTOR_M / 2:
+                break
+            link, family, _ = links[best]
+            chosen.append(link)
+            room -= sum(self._urban_length(nodes, edge) for edge in link)
+            _update(family, [nodes[i] for i in _path(link)])
+        return chosen
+
+    def _without_spare_collectors(
+        self, nodes: list[Point], edges: _Edges, links: list[list[tuple[int, int]]]
+    ) -> _Edges:
+        """
+        Turn the least important collectors into side streets, as there are fewer streets
+        now, and those that do not lead to a main road anymore.
+        """
+        edges = dict(edges)
+        lengths = {edge: self._urban_length(nodes, edge) for edge in edges}
+        at_main = {n for e, p in edges.items() if p.kind == _MAIN for n in e}
+        room = self.style.collector_share * sum(lengths.values())
+        for link in links:
+            if link[0] not in edges:  # in a part of the map without a connection
+                continue
+            length = sum(lengths[edge] for edge in link)
+            if length <= room and at_main.intersection(_ends(link)):
+                room -= length
+            else:
+                for edge in link:
+                    edges[edge] = edges[edge]._replace(kind=_SIDE)
         return edges
 
     def _bent(self, a: Point, b: Point) -> list[Point]:
@@ -1200,6 +1324,8 @@ class _Town:
                 if self._is_built_up(middle):
                     return RoadClass.ARTERIAL, style.main_limit_km_h, False
                 return RoadClass.COUNTRY_ROAD, style.country_limit_km_h, False
+            if piece.kind == _COLLECTOR:
+                return RoadClass.COLLECTOR, style.collector_limit_km_h, False
             is_one_way = one_way.get(piece.line, False)
             in_center = math.dist(middle, self.center) < style.center_radius_m
             if not style.has_lanes:
@@ -1223,7 +1349,7 @@ class _Town:
             if is_one_way and chain[0][0] != path[0]:
                 path = path[::-1]
             points = [nodes[i] for i in path]
-            if edges[chain[0]].kind == _SIDE:
+            if edges[chain[0]].kind != _MAIN:
                 points = _without_straight_points(points)
                 if len(points) == 2:
                     points = self._bent(*points)

@@ -269,6 +269,10 @@ Built-in agents, _generated_.
 - **The number of crossings per km² comes from the shape of the blocks.** Real blocks are
   longer than wide (`TownStyle.block_aspect`), parks have no side streets, and industry has
   few. Square blocks everywhere give almost twice as many crossings as real cities have.
+- **Collectors are existing streets with a role.** They are chosen from the traced side
+  streets before others are removed: long straight-on parts that start at a main road, as
+  far as possible from main roads and collectors in the same direction. So
+  `TownStyle.collector_share` changes the kinds of roads, but hardly the shape of the map.
 - **Only ramps lead to a generated highway.** Its two directions are separate one-way roads,
   so no route turns around on it. All other roads pass over or under it, which on a map
   means crossing without a common node. It is optional, as urban maps are compared with

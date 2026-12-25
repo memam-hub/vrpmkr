@@ -7,6 +7,8 @@ and every number comes from the same function. Rules for both:
 - Roads for cars without motorways and their ramps.
 - Crossings less than 20 m apart count as one, as wide roads have several.
 - Streets at a crossing are counted before the map is cut to the square.
+- "share_feeding_tertiary" and "share_feeding_unclassified" are the parts of these roads
+  that work as collectors, see feeding_streets. A person still has to check them.
 - A street belongs to the square if its middle lies in it, a block if it lies in it
   completely.
 
@@ -54,7 +56,12 @@ BUILT_UP, WATER = 50, 80  # classes of ESA WorldCover
 SHAPE_STEPS = 10
 # kinds of roads in OpenStreetMap, from main to local; all others count as "local"
 KINDS = ("trunk", "primary", "secondary", "tertiary")
-KIND_OF_CLASS = {RoadClass.ARTERIAL: "secondary", RoadClass.COUNTRY_ROAD: "secondary"}
+MAIN = KINDS[:3]
+KIND_OF_CLASS = {
+    RoadClass.ARTERIAL: "secondary",
+    RoadClass.COUNTRY_ROAD: "secondary",
+    RoadClass.COLLECTOR: "tertiary",
+}
 DIVIDED_ROAD_M = 40.0  # both sides of a divided road are at most this far apart
 
 
@@ -220,10 +227,12 @@ def kind_of_road(highway: str | list[str]) -> str:
     return next((kind for kind in KINDS if kind in kinds), "local")
 
 
-def _pieces(edges: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def _pieces(
+    edges: Any,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
-    Cut all streets into pieces of about 10 m. Return their middles, lengths, kinds, and
-    weights, where both directions of a street count once, also on divided roads.
+    Cut all streets into pieces of about 10 m. Return their middles, lengths, kinds,
+    weights, and the number of the street. In the weights, both directions of a street count once, also on divided roads.
     """
     points, lengths, kinds, one_way, headings = [], [], [], [], []
     for line, highway, is_one_way in zip(
@@ -255,7 +264,44 @@ def _pieces(edges: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
         opposite = (h[main[a]] * h[main[b]]).sum(axis=1) < -0.9
         same = k[main[a]] == k[main[b]]
         weight[main[np.unique(a[opposite & same])]] = 0.5
-    return p, np.concatenate(lengths), k, weight
+    owners = np.repeat(np.arange(len(lengths)), [len(piece) for piece in lengths])
+    return p, np.concatenate(lengths), k, weight, owners
+
+
+def feeding_streets(edges: Any, tag: str) -> list[set[int]]:
+    """
+    Return the streets with a "highway" tag that work as collectors, as groups of edge
+    numbers: a connected group, cut at main roads, that reaches a main road and that at
+    least three local streets join.
+    """
+    kinds = [kind_of_road(highway) for highway in edges["highway"]]
+    is_tagged = [
+        tag in ([highway] if isinstance(highway, str) else highway) and kind not in MAIN
+        for highway, kind in zip(edges["highway"], kinds, strict=True)
+    ]
+    ends = [(u, v) for u, v, _ in edges.index]
+    at_main = {
+        n for e, kind in zip(ends, kinds, strict=True) if kind in MAIN for n in e
+    }
+    local: dict[Any, set[Any]] = {}
+    for (u, v), tagged, kind in zip(ends, is_tagged, kinds, strict=True):
+        if not tagged and kind not in MAIN:
+            local.setdefault(u, set()).add(v)
+            local.setdefault(v, set()).add(u)
+    groups = nx.Graph()
+    for i, ((u, v), tagged) in enumerate(zip(ends, is_tagged, strict=True)):
+        if tagged:
+            groups.add_node(("street", i))
+            for node in {u, v} - at_main:
+                groups.add_edge(("street", i), ("node", node))
+    found = []
+    for group in nx.connected_components(groups):
+        streets = {i for name, i in group if name == "street"}
+        nodes = {node for i in streets for node in ends[i]}
+        joining = {(n, m) for n in nodes - at_main for m in local.get(n, set()) - nodes}
+        if nodes & at_main and len(joining) >= 3:
+            found.append(streets)
+    return found
 
 
 def _spacing_of(
@@ -439,7 +485,7 @@ def measure(
     straight = direct > 1.0
     headings = np.degrees(np.arctan2(*(b - a)[straight].T)) % 180.0
 
-    points, piece, kind, weight = _pieces(
+    points, piece, kind, weight, owner = _pieces(
         ox.convert.graph_to_gdfs(m.graph, nodes=False)
     )
     is_in = _in_square(points, m.center, side_m)
@@ -453,9 +499,17 @@ def measure(
         for i, name in enumerate([*KINDS, "local"])
     }
     edges = ox.convert.graph_to_gdfs(m.graph, nodes=False)
+    for tag in ("tertiary", "unclassified"):
+        length = 0.0
+        for group in feeding_streets(edges, tag):
+            part = is_in & np.isin(owner, list(group))
+            # a road between settlements is not a collector
+            if km[part & on_built].sum() >= 0.5 * km[part].sum():
+                length += float(km[part].sum())
+        share[f"feeding_{tag}"] = length / float(total)
     kinds = [kind_of_road(h) for h in edges["highway"]]
     geometry = edges.geometry.to_numpy()
-    main = [g for g, k in zip(geometry, kinds, strict=True) if k in KINDS[:3]]
+    main = [g for g, k in zip(geometry, kinds, strict=True) if k in MAIN]
     wide = [g for g, k in zip(geometry, kinds, strict=True) if k in KINDS]
     square = shapely.box(
         *(c - side_m / 2 for c in m.center), *(c + side_m / 2 for c in m.center)

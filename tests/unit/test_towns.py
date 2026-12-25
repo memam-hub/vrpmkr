@@ -331,6 +331,87 @@ def test_no_street_is_a_spiral(seed) -> None:
         assert abs(turned) < 2.25 * math.pi
 
 
+def _collectors(town: StreetMap) -> list[set[int]]:
+    """Connected groups of collectors, as streets, cut where they meet main roads."""
+    at_main = {
+        node
+        for s in town.streets
+        if s.road == RoadClass.ARTERIAL
+        for node in (s.start, s.end)
+    }
+    groups: list[tuple[set[int], set[int]]] = []  # streets, crossings
+    for i, s in enumerate(town.streets):
+        if s.road == RoadClass.COLLECTOR:
+            streets, nodes = {i}, {s.start, s.end}
+            for group in groups[:]:
+                if group[1] & {s.start, s.end} - at_main:
+                    streets |= group[0]
+                    nodes |= group[1]
+                    groups.remove(group)
+            groups.append((streets, nodes))
+    assert all(nodes & at_main for _, nodes in groups)  # each reaches a main road
+    return [streets for streets, _ in groups]
+
+
+@pytest.mark.unit
+class TestCollectors:
+    @pytest.mark.parametrize("name", ["grid_city", "old_town"])
+    @pytest.mark.parametrize("share", [0.0, 0.1, 0.15, 0.2])
+    def test_share_follows_the_style(self, name, share) -> None:
+        town = replace(STYLES[name], collector_share=share).make_map(seed=11)
+        is_collector = [s.road == RoadClass.COLLECTOR for s in town.streets]
+        found = town.lengths[is_collector].sum() / town.lengths.sum()
+        assert found == pytest.approx(share, abs=0.01)
+
+    @pytest.mark.parametrize("name", ["grid_city", "old_town"])
+    def test_collectors_lead_side_streets_to_main_roads(self, name) -> None:
+        town = STYLES[name].make_map(seed=11)
+        side = Counter(
+            node
+            for s in town.streets
+            if s.road in (RoadClass.STREET, RoadClass.LANE)
+            for node in (s.start, s.end)
+        )
+        groups = _collectors(town)
+        assert len(groups) > 50
+        joining = [
+            sum(side[n] for n in {n for i in g for n in _ends_of(town, i)})
+            for g in groups
+        ]
+        assert statistics.median(joining) >= 3
+        assert not any(town.streets[i].one_way for g in groups for i in g)
+
+    def test_collectors_do_not_change_other_streets_much(self) -> None:
+        """They are existing streets, so the map keeps its shape."""
+        style = STYLES["old_town"]
+        found = [
+            statistics_of(replace(style, collector_share=share).make_map(seed=11))
+            for share in (0.0, 0.2)
+        ]
+        for indicator in ("streets_per_node", "dead_ends", "four_way"):
+            values = [f[indicator] for f in found]
+            assert values[0] == pytest.approx(values[1], abs=0.02), indicator
+
+    def test_small_town_has_none(self) -> None:
+        roads = {s.road for s in STYLES["small_town"].make_map(seed=11).streets}
+        assert RoadClass.COLLECTOR not in roads
+
+    def test_limit_can_be_changed(self) -> None:
+        style = replace(STYLES["small_town"], collector_share=0.1)
+        for limit in (30.0, 40.0):
+            town = replace(style, collector_limit_km_h=limit).make_map(seed=11)
+            limits = {
+                s.speed_limit_km_h
+                for s in town.streets
+                if s.road == RoadClass.COLLECTOR
+            }
+            assert limits == {limit}
+
+
+def _ends_of(town: StreetMap, street: int) -> tuple[int, int]:
+    return town.streets[street].start, town.streets[street].end
+
+
 @pytest.mark.unit
 def test_one_way_streets_follow_the_style() -> None:
     style = replace(STYLES["small_town"], one_way_share=0.5)
@@ -369,6 +450,7 @@ class TestStyles:
             ({"side_m": -1.0}, "side_m"),
             ({"side_m": 2_000.0}, "three times main_spacing_m"),
             ({"dead_end_share": 1.2}, "dead_end_share"),
+            ({"collector_share": 0.5}, "collector_share"),
             ({"street_spacing_m": 20.0}, "at least 40 m apart"),
             ({"nr_villages": (3, 2)}, "increasing range"),
             ({"town_radius_m": None}, "need a town_radius_m"),

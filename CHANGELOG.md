@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Collector streets (`RoadClass.COLLECTOR`) in the grid city and the old town: side streets
+  that gather the traffic of others and lead to a main road. They have a share of 15% in
+  the length of the streets and a limit of 30 km/h (`TownStyle.collector_share` and
+  `collector_limit_km_h`). Both are first assumptions. The maps of these two styles change
+  (version 6).
 - `TownStyle.block_aspect`: length of a block relative to its width.
 - `scripts/measure_reference_cities.py` measures the streets of real cities with
   OpenStreetMap data. The results are the targets for the generated towns.

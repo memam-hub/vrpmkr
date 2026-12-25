@@ -47,7 +47,7 @@ def describe(town: StreetMap) -> str:
     main = sum(
         length
         for length, street in zip(town.lengths, town.streets)
-        if street.road != RoadClass.STREET and street.road != RoadClass.LANE
+        if street.road not in (RoadClass.STREET, RoadClass.LANE, RoadClass.COLLECTOR)
     )
     industry = sum(b.land_use == LandUse.INDUSTRIAL for b in town.blocks())
     return (
