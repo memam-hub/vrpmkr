@@ -320,9 +320,8 @@ covers, explicitly:
 
 - `instance.to_json`/`ProblemInstance.from_json` round-trip preserves
   `scenario.spec.name` and `solution.solution_info.objective` exactly.
-- `InstanceMaker.load_from_json` regenerates a scenario whose `spec.name` and
-  objective match the original (reproduced from recorded parameters, not from
-  the raw dump).
+- `InstanceMaker.from_recipe` recreates the same scenario and solution for every
+  argument and maker setting, and rejects other versions and results.
 - `to_learning_features()`: output shape matches the request kind (passenger
   rows have `pickup_xy`/`delivery_xy`/`tw_pickup`/`tw_delivery`; freight rows
   have `stop_xy`/`load_pickup`/`load_delivery`/`tw`); every normalized

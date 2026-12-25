@@ -3,7 +3,6 @@ Unit tests for the calibrated request sampling: the fixed working day, time-wind
 widths, the share of freight stops with a window, and service times.
 """
 
-import json
 import math
 
 import pytest
@@ -15,9 +14,7 @@ from vrpmkr import (
     ProblemContext,
     RequestKind,
     ScenarioArrival,
-    ScenarioSize,
     ScenarioTiming,
-    ScenarioType,
 )
 from vrpmkr.network import DrivingCycle
 
@@ -120,37 +117,3 @@ def test_stops_without_window_are_served_in_generation_order(maker) -> None:
         assert isinstance(request, FreightRequest)
         assert request.load_delivery <= on_board
         on_board += request.net_load_delta
-
-
-def test_regeneration_needs_the_same_window_share(tmp_path) -> None:
-    maker = InstanceMaker(seed=4)
-    maker.freight_window_share = 0.5
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.TIGHT,
-        context=ProblemContext.VRPB,
-    )
-    path = instance.to_json(tmp_path / "instance.json")
-    again = maker.generate_from_json_seed(path)
-    assert json.dumps(again.to_dict()) == json.dumps(instance.to_dict())
-    with pytest.raises(ValueError, match="freight_window_share"):
-        InstanceMaker(seed=4).generate_from_json_seed(path)
-
-
-def test_regeneration_needs_the_same_initial_charge(tmp_path) -> None:
-    maker = InstanceMaker(seed=4)
-    maker.initial_charge = (0.3, 0.35)
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.TIGHT,
-        context=ProblemContext.VRPB,
-    )
-    path = instance.to_json(tmp_path / "instance.json")
-    again = maker.generate_from_json_seed(path)
-    assert json.dumps(again.to_dict()) == json.dumps(instance.to_dict())
-    with pytest.raises(ValueError, match="initial_charge"):
-        InstanceMaker(seed=4).generate_from_json_seed(path)

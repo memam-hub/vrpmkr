@@ -11,6 +11,8 @@ Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing code, and
   mark breaking changes in `CHANGELOG.md`.
 - Draw random numbers only from `InstanceMaker._rng`.
 - Update a golden seed only for an intended change, and explain it in `CHANGELOG.md`.
+- If the same recipe gives another instance, add a version to `GENERATOR_RELEASES` in
+  `recipe.py` and update `tests/regression/test_generator_versions.py`.
 - After changing modules, contexts, or defaults, run
   `python scripts/update_architecture.py`.
 - Document behavior in docstrings, and design in `ARCHITECTURE.md`. Do not repeat either

@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Recipes: `ProblemInstance.recipe()` returns a small file with the seed, all arguments,
+  and the settings of the maker, and `InstanceMaker.from_recipe()` recreates the instance
+  from it. A checksum verifies the result. `generate_suite()` saves a recipe next to each
+  instance.
+- A version number of the scenario generator, separate from the vrpmkr version. It is
+  stored in every instance and recipe.
+- Tests on Windows and macOS in CI.
 - `InstanceMaker.initial_charge`: range of the initial charge of default agents, 80-100%
   by default. Lower values make charging common.
 - Import and export of E-VRPTW files in the format of Schneider et al. (2014):
@@ -34,11 +41,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** `InstanceMaker.from_recipe()` replaces `generate_from_json_seed()`, which
+  silently ignored `agent_pool`, `station_pool`, `driving_cycle`, and `size_ranges`.
+- Sampled locations are rounded to 1 mm instead of 1 m, so that the same recipe gives the
+  same instance on every operating system. All instances change slightly: the ten golden
+  seeds keep their fleets, and their objectives change by less than 0.01.
 - **BREAKING:** Removed `ScenarioStress` and every `stress` argument. All scenarios are now
   generated the way `NORMAL` ones were. `STRESS` also enlarged the map and moved
   clusters away from the depots; there is no replacement for this. Instance names no
   longer end in `_N` or `_S`, and `generate_suite()` covers 12 combinations per size
-  with other seeds. Older files still load, but `generate_from_json_seed()` rejects them.
+  with other seeds. Older files still load.
 - Larger fleets are allowed for sizes XS to M, and for L in DARP (`max_agents` in
   `InstanceMaker.size_ranges`). The old limits rejected many instances, most of all in
   DARP with hard time windows, where size M needed 29 attempts on average and now needs

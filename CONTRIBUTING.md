@@ -40,8 +40,8 @@ Method/function names follow one rule per verb, not a case-by-case choice:
   Never used for anything that constructs or computes a data structure.
 - **`sample_*`** -- anything that draws from `InstanceMaker._rng`, such as
   `sample_agents`, `sample_requests`, `sample_stations`, `sample_depots`.
-- **`generate_*`** -- reserved for `InstanceMaker`'s three top-level public
-  entry points (`generate_one`, `generate_suite`, `generate_from_json_seed`).
+- **`generate_*`** -- reserved for `InstanceMaker`'s two top-level public
+  entry points (`generate_one`, `generate_suite`).
   Do not reuse this verb for anything else, even something that _"generates"_
   a smaller piece of state internally (that's `_build_*`/`_sample_*`/
   `_setup_*`, whichever actually describes what it does) -- a reader should

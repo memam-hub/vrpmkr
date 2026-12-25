@@ -23,7 +23,7 @@ instead.
 | 06 | `06_custom_fleet_and_depots.py` | A genuinely heterogeneous fleet: a user-supplied `agent_pool` dispatched from different named depots, one agent linked to its own custom `DrivingCycle`, and station-kind restrictions (`compatible_station_kinds`) so that agent can only recharge at compatible stations from a mixed `station_pool`. |
 | 07 | `07_driving_cycles.py` | `DrivingCycle.cadc_urban()` / `.cadc_freight()` / `.constant()`, overriding the default per-context nominal cycle, and linking a custom cycle to a specific agent. |
 | 08 | `08_suite_generation.py` | `generate_suite()`: a small balanced, reproducible multi-scenario suite with a manifest, `size_ranges` customization, and `ProblemInstance.plot()` (all five plot kinds in one call, on a single instance). |
-| 09 | `09_json_persistence.py` | Saving/loading a full instance (scenario + solution) to/from JSON. |
+| 09 | `09_json_persistence.py` | Saving/loading a full instance (scenario + solution) to/from JSON, and recreating it from a small recipe. |
 | 10 | `10_learning_features_export.py` | `to_learning_features()`: a flat, normalized export for learning-based (neural) solvers. |
 | 11 | `11_pluggable_agents.py` | Fully custom (non-electric!) agent and station classes, `InstanceMaker` context binding, class registration, `link_agent_stations`, and JSON round-tripping of custom classes. |
 | 12 | `12_pyvrp_roundtrip.py` | An external solver as a solution algorithm: solve an instance with [PyVRP](https://github.com/PyVRP/PyVRP), validate the result, and plot it with our own methods. Requires the optional `pyvrp` package (`pip install pyvrp`) -- not a dependency of this package. |

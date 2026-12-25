@@ -18,6 +18,7 @@ from vrpmkr import (
     ProblemInstance,
     ProblemScenario,
     ProblemSolution,
+    RecipeError,
     ScenarioArrival,
     ScenarioSize,
     ScenarioTiming,
@@ -116,8 +117,8 @@ class TestLoad:
         loaded = ProblemInstance.from_json(path)
         assert isinstance(loaded.scenario.agents["agent_1"], LinearFreightAgent)
         assert json.dumps(loaded.to_dict()) == json.dumps(instance.to_dict())
-        with pytest.raises(ValueError, match="imported"):
-            InstanceMaker(seed=1).generate_from_json_seed(path)
+        with pytest.raises(RecipeError, match="has no recipe"):
+            loaded.recipe()
 
     @pytest.mark.parametrize(
         ("old", "new", "message"),
