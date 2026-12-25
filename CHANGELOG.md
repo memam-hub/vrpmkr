@@ -151,6 +151,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- **BREAKING:** Streets that leave the map counted as dead ends, so the grid city and the
+  old town had only about half of the dead ends that `TownStyle.dead_end_share` asks for.
+  All generated maps change (version 5).
 - `generate_one(driving_cycle=...)` had no effect on the default agents of freight contexts.
 - Agents from an `agent_pool` keep the `soc_beg` of their template. It was
   overwritten with a random value.

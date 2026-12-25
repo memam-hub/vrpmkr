@@ -61,7 +61,7 @@ class TownStyle:
         four_way_share: Largest share of crossings where four streets meet. Side streets
             are left out until it is reached.
         dead_end_share: Share of dead ends among crossings and dead ends. Side streets
-            are cut until it is reached.
+            are cut until it is reached. Streets that leave the map do not count.
         one_way_share: Share of side streets that are one-way.
         center_radius_m: Radius of the center. Demand falls with the distance from the
             center, to about a third at this radius.
@@ -1050,7 +1050,10 @@ class _Town:
             if not groups.join(*_ends(chain)) and edges[chain[0]].kind == _SIDE
         ][::-1]
         degree = Counter(node for edge in edges for node in edge)
-        count = Counter(degree.values())
+        # streets that leave the map do not end there
+        count = Counter(
+            n for node, n in degree.items() if n > 1 or not self._at_edge(nodes[node])
+        )
 
         def _change(node: int, by: int) -> None:
             count[degree[node]] -= 1

@@ -76,10 +76,17 @@ def reference_densities(name: str) -> tuple[float, float]:
     return min(found), max(found)
 
 
+def leaves_map(town: StreetMap, node: int) -> bool:
+    """Whether a street that ends at a crossing leads beyond the map."""
+    x, y = town.crossings[node]
+    return min(x, y, town.side_m - x, town.side_m - y) <= 45.0
+
+
 def statistics_of(town: StreetMap) -> dict[str, float]:
     """
     Indicators of Boeing (2019) for the streets in towns and villages: on the undirected
-    graph of crossings and dead ends, without places where only the kind of road changes.
+    graph of crossings and dead ends, without places where only the kind of road changes,
+    and without those where a street leaves the map.
     """
     around = defaultdict(list)
     for i, s in enumerate(town.streets):
@@ -107,7 +114,11 @@ def statistics_of(town: StreetMap) -> dict[str, float]:
         if any(town.streets[i].road not in outside for i in around[node])
     }
     streets = [s for s in streets if s[0] in inside or s[1] in inside]
-    degree = [len(around[node]) for node in inside]
+    degree = [
+        len(around[node])
+        for node in inside
+        if len(around[node]) > 1 or not leaves_map(town, node)
+    ]
     directions, direct = [0] * 36, 0.0
     for a, b, _ in streets:
         if a != b:
