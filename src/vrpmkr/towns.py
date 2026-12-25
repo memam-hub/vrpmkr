@@ -19,7 +19,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .core import Validator
-from .streets import Point, RoadClass, Street, StreetMap
+from .streets import LandUse, Point, RoadClass, Street, StreetMap, find_blocks
 
 _CELL_M = 20.0  # resolution of the fields
 _STEP_M = 20.0  # step length when tracing streets
@@ -377,11 +377,38 @@ class _Town:
         self.lines.append(_Line(-1, _MAIN, [*self.corners, self.corners[0]]))
 
     def _place_villages(self) -> None:
-        """Find places for the villages, away from the town and from each other."""
+        """
+        Find places for the villages, away from the town and from each other, but with
+        two of them far apart: otherwise, the map would have no long trips.
+        """
+        style = self.style
+        assert style.town_radius_m is not None
+        nr_villages = self.rng.randint(*style.nr_villages)
+        for _ in range(100):
+            self.villages = self._sample_villages(nr_villages)
+            longest = max(
+                itertools.starmap(math.dist, itertools.combinations(self.villages, 2)),
+                default=math.inf,
+            )
+            if longest > 0.65 * self.side:
+                break
+        else:
+            raise TownGenerationError("the villages are too close to each other")
+        margin = 0.25 * self._noise(700.0)
+        self.built_up = np.zeros_like(self.x, dtype=bool)
+        for spot, size in [
+            (self.center, style.town_radius_m),
+            *((village, style.village_radius_m) for village in self.villages),
+        ]:
+            self.built_up |= self._distance_to(spot) * (1.0 + margin) < size
+
+    def _sample_villages(self, nr_villages: int) -> list[Point]:
+        """Sample places that are away from the town and from each other."""
         style = self.style
         assert style.town_radius_m is not None
         radius = style.village_radius_m
-        for _ in range(self.rng.randint(*style.nr_villages)):
+        villages: list[Point] = []
+        for _ in range(nr_villages):
             for _ in range(200):
                 spot = _rounded(
                     self.rng.uniform(radius + 100.0, self.side - radius - 100.0),
@@ -389,20 +416,13 @@ class _Town:
                 )
                 gap = math.dist(spot, self.center) - style.town_radius_m - radius
                 if gap > 400.0 and all(
-                    math.dist(spot, other) > 2 * radius + 700.0
-                    for other in self.villages
+                    math.dist(spot, other) > 2 * radius + 700.0 for other in villages
                 ):
-                    self.villages.append(spot)
+                    villages.append(spot)
                     break
             else:
                 raise TownGenerationError("no space for all villages")
-        margin = 0.25 * self._noise(700.0)
-        self.built_up = np.zeros_like(self.x, dtype=bool)
-        for spot, size in [
-            (self.center, style.town_radius_m),
-            *((village, radius) for village in self.villages),
-        ]:
-            self.built_up |= self._distance_to(spot) * (1.0 + margin) < size
+        return villages
 
     def _curve(self, stops: list[Point], swing: float) -> list[Point]:
         """A winding road through the given points."""
@@ -794,7 +814,8 @@ class _Town:
         edges = self._without_stubs(nodes, edges)
         edges = self._thinned(nodes, edges)
         edges = self._without_loose_main_roads(nodes, edges)
-        return self._streets(nodes, edges)
+        crossings, streets = self._streets(nodes, edges)
+        return crossings, self._with_land_uses(crossings, streets)
 
     def _trace_main_roads(self, seeds: list[Point]) -> None:
         """Trace the main roads of a town that covers the whole map."""
@@ -1156,6 +1177,94 @@ class _Town:
                 )
             )
         return crossings, _mutually_reachable(len(crossings), streets)
+
+    # --- land use --------------------------------------------------------------------
+
+    def _with_land_uses(
+        self, crossings: list[Point], streets: list[Street]
+    ) -> list[Street]:
+        """
+        Give every block a land use, and with it the streets around: homes and shops in
+        the center and along main roads, industry at the edge of the town, public
+        buildings and parks everywhere, and farmland outside.
+        """
+        style, rng = self.style, self.rng
+        blocks = find_blocks(crossings, streets)
+        middles = [_middle(block.outline) for block in blocks]
+        is_main = [
+            any(streets[i].road == RoadClass.ARTERIAL for i, _ in block.sides)
+            for block in blocks
+        ]
+        built_up = [self._is_built_up(middle) for middle in middles]
+        shops = self._noise(500.0)  # shops along a main road come in stretches
+        uses = []
+        for middle, on_main_road, is_built_up in zip(
+            middles, is_main, built_up, strict=True
+        ):
+            away = math.dist(middle, self.center) / style.center_radius_m
+            trade = float(shops[self._index(middle)])
+            use = LandUse.RESIDENTIAL
+            if not is_built_up:
+                use = LandUse.FARMLAND
+            elif rng.random() < 0.04:
+                use = LandUse.PUBLIC
+            elif away < 0.5:
+                # offices in the center of a grid city, homes above shops in an old one
+                share = 0.25 if style.has_square else 0.7
+                use = LandUse.COMMERCIAL if rng.random() < share else LandUse.MIXED
+            elif on_main_road and trade > 0.3:
+                use = LandUse.COMMERCIAL
+            elif (on_main_road and trade > -0.1) or (away < 1.0 and rng.random() < 0.4):
+                use = LandUse.MIXED
+            uses.append(use)
+
+        def _spread_use(use: LandUse, spot: Point, radius: float) -> None:
+            for k, middle in enumerate(middles):
+                if built_up[k] and math.dist(middle, spot) < radius:
+                    uses[k] = use
+
+        built = [k for k, is_built_up in enumerate(built_up) if is_built_up]
+        if not built:
+            raise TownGenerationError("no blocks between the streets")
+        reach = style.town_radius_m or self.side / 2
+        for _ in range(max(1, round(math.pi * reach**2 / 6.0e6))):
+            park = middles[rng.choice(built)]
+            if math.dist(park, self.center) > 0.2 * reach:
+                _spread_use(LandUse.OPEN_SPACE, park, rng.uniform(0.04, 0.08) * reach)
+        # industry at the edge of the town, with access to a main road
+        outside = [
+            k
+            for k in built
+            if is_main[k] and 0.6 * reach < math.dist(middles[k], self.center) <= reach
+        ]
+        if not outside:
+            raise TownGenerationError("no space for industry at a main road")
+        for _ in range(1 if style.town_radius_m else 3):
+            spot = middles[rng.choice(outside)]
+            radius = max(300.0, rng.uniform(0.12, 0.2) * reach)
+            _spread_use(LandUse.INDUSTRIAL, spot, radius)
+
+        left: dict[int, LandUse] = {}
+        right: dict[int, LandUse] = {}
+        for block, use in zip(blocks, uses, strict=True):
+            for i, is_left in block.sides:
+                (left if is_left else right)[i] = use
+        return [
+            replace(s, left=left.get(i), right=right.get(i))
+            for i, s in enumerate(streets)
+        ]
+
+
+def _middle(outline: list[Point]) -> Point:
+    """Return the center of gravity of a polygon."""
+    x0, y0 = outline[0]
+    area = x = y = 0.0
+    for (ax, ay), (bx, by) in itertools.pairwise([*outline, outline[0]]):
+        part = (ax - x0) * (by - y0) - (bx - x0) * (ay - y0)
+        area += part
+        x += part * (ax + bx - 2 * x0)
+        y += part * (ay + by - 2 * y0)
+    return _rounded(x0 + x / (3 * area), y0 + y / (3 * area))
 
 
 # --- helpers for graphs, given as edges between numbered nodes ---------------------------

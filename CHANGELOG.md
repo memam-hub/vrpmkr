@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Land use: every block of a generated town is residential, mixed, commercial, industrial,
+  public, open space, or farmland (`LandUse`, `Street.left`, `Street.right`,
+  `StreetMap.blocks()`). It decides where rides start and end, where freight is picked up
+  and delivered, and where depots and charging stations are. Stations can also be at
+  highway junctions.
+- Plots show the land use, and the legend is next to the map.
 - Generated towns: with `streets=TownStyle.grid_city()`, `old_town()`, or `small_town()`,
   every instance gets its own street map from its seed. `TownStyle.make_map()` returns a map
   for several instances. The generator of the maps has its own version. See
@@ -58,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** Generated maps, and instances on street maps, change. Instances without a
+  street map are unchanged. Files with a street map from before do not load.
+- Two villages of a small town are always far apart, so that long rides are possible.
+- Plots no longer change the font settings of matplotlib for other plots.
 - Locations on street maps change, and with them the pinned checksum of an instance on a
   street map. Instances without a street map are unchanged.
 - Instances with a street map are saved as JSON without line breaks, as they are large.

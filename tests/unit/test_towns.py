@@ -166,6 +166,15 @@ class TestSmallTown:
         }
         assert 1 <= len(on_highway & others) <= 2
 
+    def test_map_is_large_enough_for_long_trips(self) -> None:
+        """Two villages are far apart, otherwise long rides are impossible."""
+        for seed in range(20):
+            town = STYLES["small_town"].make_map(seed)
+            is_main = [s.road == RoadClass.ARTERIAL for s in town.streets]
+            spots = town.middles[is_main]
+            gaps = [math.dist(a, b) for a in spots[::3] for b in spots[::3]]
+            assert max(gaps) > 0.6 * town.side_m, seed
+
     def test_no_side_street_crosses_the_countryside(self) -> None:
         """Country roads between villages stay country roads and end at others."""
         for seed in (4, 8, 11, 20):

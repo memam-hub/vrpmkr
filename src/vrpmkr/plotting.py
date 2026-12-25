@@ -13,7 +13,7 @@ from matplotlib.lines import Line2D
 
 from .core import PassengerRequest
 from .journey import RequestSolutionNode
-from .network import NodeName, NodeType
+from .network import NodeName, NodeType, plot_style
 
 if TYPE_CHECKING:
     from .solution import ProblemSolution
@@ -109,6 +109,7 @@ def plot_routes(
     )
 
 
+@plot_style()
 def plot_timing(
     solution: ProblemSolution,
     default_id: int = 0,
@@ -127,9 +128,6 @@ def plot_timing(
         show: Optional. Whether to show the plot. Default is True.
         outfile: File name to save plot figure. File is not created if empty.
     """
-    plt.rc("text", usetex=False)
-    font = {"family": "serif", "size": 24}
-    plt.rc("font", **font)
     fig, ax = plt.subplots()
     fig.set_size_inches(18.5, 10.5, forward=True)
     ax.set_xlabel("Time (min)")
@@ -262,6 +260,7 @@ def plot_timing(
     plt.close()
 
 
+@plot_style()
 def plot_soc(
     solution: ProblemSolution,
     legend: bool = False,
@@ -280,9 +279,6 @@ def plot_soc(
     a_colors = solution.scenario.network._agent_colors()
 
     # prepare figure and axis
-    plt.rc("text", usetex=False)
-    font = {"family": "serif", "size": 24}
-    plt.rc("font", **font)
     fig, ax = plt.subplots()
     fig.set_size_inches(18.5, 10.5, forward=True)
     ax.set_xlabel("Time (min)")
@@ -338,6 +334,7 @@ def plot_soc(
     plt.close()
 
 
+@plot_style()
 def plot_load(
     solution: ProblemSolution,
     legend: bool = False,
@@ -357,9 +354,6 @@ def plot_load(
     load_unit = next(iter(solution.scenario.agents.values())).LOAD_UNIT_LABEL
 
     # prepare figure and axis
-    plt.rc("text", usetex=False)
-    font = {"family": "serif", "size": 24}
-    plt.rc("font", **font)
     fig, ax = plt.subplots()
     fig.set_size_inches(18.5, 10.5, forward=True)
     ax.set_xlabel("Time (min)")

@@ -8,17 +8,21 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 import matplotlib.patheffects as path_effects
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 
 from .core import (
     AnyRequest,
@@ -30,6 +34,15 @@ from .core import (
 )
 from .driving_cycles import DrivingCycle, DrivingProfile, TrafficLevel
 from .streets import Point, StreetMap
+
+
+@contextmanager
+def plot_style() -> Iterator[None]:
+    """Use the font of all plots while a plot is drawn, and restore it afterwards."""
+    with plt.rc_context():
+        plt.rc("text", usetex=False)
+        plt.rc("font", family="serif", size=24)
+        yield
 
 
 class NodeType(StrEnum):
@@ -838,6 +851,13 @@ class Network:
             "tab:gray",
         ]
 
+    def _legend_style(self) -> dict[str, Any]:
+        """Settings of a legend: next to a street map, or where there is space."""
+        style: dict[str, Any] = {"framealpha": 0.7, "edgecolor": "k", "facecolor": "w"}
+        if self.streets is None:
+            return style | {"loc": "best"}
+        return style | {"loc": "center left", "bbox_to_anchor": (1.02, 0.5)}
+
     def _plot_base(
         self,
         title: str,
@@ -862,9 +882,6 @@ class Network:
             NodeType.station: ("tab:red", "p", "Station"),
         }
         # prepare figure and axis
-        plt.rc("text", usetex=False)
-        font = {"family": "serif", "size": 24}
-        plt.rc("font", **font)
         fig, ax = plt.subplots()
         fig.set_size_inches(18.5, 10.5, forward=True)
         ax.set_xlabel("x (m)")
@@ -916,7 +933,7 @@ class Network:
         # add legend
         present_types = {n.type for n in self.nodes if n.type != NodeType.initial}
         if legend:
-            legend_elements: list[Line2D] = []
+            legend_elements: list[Artist] = []
             for n_type, (color, marker, name) in node_plot_params.items():
                 if n_type in present_types:
                     legend_elements.append(
@@ -932,16 +949,16 @@ class Network:
                             markerfacecolor=color,
                         )
                     )
+            if self.streets is not None:
+                for use, color in self.streets.land_use_colors().items():
+                    name = use.replace("_", " ").capitalize()
+                    patch = Patch(facecolor=color, edgecolor="k", label=name)
+                    legend_elements.append(patch)
             # legend_elements is never completely empty, this is fine
-            ax.legend(
-                handles=legend_elements,
-                loc="best",
-                framealpha=0.7,
-                edgecolor="k",
-                facecolor="w",
-            )
+            ax.legend(handles=legend_elements, **self._legend_style())
         return fig, ax
 
+    @plot_style()
     def plot_network(
         self,
         title: str = "",
@@ -965,6 +982,7 @@ class Network:
             plt.show()
         plt.close()
 
+    @plot_style()
     def plot_route(
         self,
         routes: dict[str, list[str]],
@@ -1023,14 +1041,7 @@ class Network:
             node_legend = ax.get_legend()
             if node_legend is not None:
                 ax.add_artist(node_legend)
-            ax.legend(
-                handles=a_handles,
-                loc="best",
-                framealpha=0.7,
-                edgecolor="k",
-                facecolor="w",
-                title="Routes",
-            )
+            ax.legend(handles=a_handles, title="Routes", **self._legend_style())
         if outfile:
             plt.savefig(outfile, bbox_inches="tight", dpi=300)
         if show:

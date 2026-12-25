@@ -147,10 +147,25 @@ town = TownStyle.old_town().make_map(seed=7)  # one map for many
 style = replace(TownStyle.small_town(), nr_villages=(5, 5))  # your own style
 ```
 
+- **Land use.** Every block is residential, mixed, commercial, industrial, public, open
+  space, or farmland. Shops are in the center and along main roads, industry at the edge of
+  the town, and farmland outside. `StreetMap.blocks()` returns the blocks, and plots show
+  them. For your own maps, set `Street.left` and `Street.right`; without them, land use has
+  no effect.
 - **Locations** are on streets. The density of requests falls from the center outwards.
   Almost none are outside of towns and villages, and none on highways. `RANDOM` uses the
-  whole map, `CLUSTERED` a few neighborhoods or villages, and `MIXED` both. Depots and
-  stations are on main roads, stations where the demand is.
+  whole map, `CLUSTERED` a few neighborhoods or villages, and `MIXED` both.
+
+  | Location | Where |
+  |---|---|
+  | Ride | 80% from or to a home, the others between shops, work, and public buildings |
+  | Freight delivery | Mostly shops, but also homes, industry, and public buildings |
+  | Freight pickup | Mostly industry and shops |
+  | Depot | Main road in an industrial area; for rides also a commercial one |
+  | Charging station | Main road near shops or public buildings, or a highway junction |
+
+  These preferences are assumptions, not measured values. They are attributes of
+  `InstanceMaker`: `REQUEST_LAND_USES`, `DEPOT_LAND_USES`, and `STATION_LAND_USES`.
 - **Rides** cover 10-30%, 30-60%, or more than 60% of the side of the map.
 - **Recipes** contain the style and the seed instead of the map. A saved instance contains
   the whole map (up to 2 MB). Generating a map takes a few seconds.

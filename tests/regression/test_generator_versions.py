@@ -24,7 +24,7 @@ pytestmark = pytest.mark.regression
 
 # If these scenarios change on purpose, add a version to GENERATOR_RELEASES and replace
 # both the version and the checksums.
-PINNED_VERSION = 4
+PINNED_VERSION = 5
 PINNED_CHECKSUMS = {
     (
         ProblemContext.DARP,
@@ -63,14 +63,14 @@ PINNED_CHECKSUMS = {
     ): "7d9e9ee01658ec655253e04ea429b8b9aba9f3081c0f22e3a8ef73287cf9c028",
 }
 PINNED_STREET_CHECKSUM = (
-    "a7600ee98a7749e06170e77999c1cd78e9e210ea4a906bab1f1ec474b5263464"
+    "46f3055f34ea292ec65e2bad5fbbd607071ac9e212762d76e776d8ded29dfc12"
 )
 # Same for the generated maps, see TownStyle.
-PINNED_MAP_VERSION = 1
+PINNED_MAP_VERSION = 2
 PINNED_MAP_CHECKSUMS = {
-    "grid_city": "b4ac6f0ab8107ff039317dafd87b52c60209542ee88956f9c17c648c6e81b3ae",
-    "old_town": "569fbfb2766b02c8c125dc4d1213e8c650765e79e183b347c4929df49203067e",
-    "small_town": "286262755ba06df78e2f02123124c0723f7eb61e76e84152b864ca0ba93e3701",
+    "grid_city": "f878ab7e33e724dd707c23b06c90dea15f22907cc5bf4e7842f30ba88ed622ff",
+    "old_town": "36d3c51e0cfa3e94c56eaabaa8cd3f5c0f65683b835d4f781f7f9c94a7abc30a",
+    "small_town": "94b9b6d7f358fb1ec32bd1ce27de5a09a2db95d889c831fd82cdaa070283cf74",
 }
 
 
