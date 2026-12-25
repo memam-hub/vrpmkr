@@ -8,6 +8,7 @@ import pytest
 
 from vrpmkr import (
     InstanceMaker,
+    LandUse,
     ProblemContext,
     ProblemInstance,
     RoadClass,
@@ -86,15 +87,62 @@ def test_most_requests_are_in_built_up_areas() -> None:
     assert RoadClass.HIGHWAY not in requests
 
 
+def _land_uses(instance, location) -> set[LandUse | None]:
+    town = instance.scenario.network.streets
+    street = town.streets[town.locate(location).street]
+    return {street.left, street.right}
+
+
 @pytest.mark.parametrize("size", [ScenarioSize.L, ScenarioSize.XXL])
-def test_stations_and_depots_are_on_main_roads(size) -> None:
-    scenario = _generate(FREIGHT, SMALL, size=size, nr_depots=2).scenario
-    places = [*scenario.stations.values(), *scenario.depots.values()]
-    instance = ProblemInstance(scenario)
-    assert set(_roads(instance, places)) == {RoadClass.ARTERIAL}
-    stations = [s.location for s in scenario.stations.values()]
+@pytest.mark.parametrize("context", [FREIGHT, RIDES])
+def test_depots_are_on_main_roads_in_suitable_zones(context, size) -> None:
+    instance = _generate(context, SMALL, size=size, nr_depots=2)
+    depots = instance.scenario.depots.values()
+    assert set(_roads(instance, depots)) == {RoadClass.ARTERIAL}
+    suitable = {LandUse.INDUSTRIAL}
+    if context == RIDES:
+        suitable.add(LandUse.COMMERCIAL)
+    assert all(_land_uses(instance, d.location) & suitable for d in depots)
+
+
+@pytest.mark.parametrize("size", [ScenarioSize.L, ScenarioSize.XXL])
+def test_stations_are_near_shops_or_a_highway(size) -> None:
+    instance = _generate(FREIGHT, SMALL, size=size)
+    accesses = instance.scenario.network.streets.highway_accesses(100.0)
+    stations = [s.location for s in instance.scenario.stations.values()]
+    suitable = {LandUse.COMMERCIAL, LandUse.MIXED, LandUse.PUBLIC}
+    for location in stations:
+        assert _land_uses(instance, location) & suitable or any(
+            math.dist(location, access) < 1.0 for access in accesses
+        )
     gaps = [math.dist(a, b) for a in stations for b in stations if a != b]
     assert min(gaps) > 200.0
+
+
+def test_requests_are_at_suitable_places() -> None:
+    for seed in range(5):
+        rides = _generate(RIDES, SMALL, seed)
+        ends = [
+            _land_uses(rides, location)
+            for r in rides.scenario.requests.values()
+            for location in (r.pickup_location, r.delivery_location)
+        ]
+        assert {LandUse.OPEN_SPACE} not in ends
+        homes = [bool(uses & {LandUse.RESIDENTIAL, LandUse.MIXED}) for uses in ends]
+        assert 0.4 < sum(homes) / len(homes) < 1.0
+        pickups = _generate(ProblemContext.VRPB, SMALL, seed)
+        for r in pickups.scenario.requests.values():
+            assert not _land_uses(pickups, r.location) <= {
+                LandUse.RESIDENTIAL,
+                LandUse.PUBLIC,
+                LandUse.OPEN_SPACE,
+            }
+
+
+def test_rides_work_if_the_distant_villages_have_only_homes() -> None:
+    """Long rides then lead from home to home instead of failing."""
+    for seed in (12, 17):
+        _generate(RIDES, SMALL, seed, type=ScenarioType.CLUSTERED, nr_depots=2)
 
 
 def test_clusters_are_neighborhoods_with_demand() -> None:

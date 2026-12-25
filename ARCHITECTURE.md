@@ -77,7 +77,7 @@ _Generated._
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
 | `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
-| `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `Street`, `StreetPosition`, `StreetRoute`, `StreetMap` |
+| `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `LandUse`, `Street`, `Block`, `StreetPosition`, `StreetRoute`, `StreetMap` |
 | `towns.py` | Generated towns: street maps that look like a grid city, an old town, or a small town. | `TownGenerationError`, `TownStyle` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
@@ -213,6 +213,8 @@ Built-in agents, _generated_.
 | On a street map, every agent takes the fastest route for its own top speed, and distance, time, energy, and cost belong to this route. | `tests/integration/test_street_instances.py::test_solution_matches_a_calculation_by_hand` |
 | Generated towns have the connectivity, dead ends, and street lengths of real cities. | `tests/unit/test_towns.py::test_held_out_maps_look_like_the_reference_cities` |
 | Main roads end at another main road or at the edge of the map. | `tests/unit/test_towns.py::test_main_roads_do_not_stop_abruptly` |
+| Depots and stations are on main roads in suitable zones, and requests never in a park. | `tests/integration/test_town_instances.py::test_depots_are_on_main_roads_in_suitable_zones` |
+| The blocks of a town cover the whole map without gaps. | `tests/unit/test_land_use.py::test_blocks_of_a_town_cover_the_whole_map` |
 | No street turns more than once around the center. | `tests/unit/test_towns.py::test_no_street_is_a_spiral` |
 | The phases of the WLTC match its published distances and average speeds. | `tests/unit/test_driving_cycles.py::test_phases_match_the_published_values` |
 | The time windows leave enough time for the slowest agent of the pool. | `tests/integration/test_street_instances.py::test_time_windows_suit_the_slowest_agent` |
@@ -257,6 +259,9 @@ Built-in agents, _generated_.
 - **A map depends only on its style and seed.** `TownStyle.make_map()` has its own random
   numbers, so that a recipe can store both instead of the map, and other settings of the
   instance do not change the map.
+- **Land use belongs to the sides of a street, not to lots.** Vehicles stop on the street,
+  so lots would make files several times larger without changing any route. The blocks are
+  found from the streets when needed.
 - **Connectivity is set, not hoped for.** Streets are traced through a field of directions,
   and then removed until the map has the shares of four-way crossings and dead ends of the
   style. All places stay connected.

@@ -7,7 +7,8 @@ from __future__ import annotations
 import heapq
 import itertools
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
@@ -15,7 +16,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 from matplotlib.axes import Axes
-from matplotlib.collections import LineCollection
+from matplotlib.collections import LineCollection, PolyCollection
 
 from .core import Validator
 from .driving_cycles import DrivingProfile, combine
@@ -55,6 +56,28 @@ class RoadClass(StrEnum):
         }[self]
 
 
+class LandUse(StrEnum):
+    """What the land along a street is used for."""
+
+    RESIDENTIAL = "residential"
+    MIXED = "mixed"  # homes above shops
+    COMMERCIAL = "commercial"  # shops and offices
+    INDUSTRIAL = "industrial"
+    PUBLIC = "public"  # schools, hospitals, and the like
+    OPEN_SPACE = "open_space"  # parks
+    FARMLAND = "farmland"
+
+
+_LAND_USE_COLORS: dict[LandUse, str] = {
+    LandUse.RESIDENTIAL: "#fbf3da",
+    LandUse.MIXED: "#f8d9b5",
+    LandUse.COMMERCIAL: "#f3bcbc",
+    LandUse.INDUSTRIAL: "#d5cbe6",
+    LandUse.PUBLIC: "#bcd9ee",
+    LandUse.OPEN_SPACE: "#c0e0b4",
+    LandUse.FARMLAND: "#f1f5e6",
+}
+
 # color and line width per kind of road, from background to foreground
 _LINE_STYLE: dict[RoadClass, tuple[str, float]] = {
     RoadClass.LANE: ("#c9c5bd", 1.5),
@@ -79,6 +102,8 @@ class Street:
         one_way: Whether it can only be used from start to end.
         demand: Number of requests per meter, relative to other streets.
         bends: Coordinates (m) of the bends on the way. Empty for a straight street.
+        left: Land use on the left side, seen from start to end. None = unknown.
+        right: Land use on the right side.
     """
 
     start: int
@@ -88,12 +113,29 @@ class Street:
     one_way: bool = False
     demand: float = 1.0
     bends: tuple[Point, ...] = ()
+    left: LandUse | None = None
+    right: LandUse | None = None
 
     def __post_init__(self) -> None:
         Validator.is_positive("speed_limit_km_h", self.speed_limit_km_h)
         Validator.is_non_negative("demand", self.demand)
         if self.start == self.end:
             raise ValueError("a street must connect two different crossings")
+
+
+class Block(NamedTuple):
+    """
+    A piece of land enclosed by streets.
+
+    Attributes:
+        outline: Corners (m), counterclockwise.
+        sides: Streets around it, each with whether the block is on its left side.
+        land_use: The most common land use along these streets. None = unknown.
+    """
+
+    outline: list[Point]
+    sides: list[tuple[int, bool]]
+    land_use: LandUse | None
 
 
 class StreetPosition(NamedTuple):
@@ -310,6 +352,50 @@ class StreetMap:
                 for length, s in zip(self._length, self.streets, strict=True)
             ]
         )
+
+    @cached_property
+    def has_land_uses(self) -> bool:
+        """Whether the land use along any street is known."""
+        return any(s.left or s.right for s in self.streets)
+
+    def land_use_weights(self, weights: Mapping[LandUse, float]) -> np.ndarray:
+        """
+        Return the weight of each street, from the weights of the land uses on its sides:
+        their mean, with 0 for a land use without a weight. 1 for all streets of a map
+        without land uses.
+        """
+        if not self.has_land_uses:
+            return np.ones(len(self.streets))
+        return np.array(
+            [
+                sum(weights.get(use, 0.0) for use in (s.left, s.right) if use) / 2
+                for s in self.streets
+            ]
+        )
+
+    def highway_accesses(self, away_m: float) -> list[Point]:
+        """
+        Return the places at a distance from the junctions of highways, or less where a
+        street is shorter, on the other roads that lead there.
+        """
+        on_highway = {
+            node
+            for s in self.streets
+            if s.road == RoadClass.HIGHWAY
+            for node in (s.start, s.end)
+        }
+        places = []
+        for i, s in enumerate(self.streets):
+            if s.road != RoadClass.HIGHWAY:
+                share = min(0.5, away_m / self._length[i])
+                for node, at in ((s.start, share), (s.end, 1.0 - share)):
+                    if node in on_highway:
+                        places.append(self.coordinates(StreetPosition(i, at)))
+        return places
+
+    def blocks(self) -> list[Block]:
+        """Return the pieces of land between the streets, see find_blocks."""
+        return find_blocks(self.crossings, self.streets)
 
     def sampler(self, weights: np.ndarray) -> Callable[[float], Point]:
         """
@@ -586,18 +672,44 @@ class StreetMap:
     # --- plotting and serialization --------------------------------------------------
 
     def plot(self, ax: Axes) -> None:
-        """Draw the streets behind everything else, faster roads wider and darker."""
+        """
+        Draw the land uses and streets behind everything else, faster roads wider and
+        darker.
+        """
+        if self.has_land_uses:
+            blocks = [b for b in self.blocks() if b.land_use is not None]
+            ax.add_collection(
+                PolyCollection(
+                    [b.outline for b in blocks],
+                    facecolors=[
+                        _LAND_USE_COLORS[b.land_use] for b in blocks if b.land_use
+                    ],
+                    zorder=-3,
+                )
+            )
+        # full width up to a side of 3 km, then thinner to keep the streets apart
+        scale = min(1.0, (3_000.0 / self.side_m) ** 0.8)
         for road, (color, width) in _LINE_STYLE.items():
             lines = [self.line(i) for i, s in enumerate(self.streets) if s.road == road]
             ax.add_collection(
                 LineCollection(
-                    lines, colors=color, linewidths=width, capstyle="round", zorder=-2
+                    lines,
+                    colors=color,
+                    linewidths=scale * width,
+                    capstyle="round",
+                    zorder=-2,
                 )
             )
+
+    def land_use_colors(self) -> dict[LandUse, str]:
+        """Return the color of each land use on the map, see plot."""
+        present = {use for s in self.streets for use in (s.left, s.right)}
+        return {u: color for u, color in _LAND_USE_COLORS.items() if u in present}
 
     @classmethod
     def from_dict(cls, data: dict) -> StreetMap:
         """Create a street map from its serialized form."""
+        uses = [LandUse(name) for name in data["land_uses"]]
         return cls(
             crossings=[(float(x), float(y)) for x, y in data["crossings"]],
             streets=[
@@ -609,20 +721,27 @@ class StreetMap:
                     one_way,
                     float(demand),
                     tuple(zip(bends[::2], bends[1::2], strict=True)),
+                    *(None if i is None else uses[i] for i in sides),
                 )
-                for start, end, limit, road, one_way, demand, bends in data["streets"]
+                for start, end, limit, road, one_way, demand, bends, *sides in data[
+                    "streets"
+                ]
             ],
         )
 
     def to_dict(self) -> dict:
         """Return a JSON-serializable form."""
+        uses = list(self.land_use_colors())
+        number = {use: i for i, use in enumerate(uses)}
         return {
+            "land_uses": [str(use) for use in uses],
             "crossings": [list(c) for c in self.crossings],
             "streets": [
                 [
                     *(s.start, s.end, s.speed_limit_km_h, str(s.road), s.one_way),
                     s.demand,
                     [value for bend in s.bends for value in bend],
+                    *(None if u is None else number[u] for u in (s.left, s.right)),
                 ]
                 for s in self.streets
             ],
@@ -636,3 +755,122 @@ def _distinct(points: list[Point]) -> list[Point]:
         if math.dist(kept[-1], point) > _AT_CROSSING_M:
             kept.append(point)
     return kept
+
+
+# Streets ending this close (m) to the edge of the map lead beyond it.
+_EDGE_M = 45.0
+
+
+def find_blocks(crossings: Sequence[Point], streets: Sequence[Street]) -> list[Block]:
+    """
+    Return the pieces of land between the streets. The edge of the map closes those that
+    lie next to it. Highways are left out, as other roads pass over or under them.
+    """
+    nodes = list(crossings)
+    # lines between two nodes, with the index of the street, or -1 for the edge
+    lines: list[tuple[int, int, list[Point], int]] = [
+        (s.start, s.end, [crossings[s.start], *s.bends, crossings[s.end]], i)
+        for i, s in enumerate(streets)
+        if s.road != RoadClass.HIGHWAY
+    ]
+    degree = Counter(node for line in lines for node in line[:2])
+    for a, b in _edge_lines(nodes, degree):
+        lines.append((a, b, [nodes[a], nodes[b]], -1))
+    # walk along each line in both directions, always taking the leftmost way ahead
+    around: list[list[tuple[float, int, bool]]] = [[] for _ in nodes]
+    for k, (a, b, points, _) in enumerate(lines):
+        for node, first, second, forward in (
+            (a, points[0], next(p for p in points if p != points[0]), True),
+            (b, points[-1], next(p for p in points[::-1] if p != points[-1]), False),
+        ):
+            angle = math.atan2(second[1] - first[1], second[0] - first[0])
+            around[node].append((angle, k, forward))
+    follower: dict[tuple[int, bool], tuple[int, bool]] = {}
+    for leaving in around:
+        leaving.sort()
+        for before, (_, k, forward) in zip(
+            [*leaving[-1:], *leaving[:-1]], leaving, strict=True
+        ):
+            follower[k, not forward] = before[1:]
+    blocks = []
+    seen: set[tuple[int, bool]] = set()
+    for start in follower:
+        if start in seen:
+            continue
+        outline: list[Point] = []
+        sides = []
+        step = start
+        while step not in seen:
+            seen.add(step)
+            k, forward = step
+            *_, points, street = lines[k]
+            outline += points[:-1] if forward else points[:0:-1]
+            if street >= 0:
+                sides.append((street, forward))
+            step = follower[step]
+        area = sum(
+            (a[0] * b[1] - b[0] * a[1]) / 2
+            for a, b in zip(outline, [*outline[1:], outline[0]], strict=True)
+        )
+        if area < 1.0 or not sides:  # the outside, clockwise, or no land in between
+            continue
+        uses = Counter(
+            use
+            for street, is_left in sides
+            if (use := streets[street].left if is_left else streets[street].right)
+        )
+        land_use = uses.most_common(1)[0][0] if uses else None
+        blocks.append(Block(outline, sides, land_use))
+    return blocks
+
+
+def _edge_lines(nodes: list[Point], degree: Counter[int]) -> list[tuple[int, int]]:
+    """
+    Connect all streets that lead beyond the map along its edge.
+
+    Args:
+        nodes: Crossings. The corners of the map and the places where streets reach its
+            edge are added.
+        degree: Number of streets at each crossing.
+
+    Returns:
+        list[tuple[int, int]]: Pairs of nodes.
+    """
+    x0, y0 = (min(p[i] for p in nodes) for i in (0, 1))
+    x1, y1 = (max(p[i] for p in nodes) for i in (0, 1))
+    width, height = x1 - x0, y1 - y0
+    # position along the edge, counterclockwise from the lower left corner
+    stops: list[tuple[float, int]] = []
+    lines = []
+    for node, count in list(degree.items()):
+        x, y = nodes[node]
+        gap, side = min((y - y0, 0), (x1 - x, 1), (y1 - y, 2), (x - x0, 3))
+        if count != 1 or gap > _EDGE_M:
+            continue
+        spot = [(x, y0), (x1, y), (x, y1), (x0, y)][side]
+        along = [
+            *(x - x0, width + y - y0),
+            *(width + height + x1 - x, 2 * width + height + y1 - y),
+        ][side]
+        if spot != (x, y):
+            nodes.append(spot)
+            lines.append((node, len(nodes) - 1))
+            node = len(nodes) - 1
+        stops.append((along, node))
+    if not stops:
+        return []
+    for along, corner in (
+        (0.0, (x0, y0)),
+        (width, (x1, y0)),
+        (width + height, (x1, y1)),
+        (2 * width + height, (x0, y1)),
+    ):
+        nodes.append(corner)
+        stops.append((along, len(nodes) - 1))
+    ring = [node for _, node in sorted(stops)]
+    ring = [
+        a
+        for a, b in zip(ring, [*ring[1:], ring[0]], strict=True)
+        if nodes[a] != nodes[b]
+    ]
+    return lines + list(zip(ring, [*ring[1:], ring[0]], strict=True))

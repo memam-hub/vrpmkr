@@ -122,7 +122,15 @@ from .spec import (
 )
 
 # --- streets: road networks and the fastest routes on them --------------------
-from .streets import RoadClass, Street, StreetMap, StreetPosition, StreetRoute
+from .streets import (
+    Block,
+    LandUse,
+    RoadClass,
+    Street,
+    StreetMap,
+    StreetPosition,
+    StreetRoute,
+)
 
 # --- towns: generated street maps -----------------------------------------------
 from .towns import TownGenerationError, TownStyle
@@ -170,6 +178,8 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "NodeName",
     "NodeType",
     # streets
+    "Block",
+    "LandUse",
     "RoadClass",
     "Street",
     "StreetMap",

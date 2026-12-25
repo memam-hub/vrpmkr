@@ -16,6 +16,7 @@ import random
 import time
 import zlib
 from collections.abc import Callable, Mapping
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -66,12 +67,21 @@ from .spec import (
     ScenarioTiming,
     ScenarioType,
 )
-from .streets import Point, RoadClass, StreetMap
+from .streets import LandUse, Point, RoadClass, StreetMap
 from .towns import TownStyle
 
 
 class InstanceGenerationError(RuntimeError):
     """Raised when a feasible instance (scenario/solution) could not be constructed."""
+
+
+class _Purpose(StrEnum):
+    """What happens at a request location. Decides which land uses are suitable."""
+
+    HOME = "home"  # a ride starts or ends at home
+    ACTIVITY = "activity"  # work, shopping, school, or a visit to a doctor
+    DELIVERY = "delivery"  # freight, also if something is picked up as well
+    PICKUP = "pickup"
 
 
 class InstanceMaker:
@@ -239,7 +249,8 @@ class InstanceMaker:
         self._grid_max = self.GRID_MAX
         self._nr_blocks = self.NR_BLOCKS
         self._streets: StreetMap | None = None
-        self._demand_samplers: list[Callable[[float], Point]] = []
+        self._demand_areas: list[np.ndarray] = []
+        self._demand_samplers: dict[tuple[int, _Purpose], Callable[[float], Point]] = {}
 
     @property
     def size_ranges(
@@ -976,7 +987,7 @@ class InstanceMaker:
         # Depots/stations are always placed on the full grid, independent of the
         # request spatial family.
         stations = self.sample_stations(counts["stations"], station_pool)
-        depots = self.sample_depots(nr_depots)
+        depots = self.sample_depots(nr_depots, cfg.request_cls.KIND)
         self._setup_clusters(spec.type, counts["requests"])
         if agent_pool is not None:
             self._validate_agent_pool(agent_pool, depots, cfg)
@@ -1662,7 +1673,9 @@ class InstanceMaker:
                 load_pickup, service_pickup = _sample_load_kg(req_load_class)
                 load_delivery, service_delivery = 0.0, 0.0
             pool += load_pickup - load_delivery
-            loc = self._random_location()
+            loc = self._random_location(
+                _Purpose.PICKUP if load_delivery <= 0.0 else _Purpose.DELIVERY
+            )
             e = openings[i]
             latest = float(math.floor(service_end - service_pickup - service_delivery))
             if has_window[i]:
@@ -1713,7 +1726,9 @@ class InstanceMaker:
                 Validator.is_instance("station_pool template", template, BaseStation)
         else:
             station_pool = [ChargingStation(location=(0.0, 0.0), node_idx=0)]
-        locations = self._sample_separated_locations(nr_gen, near_demand=True)
+        locations = self._sample_separated_locations(
+            nr_gen, self.STATION_LAND_USES, near_demand=True
+        )
         stations: dict[str, BaseStation] = {}
         for i, location in enumerate(locations):
             template = station_pool[i % len(station_pool)]
@@ -1723,16 +1738,24 @@ class InstanceMaker:
             stations[template.make_name(i + 1)] = station
         return stations
 
-    def sample_depots(self, nr_gen: int) -> dict[str, DepotNode]:
+    def sample_depots(
+        self, nr_gen: int, request_kind: RequestKind = RequestKind.FREIGHT
+    ) -> dict[str, DepotNode]:
         """
         Generate final depots/hubs, mutually separated on the grid. Always
         placed on the full grid, independent of the request spatial family
         (see sample_stations).
+
+        Args:
+            nr_gen: Number of depots to generate.
+            request_kind: What the depots serve; decides where they are on a street map.
         """
         Validator.is_positive("nr_gen", nr_gen)
         depots: dict[str, DepotNode] = {}
         for i, location in enumerate(
-            self._sample_separated_locations(nr_gen, near_demand=False)
+            self._sample_separated_locations(
+                nr_gen, self.DEPOT_LAND_USES[request_kind], near_demand=False
+            )
         ):
             depot = DepotNode(location=location, node_idx=0)
             depots[DepotNode.make_name(i + 1)] = depot
@@ -1742,30 +1765,95 @@ class InstanceMaker:
     # longer side of the map. The distance is lowered until all of them fit.
     STREET_SEPARATION_SHARE = 0.4
 
+    # Weight of each land use when placing something on a street map; 0 if not given. For
+    # requests, they multiply the demand of the street. These are assumptions, not
+    # measured values.
+    DEPOT_LAND_USES: ClassVar[dict[RequestKind, dict[LandUse, float]]] = {
+        RequestKind.PASSENGER: {LandUse.INDUSTRIAL: 1.0, LandUse.COMMERCIAL: 1.0},
+        RequestKind.FREIGHT: {LandUse.INDUSTRIAL: 1.0},
+    }
+    STATION_LAND_USES: ClassVar[dict[LandUse, float]] = {
+        LandUse.COMMERCIAL: 2.0,
+        LandUse.MIXED: 1.0,
+        LandUse.PUBLIC: 1.0,
+    }
+    REQUEST_LAND_USES: ClassVar[dict[_Purpose, dict[LandUse, float]]] = {
+        _Purpose.HOME: {
+            LandUse.RESIDENTIAL: 1.0,
+            LandUse.MIXED: 1.0,
+            LandUse.FARMLAND: 1.0,
+        },
+        _Purpose.ACTIVITY: {
+            LandUse.COMMERCIAL: 3.0,
+            LandUse.PUBLIC: 3.0,
+            LandUse.MIXED: 1.0,
+            LandUse.INDUSTRIAL: 1.0,
+        },
+        _Purpose.DELIVERY: {
+            LandUse.COMMERCIAL: 3.0,
+            LandUse.MIXED: 2.0,
+            LandUse.RESIDENTIAL: 1.0,
+            LandUse.INDUSTRIAL: 1.0,
+            LandUse.PUBLIC: 1.0,
+            LandUse.FARMLAND: 1.0,
+        },
+        _Purpose.PICKUP: {
+            LandUse.INDUSTRIAL: 3.0,
+            LandUse.COMMERCIAL: 2.0,
+            LandUse.MIXED: 1.0,
+            LandUse.FARMLAND: 1.0,
+        },
+    }
+    # Share of rides that start or end at home. The others lead from one activity to
+    # another.
+    HOME_RIDE_SHARE = 0.8
+    # Share of stations at a junction of a highway, if the map has any, and their
+    # distance (m) from it.
+    JUNCTION_STATION_SHARE = 0.2
+    JUNCTION_STATION_M = 100.0
+
     def _sample_separated_locations(
-        self, nr_gen: int, near_demand: bool
+        self, nr_gen: int, land_uses: Mapping[LandUse, float], near_demand: bool
     ) -> list[Point]:
         """
-        Sample locations for depots or stations, away from each other.
+        Sample locations for depots or stations, away from each other. On a street map,
+        they are on main roads with a suitable land use, or if there are none, on any
+        main road but not in a park.
 
         Args:
             nr_gen: Number of locations.
-            near_demand: Only on a street map: whether to prefer main roads with much
-                demand. Otherwise, all main roads count the same.
+            land_uses: Weight of each suitable land use.
+            near_demand: Whether they are where the demand is, or at a highway. Otherwise,
+                all main roads count the same.
         """
         if (streets := self._streets) is None:
             blocks = self._sample_separated_blocks(nr_gen, min_chebyshev=4)
             return [self._jitter_within_block(block) for block in blocks]
         is_main = np.array([s.road == RoadClass.ARTERIAL for s in streets.streets])
-        weights = streets.demand
-        if is_main.any():
-            weights = weights * is_main if near_demand else streets.lengths * is_main
+        size = is_main * (streets.demand if near_demand else streets.lengths)
+        no_park = dict.fromkeys(set(LandUse) - {LandUse.OPEN_SPACE}, 1.0)
+        weights = next(
+            weights
+            for weights in (
+                size * streets.land_use_weights(land_uses),
+                size * streets.land_use_weights(no_park),
+                streets.demand,
+            )
+            if weights.any()
+        )
         draw = streets.sampler(weights)
+        accesses = (
+            streets.highway_accesses(self.JUNCTION_STATION_M) if near_demand else []
+        )
         separation = self.STREET_SEPARATION_SHARE * streets.side_m
         locations: list[Point] = []
         while len(locations) < nr_gen:
             for _ in range(100):
-                location = self._round_location(*draw(self._rng.random()))
+                if accesses and self._rng.random() < self.JUNCTION_STATION_SHARE:
+                    spot = self._rng.choice(accesses)
+                else:
+                    spot = draw(self._rng.random())
+                location = self._round_location(*spot)
                 if all(math.dist(location, other) >= separation for other in locations):
                     locations.append(location)
                     break
@@ -1775,10 +1863,10 @@ class InstanceMaker:
 
     def _setup_street_demand(self, streets: StreetMap) -> None:
         """
-        Prepare the sampling of request locations on a street map: one sampler for the
-        whole map, and one for the neighborhood of each cluster.
+        Prepare the sampling of request locations on a street map: the demand of the
+        whole map, and that of the neighborhood of each cluster.
         """
-        self._demand_samplers = [streets.sampler(streets.demand)]
+        self._demand_areas = [streets.demand]
         for cluster in self._clusters or []:
             away = np.hypot(*(streets.middles - cluster["center"]).T)
             sigma = cluster["sigma_m"]
@@ -1786,15 +1874,40 @@ class InstanceMaker:
             near = away <= self.CLUSTER_TRUNCATION_SIGMAS * sigma
             if (weights * near).any():
                 weights = weights * near
-            self._demand_samplers.append(streets.sampler(weights))
+            self._demand_areas.append(weights)
+        self._demand_samplers = {}
 
-    def _street_location(self) -> Point:
-        """Sample a request location on a street map, by demand."""
-        draw = self._demand_samplers[0]
+    def _demand_sampler(self, area: int, purpose: _Purpose) -> Callable[[float], Point]:
+        """
+        Return a function that turns random numbers into request locations.
+
+        Args:
+            area: 0 = the whole map, otherwise the number of a cluster. If the cluster has
+                no suitable place, the whole map is used instead.
+            purpose: What happens at the location.
+        """
+        assert self._streets is not None
+        if (area, purpose) not in self._demand_samplers:
+            suitable = self._streets.land_use_weights(self.REQUEST_LAND_USES[purpose])
+            weights = self._demand_areas[area] * suitable
+            if weights.any():
+                sampler = self._streets.sampler(weights)
+            elif area > 0:
+                sampler = self._demand_sampler(0, purpose)
+            else:  # a map without any suitable place
+                sampler = self._streets.sampler(self._streets.demand)
+            self._demand_samplers[area, purpose] = sampler
+        return self._demand_samplers[area, purpose]
+
+    def _street_location(self, purpose: _Purpose) -> Point:
+        """Sample a request location on a street map, by demand and land use."""
+        area = 0
         if self._draw_from_cluster():
             weights = [cluster["weight"] for cluster in self._clusters or []]
-            draw = self._rng.choices(self._demand_samplers[1:], weights=weights)[0]
-        return self._round_location(*draw(self._rng.random()))
+            area = self._rng.choices(range(1, len(weights) + 1), weights=weights)[0]
+        return self._round_location(
+            *self._demand_sampler(area, purpose)(self._rng.random())
+        )
 
     def _setup_clusters(
         self,
@@ -1885,12 +1998,10 @@ class InstanceMaker:
             )
 
         def _candidate() -> Point:
-            if (
-                self._streets is not None
-            ):  # a neighborhood with much demand, or a village
-                return self._round_location(
-                    *self._demand_samplers[0](self._rng.random())
-                )
+            if self._streets is not None:
+                # a neighborhood with much demand, or a village
+                draw = self._demand_sampler(0, _Purpose.DELIVERY)
+                return self._round_location(*draw(self._rng.random()))
             return self._round_location(
                 self._rng.uniform(lo, hi), self._rng.uniform(lo, hi)
             )
@@ -1962,12 +2073,17 @@ class InstanceMaker:
         y = self._grid_min + by * self.BLOCK_SIZE + self._rng.uniform(50, 950)
         return self._round_location(x, y)
 
-    def _random_location(self) -> tuple[float, float]:
+    def _random_location(
+        self, purpose: _Purpose = _Purpose.DELIVERY
+    ) -> tuple[float, float]:
         """
         Sample a random demand (x, y) location, at least <LOCATION_BUFFER_M>
         away from every previously sampled location: a Gaussian jitter around a
         (possibly weighted-random) cluster center for Clustered/Mixed draws
         (check _sample_within_cluster); Otherwise uniform over the whole grid.
+
+        Args:
+            purpose: What happens at the location. Only matters on a street map.
         """
         full_grid = [
             (x, y) for x in range(self._nr_blocks) for y in range(self._nr_blocks)
@@ -1977,7 +2093,7 @@ class InstanceMaker:
         )
         for _ in range(2000):
             if self._streets is not None:
-                loc = self._street_location()
+                loc = self._street_location(purpose)
             elif self._draw_from_cluster():
                 loc = self._sample_within_cluster()
             else:
@@ -1987,7 +2103,7 @@ class InstanceMaker:
                 return loc
         # Fallback without buffer if the grid/cluster/map becomes too crowded.
         loc = (
-            self._street_location()
+            self._street_location(purpose)
             if self._streets is not None
             else self._sample_within_cluster()
             if self._draw_from_cluster()
@@ -2056,8 +2172,8 @@ class InstanceMaker:
     ) -> tuple[Point, Point]:
         """
         Sample a pickup and a delivery location on a street map, with a trip length of
-        the given class. The pickup honors the spatial family, the delivery follows the
-        demand of the whole map.
+        the given class. Most rides start or end at home. The pickup honors the spatial
+        family, the delivery follows the demand of the whole map.
 
         Raises:
             ValueError: If the map has no such trip.
@@ -2066,17 +2182,27 @@ class InstanceMaker:
             share * streets.side_m for share in self._DIST_CLASS_SHARES[dist_class]
         )
 
-        def _anywhere() -> Point:
-            return self._round_location(*self._demand_samplers[0](self._rng.random()))
+        beg = end = _Purpose.ACTIVITY
+        if self._rng.random() < self.HOME_RIDE_SHARE:
+            if self._rng.random() < 0.5:
+                beg = _Purpose.HOME
+            else:
+                end = _Purpose.HOME
 
-        for i in range(15_000):
+        def _anywhere(purpose: _Purpose) -> Point:
+            draw = self._demand_sampler(0, purpose)
+            return self._round_location(*draw(self._rng.random()))
+
+        for i in range(20_000):
+            if i == 10_000:  # e.g., only homes in the villages that are far enough
+                beg = end = _Purpose.DELIVERY  # any place but a park
             # no cluster may be far enough from all other places
-            pickup = self._street_location() if i < 5_000 else _anywhere()
-            delivery = _anywhere()
+            pickup = self._street_location(beg) if i < 5_000 else _anywhere(beg)
+            delivery = _anywhere(end)
             if not lo <= math.dist(pickup, delivery) <= hi:
                 continue
             # keep a distance from other locations, unless the map is too crowded
-            if i > 10_000 or all(
+            if i >= 15_000 or all(
                 math.dist(location, used) >= self.STREET_BUFFER_M
                 for location in (pickup, delivery)
                 for used in self._used_locations

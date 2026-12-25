@@ -4,7 +4,8 @@ Example 16: generated towns.
 A TownStyle describes a kind of town, and every seed gives another map of it. This example
 generates one instance for each of the three built-in styles, with requests in a few
 neighborhoods or villages (CLUSTERED), and prints what the maps look like. It also changes
-a style, and uses the same map for two instances.
+a style, and uses the same map for two instances. The plots show the land use of every
+block, with the depot in an industrial area.
 
 Run: python examples/16_generated_towns.py  (takes about 20 seconds)
 """
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from vrpmkr import (
     InstanceMaker,
+    LandUse,
     ProblemContext,
     ProblemInstance,
     RoadClass,
@@ -47,9 +49,11 @@ def describe(town: StreetMap) -> str:
         for length, street in zip(town.lengths, town.streets)
         if street.road != RoadClass.STREET and street.road != RoadClass.LANE
     )
+    industry = sum(b.land_use == LandUse.INDUSTRIAL for b in town.blocks())
     return (
         f"{len(town.crossings)} crossings, {town.lengths.sum() / 1000:.0f} km of "
-        f"streets, {main / 1000:.0f} km of them main roads"
+        f"streets, {main / 1000:.0f} km of them main roads, "
+        f"{industry} industrial blocks"
     )
 
 
@@ -67,6 +71,10 @@ def main() -> None:
         print(f"{name}: {describe(town)}")
         path = OUTDIR / f"16_{name}.png"
         instance.solution.plot_routes(legend=True, show=False, outfile=str(path))
+        path = OUTDIR / f"16_{name}_land_use.png"
+        instance.scenario.network.plot_network(
+            legend=True, show=False, outfile=str(path)
+        )
         # the recipe contains the style and the seed of the map, not the map itself
         instance.recipe().save(OUTDIR / f"16_{name}.recipe.json")
 
