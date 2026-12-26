@@ -6,6 +6,7 @@ import math
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from conftest import town_map
 
 from vrpmkr import Block, LandUse, RoadClass, Street, StreetMap, TownStyle
 from vrpmkr.streets import find_blocks
@@ -72,7 +73,7 @@ class TestBlocks:
         "style, seed", [("old_town", 11), ("small_town", 8), ("small_town", 11)]
     )
     def test_blocks_of_a_town_cover_the_whole_map(self, style, seed) -> None:
-        town = getattr(TownStyle, style)().make_map(seed)
+        town = town_map(style, seed)
         assert town.side_m == getattr(TownStyle, style)().side_m
         blocks = town.blocks()
         assert min(map(_area, blocks)) > 0.0
@@ -106,14 +107,14 @@ class TestLandUse:
 
 @pytest.fixture(scope="module", params=["grid_city", "old_town", "small_town"])
 def example(request) -> StreetMap:
-    return getattr(TownStyle, request.param)().make_map(seed=11)
+    return town_map(request.param)
 
 
 @pytest.mark.parametrize("seed", [8, 10, 11])
 def test_industry_is_not_in_the_center_of_a_small_town(seed) -> None:
     style = TownStyle.small_town()
     center = _Town(style, seed).center
-    town = style.make_map(seed)
+    town = town_map("small_town", seed)
     away = [
         math.dist(town.middles[i], center)
         for i, s in enumerate(town.streets)

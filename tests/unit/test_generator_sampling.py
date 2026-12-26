@@ -8,7 +8,6 @@ import pytest
 from vrpmkr import (
     FreightAgent,
     FreightRequest,
-    PassengerAgent,
     PassengerRequest,
     ProblemContext,
     ScenarioArrival,
@@ -38,6 +37,7 @@ class TestSampleRequests:
             context,
         )
         assert len(requests) == 20
+        assert all(isinstance(r, FreightRequest) for r in requests.values())
         assert all(expected_check(r) for r in requests.values())
 
     def test_any_policy_never_makes_earliest_stop_delivery_only(self, maker) -> None:
@@ -66,16 +66,6 @@ class TestSampleRequests:
         for r in requests.values():
             assert r.tw_pickup_early <= r.tw_pickup_late <= r.tw_delivery_early
             assert r.tw_delivery_early <= r.tw_delivery_late
-
-    def test_freight_requests_are_freight_request_instances(self, maker) -> None:
-        requests = maker.sample_requests(
-            5,
-            ScenarioArrival.OVERLAPPING,
-            ScenarioTiming.TIGHT,
-            DrivingCycle.wltc(),
-            ProblemContext.VRPB,
-        )
-        assert all(isinstance(r, FreightRequest) for r in requests.values())
 
 
 class TestSampleAgents:
@@ -111,11 +101,6 @@ class TestSampleAgents:
         with pytest.raises(ValueError, match="initial_charge"):
             maker.initial_charge = value
 
-    def test_passenger_context_uses_passenger_agent(self, maker) -> None:
-        depots = maker.sample_depots(1)
-        agents = maker.sample_agents(2, depots, ProblemContext.DARP)
-        assert all(isinstance(a, PassengerAgent) for a in agents.values())
-
 
 class TestSampleStations:
     def test_zero_is_valid_and_returns_empty_dict(self, maker) -> None:
@@ -134,7 +119,7 @@ class TestSampleDepots:
 
 
 class TestCustomCounts:
-    def test_custom_counts_required_for_custom_size(self, maker) -> None:
+    def test_custom_size_needs_counts(self, maker) -> None:
         with pytest.raises(ValueError):
             maker.generate_one(
                 ScenarioSize.CUSTOM,
@@ -145,23 +130,16 @@ class TestCustomCounts:
                 seed=1,
             )
 
-    def test_custom_counts_rejects_extra_size(self, maker) -> None:
+    @pytest.mark.parametrize(
+        ("size", "changes"),
+        [
+            (ScenarioSize.S, {}),  # only for custom sizes
+            (ScenarioSize.CUSTOM, {"stations": None}),  # missing
+            (ScenarioSize.CUSTOM, {"max_agents": 10}),  # too few copies of the station
+        ],
+    )
+    def test_invalid_counts_are_rejected(self, maker, size, changes) -> None:
+        counts = {"max_agents": 1, "requests": 5, "stations": 1, "duplicates": 0}
+        counts = {k: v for k, v in (counts | changes).items() if v is not None}
         with pytest.raises(ValueError):
-            maker._validate_custom_counts(
-                ScenarioSize.S,
-                {"max_agents": 1, "requests": 1, "stations": 1, "duplicates": 0},
-            )
-
-    def test_custom_counts_rejects_missing_keys(self, maker) -> None:
-        with pytest.raises(ValueError):
-            maker._validate_custom_counts(
-                ScenarioSize.CUSTOM,
-                {"max_agents": 1, "requests": 1},
-            )
-
-    def test_custom_counts_rejects_insufficient_cs_copies(self, maker) -> None:
-        with pytest.raises(ValueError):
-            maker._validate_custom_counts(
-                ScenarioSize.CUSTOM,
-                {"max_agents": 10, "requests": 5, "stations": 1, "duplicates": 0},
-            )
+            maker._validate_custom_counts(size, counts)

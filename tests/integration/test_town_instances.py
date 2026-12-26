@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from conftest import town_map
 
 from vrpmkr import (
     DrivingCycle,
@@ -73,21 +74,11 @@ def test_every_seed_gets_its_own_map() -> None:
 
 
 def test_given_map_can_be_shared_by_instances() -> None:
-    town = SMALL.make_map(seed=7)
+    town = town_map("small_town", 7)
     for seed in (1, 2):
         instance = _generate(FREIGHT, town, seed)
         assert instance.scenario.network.streets is town
         assert instance.recipe().inputs["streets"]["seed"] == 7
-
-
-def test_most_requests_are_in_built_up_areas() -> None:
-    requests = [
-        road
-        for seed in range(5)
-        for instance in [_generate(FREIGHT, SMALL, seed)]
-        for road in _roads(instance, instance.scenario.requests.values())
-    ]
-    assert requests.count(RoadClass.COUNTRY_ROAD) < 0.05 * len(requests)
 
 
 @pytest.mark.parametrize("context", [FREIGHT, RIDES])
@@ -102,7 +93,7 @@ def test_instances_work_on_a_map_with_a_highway(context, tmp_path) -> None:
 
 
 def test_trips_between_two_junctions_use_the_highway() -> None:
-    town = WITH_HIGHWAY.make_map(seed=11)
+    town = town_map("small_town", has_highway=True)
     first, *_, last = sorted(town.highway_accesses(100.0))
     road = RoadClass.HIGHWAY.cycle_phase, WITH_HIGHWAY.highway_limit_km_h
     for origin, destination in ((first, last), (last, first)):
@@ -113,7 +104,7 @@ def test_trips_between_two_junctions_use_the_highway() -> None:
 @pytest.mark.parametrize("context", [FREIGHT, RIDES])
 def test_every_stop_can_be_reached_and_left_on_one_way_streets(context) -> None:
     """For every kind of vehicle, in both directions between all pairs of stops."""
-    instance = _generate(context, TownStyle.old_town())
+    instance = _generate(context, town_map("old_town"), size=ScenarioSize.M)
     scenario = instance.scenario
     town = scenario.network.streets
     points = {
@@ -167,6 +158,7 @@ def test_stations_are_near_shops_or_a_highway(size) -> None:
 
 
 def test_requests_are_at_suitable_places() -> None:
+    roads: list[RoadClass] = []
     for seed in range(5):
         rides = _generate(RIDES, SMALL, seed)
         ends = [
@@ -184,6 +176,8 @@ def test_requests_are_at_suitable_places() -> None:
                 LandUse.PUBLIC,
                 LandUse.OPEN_SPACE,
             }
+        roads += _roads(pickups, pickups.scenario.requests.values())
+    assert roads.count(RoadClass.COUNTRY_ROAD) < 0.05 * len(roads)
 
 
 def test_rides_work_if_the_distant_villages_have_only_homes() -> None:
@@ -198,7 +192,7 @@ def test_clusters_are_neighborhoods_with_demand() -> None:
     def _spread(spatial_type: ScenarioType) -> float:
         gaps = []
         for seed in range(4):
-            town = SMALL.make_map(seed)
+            town = town_map("small_town", seed)
             requests = _generate(FREIGHT, town, seed, type=spatial_type)
             spots = np.array([r.location for r in requests.scenario.requests.values()])
             pairs = np.hypot(*(spots[:, None] - spots[None]).transpose(2, 0, 1))

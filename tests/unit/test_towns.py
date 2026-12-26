@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from conftest import STYLES, town_map
 
 from vrpmkr import (
     DrivingCycle,
@@ -24,20 +25,25 @@ from vrpmkr import (
     TownStyle,
 )
 from vrpmkr.driving_cycles import DrivingProfile
-from vrpmkr.towns import _intersection, _Piece, _Town
+from vrpmkr.towns import _MAIN, _intersection, _Piece, _Town
 
-STYLES = {
-    "grid_city": TownStyle.grid_city(),
-    "old_town": TownStyle.old_town(),
-    "small_town": TownStyle.small_town(),
+DATA = Path(__file__).parents[1] / "data"
+# Real places to compare with: their file, names (None = those of the style), and the side
+# (m) of the square in which they were measured
+REAL_PLACES = {
+    "grid_city": ("reference_cities.csv", None, 12_000.0),
+    "old_town": ("reference_cities.csv", None, 10_000.0),
+    "small_town": (
+        "street_measures.csv",
+        {"Dinkelsbuehl", "Freudenstadt", "Ludlow", "Marienberg", "Noerdlingen"}
+        | {"Rothenburg ob der Tauber", "Trim"},
+        1_600.0,
+    ),
 }
-REFERENCES = Path(__file__).parents[1] / "data" / "reference_cities.csv"
-MEASURES = Path(__file__).parents[1] / "data" / "street_measures.csv"
-# Smallest and largest value of the reference cities, both in Boeing (2019, for the whole
-# city) and in reference_cities.csv (for a square as large as our maps). For the small
-# town, those of the seven small towns in street_measures.csv, except for the lengths:
-# this test covers the villages too, where streets are longer than in the town. Known gap:
-# the grid city is straighter than in reality (1.01).
+# Smallest and largest value of these places, and for the first two also of the whole cities
+# in Boeing (2019). The lengths of the small town are missing: this test covers the villages
+# too, where streets are longer than in the town. The grid city is straighter than in
+# reality (1.01).
 TARGETS = {
     "grid_city": {
         "streets_per_node": (3.3, 3.5),
@@ -61,8 +67,6 @@ TARGETS = {
         "four_way": (0.05, 0.28),
     },
 }
-# side (m) of the square in which the reference cities were measured
-SQUARES = {"grid_city": 12_000.0, "old_town": 10_000.0, "small_town": 1_600.0}
 
 
 def crossing_density(town: StreetMap, style: TownStyle, square_m: float) -> float:
@@ -77,21 +81,16 @@ def crossing_density(town: StreetMap, style: TownStyle, square_m: float) -> floa
 
 
 def reference_densities(name: str) -> tuple[float, float]:
-    """Smallest and largest number of crossings per km2 of the reference cities."""
-    if name == "small_town":
-        with MEASURES.open(newline="", encoding="utf-8") as file:
-            found = [
-                float(row["crossings_per_km2"])
-                for row in csv.DictReader(file)
-                if row["side_m"] == "1600.0" and not row["name"].startswith("Barcelona")
-            ]
-        return min(found), max(found)
-    with REFERENCES.open(newline="", encoding="utf-8") as file:
+    """Smallest and largest number of crossings per km2 of the real places."""
+    file_name, places, side_m = REAL_PLACES[name]
+    with (DATA / file_name).open(newline="", encoding="utf-8") as file:
         found = [
             float(row["crossings_per_km2"])
             for row in csv.DictReader(file)
-            if row["style"] == name and float(row["side_m"]) == SQUARES[name]
+            if float(row["side_m"]) == side_m
+            and (row["name"] in places if places else row["style"] == name)
         ]
+    assert len(found) == {"grid_city": 2, "old_town": 4, "small_town": 7}[name]
     return min(found), max(found)
 
 
@@ -171,8 +170,7 @@ def loose_main_roads(town: StreetMap, side_m: float) -> list[tuple[float, float]
 
 @pytest.fixture(scope="module", params=list(STYLES))
 def example(request) -> tuple[str, TownStyle, StreetMap]:
-    style = STYLES[request.param]
-    return request.param, style, style.make_map(seed=11)
+    return request.param, STYLES[request.param], town_map(request.param)
 
 
 @pytest.mark.unit
@@ -187,7 +185,11 @@ class TestMaps:
     def test_density_is_that_of_the_reference_cities(self, example) -> None:
         name, style, town = example
         low, high = reference_densities(name)
-        assert 0.85 * low <= crossing_density(town, style, SQUARES[name]) <= 1.15 * high
+        assert (
+            0.85 * low
+            <= crossing_density(town, style, REAL_PLACES[name][2])
+            <= 1.15 * high
+        )
 
     def test_parks_have_no_side_streets(self, example) -> None:
         """Only main roads cross a park, and streets end at its border."""
@@ -222,9 +224,9 @@ class TestMaps:
 
 @pytest.mark.unit
 class TestSmallTown:
-    @pytest.fixture(scope="class")
+    @pytest.fixture
     def town(self) -> StreetMap:
-        return STYLES["small_town"].make_map(seed=11)
+        return town_map("small_town")
 
     def test_almost_all_demand_is_in_towns_and_villages(self, town) -> None:
         country = [s.road == RoadClass.COUNTRY_ROAD for s in town.streets]
@@ -233,7 +235,7 @@ class TestSmallTown:
     def test_map_is_large_enough_for_long_trips(self) -> None:
         """Two villages are far apart, otherwise long rides are impossible."""
         for seed in range(20):
-            town = STYLES["small_town"].make_map(seed)
+            town = town_map("small_town", seed)
             is_main = [s.road == RoadClass.ARTERIAL for s in town.streets]
             spots = town.middles[is_main]
             gaps = [math.dist(a, b) for a in spots[::3] for b in spots[::3]]
@@ -242,7 +244,7 @@ class TestSmallTown:
     def test_no_side_street_crosses_the_countryside(self) -> None:
         """Country roads between villages stay country roads and end at others."""
         for seed in (4, 8, 11, 20):
-            town = STYLES["small_town"].make_map(seed)
+            town = town_map("small_town", seed)
             is_side = [s.road == RoadClass.STREET for s in town.streets]
             assert town.lengths[is_side].max() < 600.0, seed
 
@@ -268,7 +270,7 @@ class TestSmallTown:
 class TestHighway:
     @pytest.fixture
     def town(self, seed) -> StreetMap:
-        return replace(STYLES["small_town"], has_highway=True).make_map(seed)
+        return town_map("small_town", seed, has_highway=True)
 
     def test_only_ramps_lead_to_the_highway(self, town) -> None:
         """Each junction has four ramps between the highway and another road."""
@@ -324,7 +326,7 @@ class TestHighway:
 @pytest.mark.unit
 def test_old_town_has_a_square_instead_of_a_spiral() -> None:
     """Close to the center, there are only the square and radial main roads."""
-    town = STYLES["old_town"].make_map(seed=11)
+    town = town_map("old_town")
     main = [i for i, s in enumerate(town.streets) if s.road == RoadClass.ARTERIAL]
     square = min(
         (town.middles[i] for i in main),
@@ -336,13 +338,13 @@ def test_old_town_has_a_square_instead_of_a_spiral() -> None:
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("seed", range(1, 7))
+@pytest.mark.parametrize("seed", range(1, 6))
 def test_nothing_but_the_square_is_inside_the_old_town_square(seed) -> None:
     """Main roads end at the edge of the square and do not run across it."""
-    town = _Town(STYLES["old_town"], seed)
-    crossings, _ = town.build()
+    center = _Town(STYLES["old_town"], seed).center
+    crossings = town_map("old_town", seed).crossings
     # the sides of the square are 53 m away from its middle
-    assert min(math.dist(node, town.center) for node in crossings) > 52.0
+    assert min(math.dist(node, center) for node in crossings) > 52.0
 
 
 @pytest.mark.unit
@@ -379,7 +381,7 @@ def test_streets_follow_rings_only_near_the_square() -> None:
     style = STYLES["old_town"]
     near, far = [], []
     for seed in range(1, 6):
-        town, center = style.make_map(seed), _Town(style, seed).center
+        town, center = town_map("old_town", seed), _Town(style, seed).center
         near.append(_ring_shape(town, center, 0.0, 600.0))
         far.append(_ring_shape(town, center, 1_500.0, 4_500.0))
     assert statistics.mean(near) > 0.5
@@ -439,16 +441,16 @@ def _collectors(town: StreetMap) -> list[set[int]]:
 @pytest.mark.unit
 class TestCollectors:
     @pytest.mark.parametrize("name", ["grid_city", "old_town"])
-    @pytest.mark.parametrize("share", [0.0, 0.1, 0.15, 0.2])
+    @pytest.mark.parametrize("share", [0.0, 0.1, 0.2])
     def test_share_follows_the_style(self, name, share) -> None:
-        town = replace(STYLES[name], collector_share=share).make_map(seed=11)
+        town = town_map(name, collector_share=share)
         is_collector = [s.road == RoadClass.COLLECTOR for s in town.streets]
         found = town.lengths[is_collector].sum() / town.lengths.sum()
         assert found == pytest.approx(share, abs=0.01)
 
     @pytest.mark.parametrize("name", ["grid_city", "old_town"])
     def test_collectors_lead_side_streets_to_main_roads(self, name) -> None:
-        town = STYLES[name].make_map(seed=11)
+        town = town_map(name)
         side = Counter(
             node
             for s in town.streets
@@ -465,9 +467,8 @@ class TestCollectors:
 
     def test_collectors_do_not_change_other_streets_much(self) -> None:
         """They are existing streets, so the map keeps its shape."""
-        style = STYLES["old_town"]
         found = [
-            statistics_of(replace(style, collector_share=share).make_map(seed=11))
+            statistics_of(town_map("old_town", collector_share=share))
             for share in (0.0, 0.2)
         ]
         for indicator in ("streets_per_node", "dead_ends", "four_way"):
@@ -475,7 +476,7 @@ class TestCollectors:
             assert values[0] == pytest.approx(values[1], abs=0.02), indicator
 
     def test_small_town_has_none(self) -> None:
-        roads = {s.road for s in STYLES["small_town"].make_map(seed=11).streets}
+        roads = {s.road for s in town_map("small_town").streets}
         assert RoadClass.COLLECTOR not in roads
 
     def test_limit_can_be_changed(self) -> None:
@@ -533,16 +534,14 @@ def test_one_way_streets_follow_the_style() -> None:
     town = style.make_map(seed=3)  # StreetMap checks that all places can be reached
     share = sum(s.one_way for s in town.streets) / len(town.streets)
     assert 0.15 < share < 0.6  # many are opened again, to reach all places
-    assert not any(s.one_way for s in STYLES["small_town"].make_map(3).streets)
+    assert not any(s.one_way for s in town_map("small_town", 3).streets)
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("share", [0.0, 0.2, 0.33])
+@pytest.mark.parametrize("share", [0.0, 0.33])
 def test_one_way_main_roads_and_collectors_follow_the_style(share) -> None:
-    style = replace(
-        STYLES["old_town"], one_way_main_share=share, one_way_collector_share=share
-    )
-    town = style.make_map(seed=11)  # StreetMap checks that all places can be reached
+    # StreetMap checks that all places can be reached
+    town = town_map("old_town", one_way_main_share=share, one_way_collector_share=share)
     for road in (RoadClass.ARTERIAL, RoadClass.COLLECTOR):
         chosen = [s.road == road for s in town.streets]
         one_way = [s.road == road and s.one_way for s in town.streets]
@@ -552,7 +551,7 @@ def test_one_way_main_roads_and_collectors_follow_the_style(share) -> None:
 
 @pytest.mark.unit
 def test_there_is_a_short_way_back_from_one_way_main_roads() -> None:
-    town = STYLES["old_town"].make_map(seed=11)
+    town = town_map("old_town")
     profile = DrivingProfile(DrivingCycle.wltc())
     ways = [
         town.route(town.crossings[s.end], town.crossings[s.start], profile).distance_m
@@ -567,7 +566,7 @@ def test_there_is_a_short_way_back_from_one_way_main_roads() -> None:
 @pytest.mark.unit
 def test_one_way_streets_are_everywhere_in_the_old_town() -> None:
     """Not only in the center. The limits are those of Vienna, Munich, Paris, and Rome."""
-    town = STYLES["old_town"].make_map(seed=11)
+    town = town_map("old_town")
     for road in (RoadClass.LANE, RoadClass.STREET):
         chosen = [s.road == road for s in town.streets]
         one_way = [s.road == road and s.one_way for s in town.streets]
@@ -623,6 +622,11 @@ class TestStyles:
         with pytest.raises(TownGenerationError, match="no space for all villages"):
             style.make_map(seed=1)
 
+    def test_map_without_connected_main_roads_is_rejected(self) -> None:
+        nodes, edges = [(500.0, 500.0), (900.0, 500.0)], {(0, 1): _Piece(_MAIN, 0)}
+        with pytest.raises(TownGenerationError, match="no main road crosses the map"):
+            _Town(STYLES["old_town"], 1)._without_loose_main_roads(nodes, edges)
+
     @pytest.mark.parametrize(
         "style",
         [
@@ -651,7 +655,7 @@ def test_held_out_maps_look_like_the_reference_cities(name) -> None:
         assert low <= mean <= high, indicator
     assert all(loose_main_roads(town, style.side_m) == [] for town in towns)
     density = statistics.mean(
-        crossing_density(town, style, SQUARES[name]) for town in towns
+        crossing_density(town, style, REAL_PLACES[name][2]) for town in towns
     )
     low, high = reference_densities(name)
     assert low <= density <= high

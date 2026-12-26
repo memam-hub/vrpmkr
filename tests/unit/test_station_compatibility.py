@@ -7,30 +7,19 @@ Layout, on one line: station_near ("slow") at 1 km, the depot at 0 km, and stati
 """
 
 import pytest
+from conftest import ORIGIN, make_scenario
 
 from vrpmkr import (
-    BaseJourney,
     ChargingStation,
     ConstructiveHeuristic,
-    DepotNode,
     DrivingCycle,
-    FinalSolutionNode,
     FreightAgent,
     FreightRequest,
-    InitialSolutionNode,
-    Network,
-    NodeType,
     ProblemContext,
     ProblemScenario,
     ProblemSolution,
-    ScenarioArrival,
     ScenarioFeasibilityError,
-    ScenarioSize,
-    ScenarioSpec,
-    ScenarioTiming,
-    ScenarioType,
     SolutionFeasibilityError,
-    StationSolutionNode,
 )
 from vrpmkr.solvers.constructive import _RouteBuilder
 
@@ -39,7 +28,7 @@ pytestmark = pytest.mark.unit
 
 def _soc_per_km() -> float:
     """SoC that a default freight agent uses per km (nearly linear beyond 15 km)."""
-    agent = FreightAgent(location=(0.0, 0.0), node_idx=0)
+    agent = FreightAgent(**ORIGIN)
     segments = DrivingCycle.wltc().segments_from_dist(20_000.0)
     return agent.energy_per_trip(segments, 0.0) / 20.0
 
@@ -54,53 +43,22 @@ def _scenario(
 ) -> ProblemScenario:
     """A one-agent, one-request VRPB scenario with a "slow" and a "fast" station."""
     agent = FreightAgent(
-        location=(0.0, 0.0),
-        node_idx=0,
-        depot_name="depot_1",
+        **ORIGIN,
         soc_min=soc_min,
         compatible_station_kinds=kinds,
     )
-    agents = {"agent_1": agent}
-    requests = {
-        "request_1": FreightRequest(
-            location=(request_km * 1000.0, 0.0),
-            node_idx=0,
-            load_pickup=1.0,
-            tw_early=0.0,
-            tw_late=300.0,
-        )
-    }
-    stations = {
-        "station_1": ChargingStation(
-            location=(near_km * 1000.0, 0.0), node_idx=0, kind="slow"
-        ),
-        "station_2": ChargingStation(
-            location=(far_km * 1000.0, 0.0), node_idx=0, kind="fast"
-        ),
-    }
-    depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
-    network = Network.from_data(
-        agents, requests, stations, depots, driving_cycle=DrivingCycle.wltc()
+    request = FreightRequest(
+        location=(request_km * 1000.0, 0.0),
+        node_idx=0,
+        load_pickup=1.0,
+        tw_early=0.0,
+        tw_late=300.0,
     )
-    spec = ScenarioSpec(
-        size=ScenarioSize.XS,
-        type=ScenarioType.RANDOM,
-        arrival=ScenarioArrival.INCREASING,
-        timing=ScenarioTiming.LOOSE,
-        index=1,
-        seed=1,
-        context=ProblemContext.VRPB,
-    )
-    return ProblemScenario(
-        spec=spec,
-        agents=agents,
-        requests=requests,
-        stations=stations,
-        depots=depots,
-        nr_duplicates=0,
-        network=network,
-        generation_data=spec.to_dict(),
-    )
+    stations = [
+        ChargingStation(location=(km * 1000.0, 0.0), node_idx=0, kind=kind)
+        for km, kind in ((near_km, "slow"), (far_km, "fast"))
+    ]
+    return make_scenario(ProblemContext.VRPB, [agent], [request], stations)
 
 
 @pytest.mark.parametrize(
@@ -108,10 +66,8 @@ def _scenario(
     [(None, True), ([], False), (["slow"], True), (["fast"], False)],
 )
 def test_can_use_station(kinds, expected) -> None:
-    agent = FreightAgent(
-        location=(0.0, 0.0), node_idx=0, compatible_station_kinds=kinds
-    )
-    station = ChargingStation(location=(0.0, 0.0), node_idx=0, kind="slow")
+    agent = FreightAgent(**ORIGIN, compatible_station_kinds=kinds)
+    station = ChargingStation(**ORIGIN, kind="slow")
     assert agent.can_use_station(station) is expected
 
 
@@ -136,22 +92,8 @@ def test_heuristic_serves_requests_without_any_compatible_station() -> None:
 
 def _visit(scenario: ProblemScenario, creator: str) -> ProblemSolution:
     """A route that serves the request, then charges at the given station."""
-    network = scenario.network
-    solution = ConstructiveHeuristic().solve(scenario)
-    journey: BaseJourney = solution.agent_journeys["agent_1"]
-    assert isinstance(journey.node(0), InitialSolutionNode)
-    assert isinstance(journey.node(-1), FinalSolutionNode)
-    node = network.single_node(creator)
-    assert journey._insert_station(
-        StationSolutionNode(
-            name=node.name,
-            type=NodeType.station,
-            location=node.location,
-            cs_name=creator,
-        ),
-        -1,
-    )
-    return solution
+    station = scenario.network.single_node(creator).name
+    return ProblemSolution.from_routes(scenario, {"agent_1": ["s_1", station]})
 
 
 def test_validator_accepts_a_compatible_station() -> None:

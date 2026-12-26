@@ -4,6 +4,7 @@ import itertools
 import json
 
 import pytest
+from conftest import generate
 
 from vrpmkr import (
     DrivingCycle,
@@ -12,10 +13,7 @@ from vrpmkr import (
     InstanceMaker,
     ProblemContext,
     ProblemInstance,
-    ScenarioArrival,
     ScenarioSize,
-    ScenarioTiming,
-    ScenarioType,
     TrafficLevel,
 )
 
@@ -25,11 +23,9 @@ HERE = {"location": (0.0, 0.0), "node_idx": 0}
 
 
 def _generate(context: ProblemContext = ProblemContext.VRPB, **kwargs):
-    return InstanceMaker(seed=3).generate_one(
+    return generate(
+        InstanceMaker(seed=3),
         ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
         context=context,
         **kwargs,
     )

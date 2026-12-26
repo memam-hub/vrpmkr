@@ -1,344 +1,139 @@
 """
-Unit tests for the zero-CS heuristic internals: the hub-round-trip
-fallback tier used when no charging station is reachable (or none exist at
-all) -- _soc_after_passenger_request, _soc_after_freight_stop,
-_can_do_request_then_reach_hub, _can_do_freight_stop_then_reach_hub,
-_insert_before_hub. All curated
-against hand-built, zero-station scenarios (stations={}), matching how a
-genuinely zero-CS scenario looks.
+Unit tests for the parts of the constructive heuristic that serve a request and return
+to the depot without charging, on scenarios without stations.
 """
 
 import pytest
+from conftest import ORIGIN, make_empty_journey, make_scenario
 
 from vrpmkr import (
-    BaseJourney,
-    DepotNode,
-    FinalSolutionNode,
     FreightAgent,
     FreightRequest,
-    InitialSolutionNode,
+    NodeType,
     PassengerAgent,
     PassengerRequest,
     ProblemContext,
     ProblemScenario,
-    ScenarioArrival,
-    ScenarioSize,
-    ScenarioSpec,
-    ScenarioTiming,
-    ScenarioType,
 )
-from vrpmkr.driving_cycles import DrivingCycle
-from vrpmkr.network import Network, NodeType
 from vrpmkr.solvers.constructive import _RouteBuilder
 
 pytestmark = pytest.mark.unit
+BOTH_KINDS = pytest.mark.parametrize("kind", ["passenger", "freight"])
 
 
-def _spec(context: ProblemContext) -> ScenarioSpec:
-    return ScenarioSpec(
-        size=ScenarioSize.XS,
-        type=ScenarioType.RANDOM,
-        arrival=ScenarioArrival.INCREASING,
-        timing=ScenarioTiming.LOOSE,
-        index=1,
-        seed=1,
-        context=context,
-    )
-
-
-def _zero_cs_passenger_scenario(*, soc_beg=1.0, soc_min=0.25) -> ProblemScenario:
-    """A hand-built, zero-station (stations={}) DARP scenario."""
-    depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
-    agents = {
-        "agent_1": PassengerAgent(
-            location=(0.0, 0.0),
-            node_idx=0,
-            depot_name="depot_1",
-            soc_beg=soc_beg,
-            soc_min=soc_min,
-        ),
-    }
-    requests = {
-        "request_1": PassengerRequest(
-            pickup_location=(1_000.0, 0.0),
-            delivery_location=(2_000.0, 0.0),
-            pickup_node_idx=0,
-            delivery_node_idx=0,
-            load_psg=2,
-            tw_pickup_early=0.0,
-            tw_pickup_late=60.0,
-            tw_delivery_early=60.0,
-            tw_delivery_late=180.0,
-        ),
-    }
-    stations: dict = {}
-    network = Network.from_data(
-        agents,
-        requests,
-        stations,
-        depots,
-        nr_duplicates=0,
-        driving_cycle=DrivingCycle.wltc(),
-    )
-    spec = _spec(ProblemContext.DARP)
-    return ProblemScenario(
-        spec=spec,
-        agents=agents,
-        requests=requests,
-        stations=stations,
-        depots=depots,
-        nr_duplicates=0,
-        network=network,
-        generation_data=spec.to_dict(),
-    )
-
-
-def _zero_cs_freight_scenario(*, soc_beg=1.0, soc_min=0.25) -> ProblemScenario:
-    """A hand-built, zero-station (stations={}) VRPB scenario."""
-    depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
-    agents = {
-        "agent_1": FreightAgent(
-            location=(0.0, 0.0),
-            node_idx=0,
-            depot_name="depot_1",
-            soc_beg=soc_beg,
-            soc_min=soc_min,
-        ),
-    }
-    requests = {
-        "request_1": FreightRequest(
+def _scenario(kind: str, *, soc: float = 1.0, soc_min: float = 0.0) -> ProblemScenario:
+    """One request 1 km from the depot, and one agent."""
+    battery = {"soc_beg": soc, "soc_min": soc_min}
+    if kind == "freight":
+        stop = FreightRequest(
             location=(1_000.0, 0.0),
             node_idx=0,
             load_pickup=200.0,
             service_time_pickup=5.0,
             tw_early=0.0,
             tw_late=200.0,
-        ),
-    }
-    stations: dict = {}
-    network = Network.from_data(
-        agents,
-        requests,
-        stations,
-        depots,
-        nr_duplicates=0,
-        driving_cycle=DrivingCycle.wltc(),
+        )
+        return make_scenario(
+            ProblemContext.VRPB, [FreightAgent(**ORIGIN, **battery)], [stop]
+        )
+    ride = PassengerRequest(
+        pickup_location=(1_000.0, 0.0),
+        delivery_location=(2_000.0, 0.0),
+        pickup_node_idx=0,
+        delivery_node_idx=0,
+        load_psg=2,
+        tw_pickup_early=0.0,
+        tw_pickup_late=60.0,
+        tw_delivery_early=60.0,
+        tw_delivery_late=180.0,
     )
-    spec = _spec(ProblemContext.VRPB)
-    return ProblemScenario(
-        spec=spec,
-        agents=agents,
-        requests=requests,
-        stations=stations,
-        depots=depots,
-        nr_duplicates=0,
-        network=network,
-        generation_data=spec.to_dict(),
+    return make_scenario(
+        ProblemContext.DARP, [PassengerAgent(**ORIGIN, **battery)], [ride]
     )
 
 
-def _dummy_journey(scenario, agent_name):
-    agent = scenario.agents[agent_name]
-    a_node = scenario.network.node_by_creator[agent_name]
-    start = InitialSolutionNode(
-        name=a_node.name,
-        type=NodeType.initial,
-        location=a_node.location,
-        t_arr=0.0,
-        t_dep=0.0,
-        load_arr=0.0,
-        load_dep=0.0,
-        soc_arr=agent.soc_beg,
-        soc_dep=agent.soc_beg,
-    )
-    journey = BaseJourney.new(scenario, agent_name, [start])
-    hub = scenario.network.node_by_creator[agent.depot_name]
-    journey._append(
-        FinalSolutionNode(name=hub.name, type=NodeType.final, location=hub.location)
-    )
-    return journey
-
-
-def _builder(scenario) -> _RouteBuilder:
-    journey = _dummy_journey(scenario, "agent_1")
+def _builder(scenario: ProblemScenario) -> _RouteBuilder:
+    journey = make_empty_journey(scenario, "agent_1")
     return _RouteBuilder(scenario=scenario, agent_journeys={"agent_1": journey})
 
 
-class TestSocAfterPassengerRequest:
-    def test_succeeds_with_ample_battery(self) -> None:
-        scenario = _zero_cs_passenger_scenario(soc_beg=1.0, soc_min=0.0)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        result = builder._soc_after_passenger_request(
-            "agent_1", a_node, 1.0, "request_1"
+def _soc_after(kind: str, scenario: ProblemScenario) -> tuple[str, float] | None:
+    """Last node and state of charge after serving the request, starting empty."""
+    builder = _builder(scenario)
+    soc = scenario.agents["agent_1"].soc_beg
+    if kind == "freight":
+        return builder._soc_after_freight_stop("agent_1", "a_1", soc, 0.0, "request_1")
+    return builder._soc_after_passenger_request("agent_1", "a_1", soc, "request_1")
+
+
+def _returns(kind: str, scenario: ProblemScenario) -> bool:
+    """Whether the agent can serve the request and then reach the depot."""
+    builder = _builder(scenario)
+    soc = scenario.agents["agent_1"].soc_beg
+    hub = scenario.network.single_node("depot_1").name
+    if kind == "freight":
+        return builder._can_do_freight_stop_then_reach_hub(
+            "agent_1", "a_1", soc, 0.0, "request_1", hub
         )
-        assert result is not None
-        d_name, soc_after = result
-        assert soc_after < 1.0  # energy was actually consumed
-        assert d_name == next(
-            n.name
-            for n in scenario.network.node_by_creator["request_1"]
-            if n.type == NodeType.delivery
-        )
-
-    def test_fails_when_starting_at_soc_min(self) -> None:
-        # any nonzero consumption immediately violates soc_min -- a
-        # deterministic way to force the infeasible branch without needing
-        # to manually use the exact energy formula
-        scenario = _zero_cs_passenger_scenario(soc_beg=0.25, soc_min=0.25)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        result = builder._soc_after_passenger_request(
-            "agent_1", a_node, 0.25, "request_1"
-        )
-        assert result is None
+    return builder._can_do_request_then_reach_hub(
+        "agent_1", "a_1", soc, "request_1", hub
+    )
 
 
-class TestSocAfterFreightStop:
-    def test_succeeds_with_ample_battery(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=1.0, soc_min=0.0)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        result = builder._soc_after_freight_stop(
-            "agent_1", a_node, 1.0, 0.0, "request_1"
-        )
-        assert result is not None
-        _, soc_after = result
-        assert soc_after < 1.0
-
-    def test_fails_when_starting_at_soc_min(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=0.25, soc_min=0.25)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        result = builder._soc_after_freight_stop(
-            "agent_1", a_node, 0.25, 0.0, "request_1"
-        )
-        assert result is None
-
-    def test_fails_when_delivering_more_than_currently_carried(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=1.0, soc_min=0.0)
-        # VRPB request_1 is pickup-only (load_delivery=0), so force a
-        # delivery-ordering violation by pretending it needs a delivery
-        # amount exceeding what's carried.
-        scenario.requests["request_1"].load_delivery = 50.0
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        result = builder._soc_after_freight_stop(
-            "agent_1",
-            a_node,
-            1.0,
-            0.0,
-            "request_1",  # load_beg=0 < load_delivery=50
-        )
-        assert result is None
-
-    def test_fails_when_resulting_load_exceeds_capacity(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=1.0, soc_min=0.0)
-        scenario.agents["agent_1"].load_model.max_load = 100.0  # request needs 200
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        result = builder._soc_after_freight_stop(
-            "agent_1", a_node, 1.0, 0.0, "request_1"
-        )
-        assert result is None
+@BOTH_KINDS
+def test_serving_a_request_uses_energy(kind) -> None:
+    scenario = _scenario(kind)
+    found = _soc_after(kind, scenario)
+    assert found is not None
+    name, soc = found
+    last = NodeType.freight if kind == "freight" else NodeType.delivery
+    assert scenario.network.node(name).type == last
+    assert 0.0 < soc < 1.0
+    assert _returns(kind, scenario)
 
 
-class TestCanDoRequestThenReachHub:
-    def test_true_with_ample_battery(self) -> None:
-        scenario = _zero_cs_passenger_scenario(soc_beg=1.0, soc_min=0.0)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        hub = scenario.network.node_by_creator["depot_1"].name
-        assert builder._can_do_request_then_reach_hub(
-            "agent_1", a_node, 1.0, "request_1", hub
-        )
-
-    def test_false_when_starting_at_soc_min(self) -> None:
-        scenario = _zero_cs_passenger_scenario(soc_beg=0.25, soc_min=0.25)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        hub = scenario.network.node_by_creator["depot_1"].name
-        assert not builder._can_do_request_then_reach_hub(
-            "agent_1", a_node, 0.25, "request_1", hub
-        )
-
-    def test_false_when_hub_unreachable_after_serving_request(self) -> None:
-        # enough charge for the request itself, but not enough left to
-        # reach back to the hub afterwards
-        scenario = _zero_cs_passenger_scenario(soc_beg=1.0, soc_min=0.0)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        hub = scenario.network.node_by_creator["depot_1"].name
-        _d_name, soc_after_request = builder._soc_after_passenger_request(
-            "agent_1", a_node, 1.0, "request_1"
-        )
-        # starting the *hub-reachability* check itself right at the floor
-        # (soc_min=soc_after_request) guarantees the return trip fails
-        scenario.agents["agent_1"].soc_min = soc_after_request
-        assert not builder._can_do_request_then_reach_hub(
-            "agent_1", a_node, 1.0, "request_1", hub
-        )
+@BOTH_KINDS
+def test_request_cannot_be_served_at_the_minimum_charge(kind) -> None:
+    scenario = _scenario(kind, soc=0.25, soc_min=0.25)
+    assert _soc_after(kind, scenario) is None
+    assert not _returns(kind, scenario)
 
 
-class TestCanDoFreightStopThenReachHub:
-    def test_true_with_ample_battery(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=1.0, soc_min=0.0)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        hub = scenario.network.node_by_creator["depot_1"].name
-        assert builder._can_do_freight_stop_then_reach_hub(
-            "agent_1", a_node, 1.0, 0.0, "request_1", hub
-        )
-
-    def test_false_when_starting_at_soc_min(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=0.25, soc_min=0.25)
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        hub = scenario.network.node_by_creator["depot_1"].name
-        assert not builder._can_do_freight_stop_then_reach_hub(
-            "agent_1", a_node, 0.25, 0.0, "request_1", hub
-        )
-
-    def test_false_when_capacity_exceeded(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=1.0, soc_min=0.0)
-        scenario.agents["agent_1"].load_model.max_load = 100.0
-        builder = _builder(scenario)
-        a_node = scenario.network.node_by_creator["agent_1"].name
-        hub = scenario.network.node_by_creator["depot_1"].name
-        assert not builder._can_do_freight_stop_then_reach_hub(
-            "agent_1", a_node, 1.0, 0.0, "request_1", hub
-        )
+@BOTH_KINDS
+def test_charge_has_to_last_until_the_depot(kind) -> None:
+    scenario = _scenario(kind)
+    _, soc = _soc_after(kind, scenario)
+    scenario.agents["agent_1"].soc_min = soc  # enough for the request, but no further
+    assert _soc_after(kind, scenario) is not None
+    assert not _returns(kind, scenario)
 
 
-class TestInsertRequestBeforeHub:
-    def test_succeeds_and_journey_gains_the_request(self) -> None:
-        scenario = _zero_cs_passenger_scenario(soc_beg=1.0, soc_min=0.0)
-        builder = _builder(scenario)
-        assert builder.agent_journeys["agent_1"].is_unused
-        ok = builder._insert_before_hub("agent_1", "request_1")
-        assert ok is True
-        assert "request_1" in builder.agent_journeys["agent_1"].assigned_requests
-
-    def test_infeasible_insert_leaves_journey_unchanged(self):
-        scenario = _zero_cs_passenger_scenario(soc_beg=0.25, soc_min=0.25)
-        builder = _builder(scenario)
-        ok = builder._insert_before_hub("agent_1", "request_1")
-        assert ok is False
-        assert builder.agent_journeys["agent_1"].is_unused
+@BOTH_KINDS
+def test_request_has_to_fit_into_the_agent(kind) -> None:
+    scenario = _scenario(kind)
+    scenario.agents["agent_1"].load_model.max_load = 1.0
+    assert not _builder(scenario)._insert_before_hub("agent_1", "request_1")
+    if kind == "freight":
+        assert _soc_after(kind, scenario) is None
+        assert not _returns(kind, scenario)
 
 
-class TestInsertFreightStopBeforeHub:
-    def test_succeeds_and_journey_gains_the_stop(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=1.0, soc_min=0.0)
-        builder = _builder(scenario)
-        assert builder.agent_journeys["agent_1"].is_unused
-        ok = builder._insert_before_hub("agent_1", "request_1")
-        assert ok is True
-        assert "request_1" in builder.agent_journeys["agent_1"].assigned_requests
+def test_agent_cannot_deliver_what_it_does_not_carry() -> None:
+    scenario = _scenario("freight")
+    scenario.freight_request("request_1").load_delivery = 50.0
+    assert _soc_after("freight", scenario) is None
 
-    def test_infeasible_insert_leaves_journey_unchanged(self) -> None:
-        scenario = _zero_cs_freight_scenario(soc_beg=0.25, soc_min=0.25)
-        builder = _builder(scenario)
-        ok = builder._insert_before_hub("agent_1", "request_1")
-        assert ok is False
-        assert builder.agent_journeys["agent_1"].is_unused
+
+@BOTH_KINDS
+def test_feasible_insert_adds_the_request(kind) -> None:
+    builder = _builder(_scenario(kind))
+    assert builder._insert_before_hub("agent_1", "request_1")
+    assert builder.agent_journeys["agent_1"].assigned_requests == ["request_1"]
+
+
+@BOTH_KINDS
+def test_infeasible_insert_leaves_journey_unchanged(kind) -> None:
+    builder = _builder(_scenario(kind, soc=0.25, soc_min=0.25))
+    before = builder.agent_journeys["agent_1"].to_dict()
+    assert not builder._insert_before_hub("agent_1", "request_1")
+    assert builder.agent_journeys["agent_1"].to_dict() == before

@@ -790,58 +790,6 @@ class BaseJourney(ABC):
         self._feasible = self._update_route(i_beg, tol)
         return self._feasible
 
-    def _remove_request(self, r_name: str) -> tuple[bool, bool]:
-        """
-        Remove pickup and delivery of a request by its name. Propagate route afterwards
-        and return whether the new route is SoC feasible.
-
-        Args:
-            r_name: Request name to be removed.
-
-        Returns:
-            bool: True if SoC is feasible after route propagation; False otherwise. If
-                request is not served by agent, no route update occurs, and SoC is
-                considered feasible by default.
-            bool: True if request was removed successfully; False if request does not
-                exist (is not served) in the agent journey.
-        """
-        if r_name not in self._requests:
-            return (True, False)
-        r_nodes = self._requests.pop(r_name)
-        for idx in sorted([v for v in r_nodes.values()], reverse=True):
-            self._nodes.pop(idx)
-        soc_feasible = self._full_update(idx)  # starting at pickup
-        if not soc_feasible:
-            raise JourneyFeasibilityError(
-                f"Journey should be SoC feasible after request removal of {r_name}."
-            )
-        return (soc_feasible, True)
-
-    def _remove_station(self, s_name: str) -> tuple[bool, bool]:
-        """
-        Remove one charging station visit by its name. Propagate route afterwards and
-        return whether the new route is SoC feasible.
-
-        Args:
-            s_name: Name of the specific visited station *node* (e.g., a
-                duplicate-copy name like "f_1_1", as tracked by
-                visited_stations) -- not the abstract physical station id
-                (e.g., "station_1").
-
-        Returns:
-            bool: True if SoC is feasible after route propagation; False otherwise. If
-                station is not visited by agent, no route update occurs, and SoC is
-                considered feasible by default.
-            bool: True if station was removed successfully; False if station does not
-                exist (is not visited) in the agent journey.
-        """
-        if s_name not in self._stations:
-            return (True, False)
-        idx = self._stations.pop(s_name)
-        self._nodes.pop(idx)
-        soc_feasible = self._full_update(idx)
-        return (soc_feasible, True)
-
     def _insert_at(
         self, node: RequestSolutionNode | StationSolutionNode, idx: int
     ) -> None:
