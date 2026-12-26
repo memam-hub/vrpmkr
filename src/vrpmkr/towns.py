@@ -161,7 +161,7 @@ class TownStyle:
 
     @classmethod
     def grid_city(cls) -> TownStyle:
-        """A large city with a street grid, such as Chicago (12 x 12 km)."""
+        """A large North American city with a grid, such as Chicago (12 x 12 km)."""
         return cls(
             side_m=12_000.0,
             street_spacing_m=68.0,

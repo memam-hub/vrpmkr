@@ -84,12 +84,22 @@ class Place(NamedTuple):
         return "_".join("".join(letters).split())
 
 
-# Planned centers and districts in Europe, to see whether any of them counts as a grid
 EXTRA_PLACES = [
+    # large cities with a street grid
+    Place("Denver", 39.7392, -104.9849, 10_000.0),
+    Place("Edmonton", 53.5462, -113.4912, 10_000.0),
+    Place("Calgary", 51.0456, -114.0575, 10_000.0),
+    # planned centers and districts in Europe, only to compare
     Place("Freudenstadt", 48.4636, 8.4111, 1_600.0),
     Place("Marienberg", 50.6510, 13.1640, 1_600.0),
     Place("Mannheim", 49.4875, 8.4660, 4_000.0),
     Place("Barcelona (Eixample)", 41.3960, 2.1630, 1_600.0),
+    Place("Madrid (Salamanca)", 40.4270, -3.6806, 1_600.0),
+    Place("Turin (San Salvario)", 45.0550, 7.6802, 1_600.0),
+    Place("Milan (Acquabella)", 45.4681, 9.2281, 1_600.0),
+    Place("Athens (Kallithea)", 37.9560, 23.7034, 1_600.0),
+    Place("Leipzig (Suedvorstadt)", 51.3225, 12.3746, 1_600.0),
+    Place("Chisinau (center)", 47.0269, 28.8356, 1_600.0),
 ]
 
 
