@@ -75,5 +75,5 @@ warn_redundant_casts = true
 warn_return_any = true
 
 [[tool.mypy.overrides]]  # only needed by the scripts for the reference places
-module = ["networkx", "osmnx", "rasterio.*", "scipy.*", "shapely"]
+module = ["networkx", "osmium", "osmnx", "rasterio.*", "scipy.*", "shapely"]
 ignore_missing_imports = true

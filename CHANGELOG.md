@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `scripts/screen_places.py` finds European towns, cities, and districts with a street
+  grid in regional extracts of OpenStreetMap.
 - `TownStyle.ring_reach_m`: how far from the central square the streets run in rings.
 - `TownStyle.around_share`: chance that the main roads of a small town pass around its
   center instead of through it. They do in half of the maps, and in four of the seven real
