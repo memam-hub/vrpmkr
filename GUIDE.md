@@ -137,6 +137,8 @@ deliveries. Parcel deliveries are much shorter, at about 2.5 min per stop.
 | `old_town()` | 10 x 10 km | 30 km/h, most of them one-way, narrow lanes in the center | 30 km/h | 50 km/h | |
 | `small_town()` | 8 x 8 km, a town with villages | 30 km/h | none | 50 km/h | country roads 100 km/h; optional: a highway 130 km/h, with ramps 50 km/h |
 
+The grid city looks like large North American cities, and the other two like European towns.
+
 ```python
 instance = maker.generate_one(..., streets=TownStyle.old_town())  # map from the seed
 town = TownStyle.old_town().make_map(seed=7)  # one map for many

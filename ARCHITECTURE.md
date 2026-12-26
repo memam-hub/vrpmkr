@@ -272,6 +272,10 @@ Built-in agents, _generated_.
   directions, and no other setting makes trips in small towns as long as in reality. So
   most streets between quarters are left out before the shares of dead ends and four-way
   crossings are set.
+- **The grid city is North American.** Its references are Chicago and Detroit. In the 18
+  European regions that `scripts/screen_places.py` has screened, none of the 33 cities with
+  more than 500,000 people has a grid in its center, and only 15 of 408 mid-size ones do. Grids in Europe are single districts, such as the Eixample in
+  Barcelona, or small towns.
 - **Rings stay close to the square.** In real towns, few streets follow rings around the
   center. So the circular part of the field ends early (`TownStyle.ring_reach_m`), and
   districts with their own direction cover the rest of an old town.
