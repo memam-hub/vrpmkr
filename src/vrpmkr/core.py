@@ -676,6 +676,13 @@ class EnergyConsumptionModel:
         )
 
     @classmethod
+    def none(cls) -> EnergyConsumptionModel:
+        """
+        No energy use at all: agents never charge, and the problem is one without energy.
+        """
+        return cls(coeff_rolling_resistance=0.0, coeff_aerodynamic_drag=0.0)
+
+    @classmethod
     def from_dict(cls, data: dict) -> EnergyConsumptionModel:
         """
         Create a EnergyConsumptionModel from a Dict (e.g., loaded from json).

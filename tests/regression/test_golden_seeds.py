@@ -20,15 +20,15 @@ NO_STATIONS = {"max_agents": 3, "requests": 4, "stations": 0, "duplicates": 0}
 
 # size XS and seed 42: (context, type) -> (agents, requests, objective)
 GOLDEN = {
-    (DARP, RANDOM): (1, 3, 80.88615675584913),
-    (VRPB, RANDOM): (1, 6, 85.43210494688716),
-    (ProblemContext.VRPL, RANDOM): (1, 6, 85.43210494688716),
-    (ProblemContext.VRPMDP, RANDOM): (1, 6, 99.2395238531796),
-    (ProblemContext.VRPPD, RANDOM): (1, 6, 84.50971032334024),
-    (DARP, ScenarioType.CLUSTERED): (1, 3, 64.72770379114772),
-    (VRPB, ScenarioType.CLUSTERED): (1, 6, 73.67322050292535),
-    (DARP, ScenarioType.MIXED): (1, 3, 62.15116385750225),
-    (VRPB, ScenarioType.MIXED): (1, 6, 88.15823418111358),
+    (DARP, RANDOM): (1, 5, 97.98405156549512),
+    (VRPB, RANDOM): (1, 5, 92.75285495329966),
+    (ProblemContext.VRPL, RANDOM): (1, 5, 92.75285495329966),
+    (ProblemContext.VRPMDP, RANDOM): (1, 5, 97.78660535435927),
+    (ProblemContext.VRPPD, RANDOM): (1, 5, 94.81817238814577),
+    (DARP, ScenarioType.CLUSTERED): (1, 5, 96.90357568649144),
+    (VRPB, ScenarioType.CLUSTERED): (1, 5, 72.14338713779038),
+    (DARP, ScenarioType.MIXED): (1, 5, 98.06320845346292),
+    (VRPB, ScenarioType.MIXED): (1, 5, 76.74803742081308),
 }
 
 

@@ -148,78 +148,78 @@ class InstanceMaker:
         ] = {
             RequestKind.PASSENGER: {
                 ScenarioSize.XS: {
-                    "max_agents": (3, 5),
-                    "requests": (3, 6),
-                    "stations": (0, 1),
+                    "max_agents": (5, 5),
+                    "requests": (5, 5),
+                    "stations": (1, 1),
                     "duplicates": (0, 1),
                 },
                 ScenarioSize.S: {
-                    "max_agents": (3, 6),
-                    "requests": (5, 8),
-                    "stations": (0, 2),
+                    "max_agents": (15, 15),
+                    "requests": (10, 15),
+                    "stations": (2, 3),
                     "duplicates": (0, 1),
                 },
                 ScenarioSize.M: {
-                    "max_agents": (5, 9),
-                    "requests": (10, 15),
-                    "stations": (2, 3),
-                    "duplicates": (1, 3),
+                    "max_agents": (25, 25),
+                    "requests": (20, 50),
+                    "stations": (4, 8),
+                    "duplicates": (1, 2),
                 },
                 ScenarioSize.L: {
-                    "max_agents": (9, 18),
-                    "requests": (20, 25),
-                    "stations": (4, 5),
-                    "duplicates": (3, 4),
+                    "max_agents": (35, 35),
+                    "requests": (60, 100),
+                    "stations": (20, 20),
+                    "duplicates": (1, 2),
                 },
                 ScenarioSize.XL: {
-                    "max_agents": (10, 45),
-                    "requests": (30, 50),
-                    "stations": (4, 5),
-                    "duplicates": (4, 8),
+                    "max_agents": (60, 60),
+                    "requests": (200, 200),
+                    "stations": (20, 30),
+                    "duplicates": (1, 2),
                 },
                 ScenarioSize.XXL: {
-                    "max_agents": (16, 80),
-                    "requests": (60, 80),
-                    "stations": (4, 5),
-                    "duplicates": (4, 10),
+                    "max_agents": (90, 90),
+                    "requests": (400, 400),
+                    "stations": (30, 40),
+                    "duplicates": (1, 2),
                 },
             },
             RequestKind.FREIGHT: {
                 ScenarioSize.XS: {
-                    "max_agents": (3, 5),
-                    "requests": (6, 12),
-                    "stations": (0, 1),
+                    "max_agents": (5, 5),
+                    "requests": (5, 5),
+                    "stations": (1, 1),
                     "duplicates": (0, 1),
                 },
                 ScenarioSize.S: {
-                    "max_agents": (3, 6),
-                    "requests": (10, 16),
-                    "stations": (0, 2),
+                    "max_agents": (10, 10),
+                    "requests": (10, 15),
+                    "stations": (2, 3),
                     "duplicates": (0, 1),
                 },
                 ScenarioSize.M: {
-                    "max_agents": (5, 9),
-                    "requests": (20, 30),
-                    "stations": (2, 3),
-                    "duplicates": (1, 3),
+                    "max_agents": (20, 20),
+                    "requests": (25, 50),
+                    "stations": (4, 8),
+                    "duplicates": (1, 2),
                 },
                 ScenarioSize.L: {
-                    "max_agents": (25, 60),
-                    "requests": (40, 50),
-                    "stations": (5, 6),
-                    "duplicates": (9, 12),
+                    "max_agents": (35, 35),
+                    "requests": (100, 100),
+                    "stations": (20, 20),
+                    "duplicates": (1, 2),
                 },
                 ScenarioSize.XL: {
-                    "max_agents": (70, 110),
-                    "requests": (60, 100),
-                    "stations": (6, 8),
-                    "duplicates": (13, 18),
+                    "max_agents": (80, 80),
+                    "requests": (200, 400),
+                    "stations": (20, 30),
+                    "duplicates": (1, 2),
                 },
                 ScenarioSize.XXL: {
-                    "max_agents": (130, 180),
-                    "requests": (120, 160),
-                    "stations": (7, 9),
-                    "duplicates": (18, 24),
+                    "max_agents": (180, 180),
+                    "requests": (600, 1000),
+                    "stations": (30, 40),
+                    "duplicates": (1, 2),
                 },
             },
         }
@@ -508,8 +508,9 @@ class InstanceMaker:
                 of the context, and the depots are "depot_1", "depot_2", etc. Defaults
                 to one built-in agent per depot.
             station_pool: Optional. List of stations, copies of which are placed in
-                turn. Defaults to one built-in ChargingStation. To restrict which agents
-                can use which kinds, see InstanceMaker.link_agent_stations.
+                turn. Defaults to one built-in ChargingStation. An empty list gives a
+                scenario without stations. To restrict which agents can use which kinds,
+                see InstanceMaker.link_agent_stations.
             driving_cycle: Optional. Driving cycle of all agents that do not have their
                 own (see BaseAgent.driving_cycle). Defaults to DrivingCycle.wltc().
             limits: Optional. Hard limits on delay and ride time. Defaults to
@@ -950,6 +951,8 @@ class InstanceMaker:
         if spec.type is None or spec.arrival is None or spec.timing is None:
             raise ValueError("an imported scenario has no settings to generate from")
         counts = self._sample_counts(spec.size, spec.context, custom_counts)
+        if station_pool == []:
+            counts["stations"] = counts["duplicates"] = 0
         # Depots/stations are always placed on the full grid, independent of the
         # request spatial family.
         stations = self.sample_stations(counts["stations"], station_pool)

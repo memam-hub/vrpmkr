@@ -12,7 +12,6 @@ from vrpmkr import InstanceMaker, ProblemContext, ScenarioSize
 
 pytestmark = pytest.mark.regression
 
-# Rides, since freight instances of the largest size sometimes need several attempts
 SECONDS = {
     ScenarioSize.XS: 2.0,
     ScenarioSize.S: 3.0,

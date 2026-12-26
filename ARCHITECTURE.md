@@ -170,8 +170,8 @@ A scenario has exactly one context, which fixes the following. _Generated._
 | `VRPMDP` | `FreightRequest` | `FreightAgent` | as_needed | empty | mixed |
 <!-- /generated -->
 
-`as_needed` means that an agent leaves the depot with exactly the load its first stop
-needs delivered.
+`as_needed` means that an agent leaves the depot with the smallest load that covers every
+delivery on its route.
 
 ## Default values
 
@@ -181,18 +181,18 @@ growth, not a target.
 <!-- generated:sizes -->
 | Kind | Size | requests | stations | duplicates | max_agents |
 |---|---|---|---|---|---|
-| passenger | XS | 3-6 | 0-1 | 0-1 | 3-5 |
-| passenger | S | 5-8 | 0-2 | 0-1 | 3-6 |
-| passenger | M | 10-15 | 2-3 | 1-3 | 5-9 |
-| passenger | L | 20-25 | 4-5 | 3-4 | 9-18 |
-| passenger | XL | 30-50 | 4-5 | 4-8 | 10-45 |
-| passenger | XXL | 60-80 | 4-5 | 4-10 | 16-80 |
-| freight | XS | 6-12 | 0-1 | 0-1 | 3-5 |
-| freight | S | 10-16 | 0-2 | 0-1 | 3-6 |
-| freight | M | 20-30 | 2-3 | 1-3 | 5-9 |
-| freight | L | 40-50 | 5-6 | 9-12 | 25-60 |
-| freight | XL | 60-100 | 6-8 | 13-18 | 70-110 |
-| freight | XXL | 120-160 | 7-9 | 18-24 | 130-180 |
+| passenger | XS | 5 | 1 | 0-1 | 5 |
+| passenger | S | 10-15 | 2-3 | 0-1 | 15 |
+| passenger | M | 20-50 | 4-8 | 1-2 | 25 |
+| passenger | L | 60-100 | 20 | 1-2 | 35 |
+| passenger | XL | 200 | 20-30 | 1-2 | 60 |
+| passenger | XXL | 400 | 30-40 | 1-2 | 90 |
+| freight | XS | 5 | 1 | 0-1 | 5 |
+| freight | S | 10-15 | 2-3 | 0-1 | 10 |
+| freight | M | 25-50 | 4-8 | 1-2 | 20 |
+| freight | L | 100 | 20 | 1-2 | 35 |
+| freight | XL | 200-400 | 20-30 | 1-2 | 80 |
+| freight | XXL | 600-1000 | 30-40 | 1-2 | 180 |
 <!-- /generated -->
 
 Built-in agents, _generated_.

@@ -34,6 +34,8 @@ longer load.
 - The time windows of the pickup and delivery of a `PassengerRequest` may overlap.
 - `BaseAgent.max_cost`: optional limit on the cost of an agent.
 - `BaseAgent.can_use_station()`.
+- Problems without energy: `EnergyConsumptionModel.none()` for the agents, and
+  `station_pool=[]` for instances without stations.
 
 **Files**
 - `load_evrptw()` and `save_evrptw()` for files in the format of Schneider et al. (2014),
@@ -69,8 +71,9 @@ longer load.
 - **BREAKING:** Removed `ScenarioStress` and every `stress` argument. All instances are
   generated the way `NORMAL` ones were, and names no longer end in `_N` or `_S`.
   `generate_suite()` covers 12 combinations per size.
-- Sizes XS to M, and L in DARP, allow larger fleets (`max_agents`), so that fewer attempts
-  fail.
+- **BREAKING:** New sizes: from 5 requests (XS) to 400 rides or 600-1,000 freight stops
+  (XXL). L has up to 100 requests and 20 stations. Every size has at least one station, and
+  allows fleets that are large enough for the first attempt.
 - With an `agent_pool`, the time windows suit its slowest agent.
 - Without a street map, more than 25 locations are less than 500 m apart, so that clusters
   stay visible and all of them fit.
