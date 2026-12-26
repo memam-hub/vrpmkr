@@ -83,6 +83,9 @@ longer load.
   delay or waiting, never deliver a passenger, or visit a station copy twice.
 - The built-in heuristic tries every reachable station before a request, and also charges
   after it. It solves all 92 instances of Schneider et al. (2014), instead of 39.
+- Freight agents that both deliver and pick up (`VRPMDP`, `VRPPD`) leave the depot with
+  the goods for all of their stops, not only for the first one. Instances with 50 mixed
+  stops need 2-3 agents instead of up to 45.
 - A passenger is picked up later instead of waiting on board for too long.
 - Requests with equal opening times are served in the order in which they were generated.
 - `SolutionInfo.solver_name` is empty by default.
