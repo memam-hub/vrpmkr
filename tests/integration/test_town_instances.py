@@ -110,6 +110,30 @@ def test_trips_between_two_junctions_use_the_highway() -> None:
         assert route.length_by_road[road] > 500.0
 
 
+@pytest.mark.parametrize("context", [FREIGHT, RIDES])
+def test_every_stop_can_be_reached_and_left_on_one_way_streets(context) -> None:
+    """For every kind of vehicle, in both directions between all pairs of stops."""
+    instance = _generate(context, TownStyle.old_town())
+    scenario = instance.scenario
+    town = scenario.network.streets
+    points = {
+        p.location for p in [*scenario.depots.values(), *scenario.stations.values()]
+    }
+    for request in scenario.requests.values():
+        if context == RIDES:
+            points |= {request.pickup_location, request.delivery_location}
+        else:
+            points.add(request.location)
+    assert any(town.streets[town.locate(p).street].one_way for p in points)
+    for top_speed in (None, 80.0, 45.0):  # shuttle, freight van, slow vehicle
+        profile = DrivingProfile(DrivingCycle.wltc(), max_speed_km_h=top_speed)
+        for a in points:
+            for b in points:
+                if a != b:
+                    distance = town.route(a, b, profile).distance_m
+                    assert math.dist(a, b) - 1.0 <= distance < math.inf
+
+
 def _land_uses(instance, location) -> set[LandUse | None]:
     town = instance.scenario.network.streets
     street = town.streets[town.locate(location).street]

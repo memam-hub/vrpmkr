@@ -7,6 +7,10 @@ and every number comes from the same function. Rules for both:
 - Roads for cars without motorways and their ramps.
 - Crossings less than 20 m apart count as one, as wide roads have several.
 - Streets at a crossing are counted before the map is cut to the square.
+- Both sides of a divided road count once. Two one-way roads in opposite directions are
+  the two sides of one road if they are less than 40 m apart, of the same kind, and have
+  the same name or number, or if OpenStreetMap says so. All others are separate streets,
+  e.g., a pair of one-way streets. A person still has to check a sample.
 - "share_feeding_tertiary" and "share_feeding_unclassified" are the parts of these roads
   that work as collectors, see feeding_streets. A person still has to check them.
 - A street belongs to the square if its middle lies in it, a block if it lies in it
@@ -52,6 +56,7 @@ from vrpmkr import LandUse, RoadClass, StreetMap, TownStyle
 from vrpmkr.towns import _Town
 
 CELL_M = 10.0  # cells of the land cover
+ox.settings.useful_tags_way += ["dual_carriageway"]
 BUILT_UP, WATER = 50, 80  # classes of ESA WorldCover
 SHAPE_STEPS = 10
 # kinds of roads in OpenStreetMap, from main to local; all others count as "local"
@@ -227,6 +232,20 @@ def kind_of_road(highway: str | list[str]) -> str:
     return next((kind for kind in KINDS if kind in kinds), "local")
 
 
+def _is_one_road(edges: Any, i: int, j: int) -> bool:
+    """Whether two streets next to each other are the sides of one divided road."""
+
+    def _values(k: int, tag: str) -> set[str]:
+        value = edges[tag].iloc[k] if tag in edges else None
+        if isinstance(value, list):
+            return set(value)
+        return {value} if isinstance(value, str) else set()
+
+    return any("yes" in _values(k, "dual_carriageway") for k in (i, j)) or any(
+        _values(i, tag) & _values(j, tag) for tag in ("name", "ref")
+    )
+
+
 def one_way_share(edges: Any, chosen: np.ndarray) -> float:
     """Return the share of one-way streets in the length of local streets."""
     is_local = np.array(
@@ -244,7 +263,8 @@ def _pieces(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
     Cut all streets into pieces of about 10 m. Return their middles, lengths, kinds,
-    weights, and the number of the street. In the weights, both directions of a street count once, also on divided roads.
+    weights, and the number of the street. In the weights, both directions of a street
+    count once, also on divided roads.
     """
     points, lengths, kinds, one_way, headings = [], [], [], [], []
     for line, highway, is_one_way in zip(
@@ -265,6 +285,7 @@ def _pieces(
         one_way.append(np.full(n, is_one_way is True))
     p, h = np.concatenate(points), np.concatenate(headings)
     k, single = np.concatenate(kinds), np.concatenate(one_way)
+    owners = np.repeat(np.arange(len(lengths)), [len(piece) for piece in lengths])
     weight = np.where(single, 1.0, 0.5)
     # a one-way main road next to one in the other direction is half of a divided road
     main = np.flatnonzero(single & (k < len(KINDS)))
@@ -275,8 +296,13 @@ def _pieces(
         )
         opposite = (h[main[a]] * h[main[b]]).sum(axis=1) < -0.9
         same = k[main[a]] == k[main[b]]
-        weight[main[np.unique(a[opposite & same])]] = 0.5
-    owners = np.repeat(np.arange(len(lengths)), [len(piece) for piece in lengths])
+        i, j = owners[main[a]], owners[main[b]]
+        is_one_road = {
+            pair: _is_one_road(edges, *pair)
+            for pair in set(zip(i[opposite & same], j[opposite & same], strict=True))
+        }
+        verified = [is_one_road.get(pair, False) for pair in zip(i, j, strict=True)]
+        weight[main[np.unique(a[np.array(verified) & opposite & same])]] = 0.5
     return p, np.concatenate(lengths), k, weight, owners
 
 
@@ -469,6 +495,11 @@ def merge_crossings(graph: nx.MultiDiGraph) -> nx.MultiDiGraph:
     )
 
 
+def _ratio(part: np.ndarray, whole: np.ndarray) -> float | None:
+    """Return the share of a part in the length of all, or None if there is nothing."""
+    return float(part.sum() / whole.sum()) if whole.sum() > 0.0 else None
+
+
 def measure(
     m: Map, side_m: float, merged: nx.MultiDiGraph | None = None
 ) -> dict[str, Any]:
@@ -497,20 +528,23 @@ def measure(
     straight = direct > 1.0
     headings = np.degrees(np.arctan2(*(b - a)[straight].T)) % 180.0
 
-    points, piece, kind, weight, owner = _pieces(
-        ox.convert.graph_to_gdfs(m.graph, nodes=False)
-    )
+    edges = ox.convert.graph_to_gdfs(m.graph, nodes=False)
+    points, piece, kind, weight, owner = _pieces(edges)
     is_in = _in_square(points, m.center, side_m)
     km = piece * weight / 1000.0
     on_built = is_in & _cells(points, m.center, side_m, m.built_up)
     cell_km2 = (CELL_M / 1000.0) ** 2
     land_km2, built_km2 = m.land.sum() * cell_km2, m.built_up.sum() * cell_km2
     total = km[is_in].sum()
+    # one-way roads that are not a side of a divided road
+    is_one_way = np.array([value is True for value in edges["oneway"]])[owner]
+    single = is_in & is_one_way & (weight == 1.0)
+    is_main, is_tertiary = kind < len(MAIN), kind == len(MAIN)
+    divided = is_in & is_one_way & (weight == 0.5) & is_main
     share = {
         name: float(km[is_in & (kind == i)].sum() / total)
         for i, name in enumerate([*KINDS, "local"])
     }
-    edges = ox.convert.graph_to_gdfs(m.graph, nodes=False)
     halfway = shapely.get_coordinates(
         shapely.line_interpolate_point(edges.geometry.to_numpy(), 0.5, normalized=True)
     )
@@ -550,7 +584,11 @@ def measure(
         "km_per_built_km2": float(km[on_built].sum() / built_km2),
         **orientation(headings),
         **{f"share_{name}": value for name, value in share.items()},
+        "km": float(total),
         "one_way_local": one_way,
+        "one_way_tertiary": _ratio(km[single & is_tertiary], km[is_in & is_tertiary]),
+        "one_way_main": _ratio(km[single & is_main], km[is_in & is_main]),
+        "divided_main": _ratio(km[divided], km[is_in & is_main]),
         "main_road_gap_m": statistics.median(gaps) if gaps else None,
         "main_road_gaps": len(gaps),
         "gap_with_tertiary_m": (

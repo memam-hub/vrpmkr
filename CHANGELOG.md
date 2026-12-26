@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- One-way main roads and collectors: `TownStyle.one_way_main_share` and
+  `one_way_collector_share`. The old town has 33% and 32%, as measured in Vienna, Munich,
+  Paris, and Rome. Its trips are now as long as in these cities. It has 10% instead of 15%
+  collectors. Its maps change (version 9).
+- `scripts/measure_streets.py` measures one-way and divided roads. It only counts two
+  one-way roads as one divided road if they have the same name or number, or if
+  OpenStreetMap says so.
 - `TownStyle.quarter_m`: quarters that are linked by few side streets.
 - `StreetMap.area`: the edges of the map. By default, they are the outermost crossings.
 - Collector streets (`RoadClass.COLLECTOR`) in the grid city and the old town: side streets
