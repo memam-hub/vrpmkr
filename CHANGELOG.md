@@ -72,6 +72,8 @@ longer load.
 - Sizes XS to M, and L in DARP, allow larger fleets (`max_agents`), so that fewer attempts
   fail.
 - With an `agent_pool`, the time windows suit its slowest agent.
+- Without a street map, more than 25 locations are less than 500 m apart, so that clusters
+  stay visible and all of them fit.
 - The first request of the day opens only once an agent can have reached it.
 - Locations are rounded to 1 mm, so that every operating system gives the same instance.
 

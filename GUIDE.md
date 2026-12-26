@@ -244,26 +244,26 @@ macOS. Three limits apply:
 
 ## Benchmarks
 
-All of them are DARP instances with one depot. The scripts are in
-[`benchmarks/`](benchmarks/README.md).
+All of them have one depot. The scripts are in [`benchmarks/`](benchmarks/README.md).
 
-**Spatial types.** The same settings with requests spread over the whole map (`RANDOM`),
-around a few centers (`CLUSTERED`), or both (`MIXED`):
-
-<p align="center">
-  <img src="assets/spatial_families.png" width="90%"
-  alt="Three instances with random, clustered, and mixed requests">
-</p>
-
-**Clusters.** Depots, cluster centers with circles at one and three standard deviations, and
-sampled locations, for six seeds:
+**Spatial types.** Requests are spread over the whole map (`RANDOM`), around a few centers
+(`CLUSTERED`), or both (`MIXED`). On a street map, they also follow the land use. 100
+freight stops:
 
 <p align="center">
-  <img src="assets/cluster_diagnostic.png" width="90%"
-  alt="Clusters of six seeds">
+  <img src="assets/spatial_families_freight.png" width="90%"
+  alt="Freight stops of the three spatial types, without streets and in an old town">
 </p>
 
-**Fleet size.** The fleet that the built-in heuristic needs:
+For rides, only the pickups follow the spatial type. Each delivery is at a random distance
+and direction from its pickup, or, on a street map, where the demand is. 50 rides:
+
+<p align="center">
+  <img src="assets/spatial_families_rides.png" width="90%"
+  alt="Pickups and deliveries of the three spatial types, without streets and in an old town">
+</p>
+
+**Fleet size.** The fleet that the built-in heuristic needs for DARP instances:
 
 <p align="center">
   <img src="assets/fleet_growth.png" width="90%"

@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import pytest
 from conftest import ORIGIN, generate
 
-from vrpmkr import FreightAgent, ProblemContext, ProblemInstance, ScenarioType
+from vrpmkr import FreightAgent, ProblemContext, ProblemInstance
 
 pytestmark = pytest.mark.integration
 
@@ -68,17 +68,3 @@ def test_agents_can_differ_in_their_minimum_charge(maker, axes) -> None:
         maker, context=ProblemContext.VRPB, nr_depots=2, agent_pool=pool
     )
     axes(instance.solution.plot_soc)
-
-
-@pytest.mark.parametrize("spatial_type", [ScenarioType.CLUSTERED, ScenarioType.MIXED])
-def test_clusters_can_be_plotted(maker, spatial_type) -> None:
-    maker._plot_cluster_diagnostic(
-        type=spatial_type,
-        nr_requests=15,
-        nr_depots=1,
-        nr_samples=2,
-        nr_draws=50,
-        base_seed=1,
-        show=False,
-        outfile="",
-    )

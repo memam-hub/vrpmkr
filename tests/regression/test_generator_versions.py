@@ -24,7 +24,7 @@ pytestmark = pytest.mark.regression
 
 # If these scenarios change on purpose, add a version to GENERATOR_RELEASES and replace
 # both the version and the checksums.
-PINNED_VERSION = 6
+PINNED_VERSION = 7
 PINNED_CHECKSUMS = {
     (
         ProblemContext.DARP,
@@ -55,12 +55,12 @@ PINNED_CHECKSUMS = {
         ProblemContext.DARP,
         ScenarioSize.L,
         ScenarioType.MIXED,
-    ): "1a5fa1a367727725966cdb1152a84741c8f5d70eb6e1eba7d14b967d3b529e0c",
+    ): "55d9ceb525b7f961177de8cc8b0b402bb337e938be133b4c807e72d5ec9639d4",
     (
         ProblemContext.VRPL,
         ScenarioSize.L,
         ScenarioType.CLUSTERED,
-    ): "6a4c7db7a173f75ccb66f4b5785e64bbe7415e2803a45e6b433c961e10f8f707",
+    ): "09ac7f7adeb2e2f691edf61cf05263da012eab24537d0c44d088682651ba2130",
 }
 PINNED_STREET_CHECKSUM = (
     "9db882c1c5296789dd308e71764f51bdc8b3f5ca8abfe5a9161458c0546941c3"

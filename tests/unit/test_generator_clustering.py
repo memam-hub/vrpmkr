@@ -1,11 +1,18 @@
 """Unit tests: sampling of clusters and of locations in them."""
 
+import itertools
 import math
 
 import pytest
 
-from vrpmkr import InstanceMaker
-from vrpmkr.generator import ScenarioType
+from vrpmkr import (
+    InstanceMaker,
+    ProblemContext,
+    ScenarioArrival,
+    ScenarioSize,
+    ScenarioTiming,
+    ScenarioType,
+)
 from vrpmkr.spec import RequestDistanceClass
 
 pytestmark = pytest.mark.unit
@@ -119,3 +126,25 @@ class TestSampleRequestLocations:
         p_loc, _ = maker._sample_request_locations(RequestDistanceClass.NEAR)
         radius = maker.CLUSTER_TRUNCATION_SIGMAS * 300.0
         assert math.dist(p_loc, (10_000.0, 10_000.0)) <= radius + 1.0
+
+
+@pytest.mark.parametrize(("nr_requests", "min_gap_m"), [(20, 500.0), (100, 250.0)])
+def test_stops_keep_a_distance_that_shrinks_with_their_number(
+    maker, nr_requests, min_gap_m
+) -> None:
+    instance = maker.generate_one(
+        ScenarioSize.CUSTOM,
+        ScenarioType.CLUSTERED,
+        ScenarioArrival.INCREASING,
+        ScenarioTiming.LOOSE,
+        context=ProblemContext.VRPL,
+        custom_counts={
+            "max_agents": 30,
+            "requests": nr_requests,
+            "stations": 5,
+            "duplicates": 5,
+        },
+    )
+    places = [r.location for r in instance.scenario.requests.values()]
+    gaps = [math.dist(a, b) for a, b in itertools.combinations(places, 2)]
+    assert min_gap_m <= min(gaps) < 1.5 * min_gap_m
