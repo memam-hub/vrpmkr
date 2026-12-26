@@ -1,144 +1,109 @@
 # vrpmkr
 
 [![CI](https://github.com/memam-hub/vrpmkr/actions/workflows/ci.yml/badge.svg)](https://github.com/memam-hub/vrpmkr/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21843681-blue.svg)](https://doi.org/10.5281/zenodo.21843681)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-> **Status: Alpha (v0.3.0).** The API may still change without a major
-> version bump (this project follows [Semantic Versioning](https://semver.org/)
-> once it reaches 1.0.0). Functionality is tested and working -- see
-> [`CHANGELOG.md`](CHANGELOG.md) for what is currently shipped -- note that
-> this is an early release, not yet fully tested by external users.
-
-**vrpmkr** (_formerly evrpgen_) generates reproducible, feasibility-checked benchmark
-instances (with constructive-heuristic reference solutions) for a family of **electric
-vehicle routing problems**: Dial-a-Ride (DARP), general pickup-and-delivery
-(VRPPD), pure backhaul (VRPB), pure linehaul/delivery (VRPL), and mixed
-delivery-pickup (VRPMDP). Every instance is generated from an explicit seed,
-so the exact same scenario (and its heuristic solution) can be reproduced by
-anyone, anywhere.
-
-It was built for researchers and students who need realistic, scalable
-EV-VRP/DARP test instances -- for exact solvers (MILP), metaheuristics (ALNS,
-genetic algorithms, ...), or learning-based (neural) solvers -- without hand
--crafting instance data.
-
-## Screenshots
-
-A DARP instance (4 shuttles, 24 requests, clustered demand, two depots) -- generated, solved with the built-in constructive heuristic, and
-plotted in a few lines of code:
+**vrpmkr** generates test instances for a wide family of vehicle routing problems (VRP) and
+dial-a-ride problems (DARP), with electric or other vehicles. Every instance comes with a
+feasible reference solution. It is made for researchers and students who develop exact,
+heuristic, or learning-based solvers.
 
 <p align="center">
-  <img src="assets/network_example.png"
-  width="48%"
-  alt="Generated network layout: depots, requests, and stations">
-  <img src="assets/routes_example.png"
-  width="48%"
-  alt="Constructive-heuristic routes for the same instance">
+  <img src="assets/towns.png" width="100%"
+  alt="Three generated maps with the routes of three delivery vehicles each: a grid city, an old town, and a small town with villages">
 </p>
 
-More plot kinds (timing diagrams, SoC, load-over-time) ship out of the box
-too -- see the [Quickstart](#quickstart) below and `examples/`.
+<p align="center"><em>Freight deliveries in three generated towns, solved by the built-in
+heuristic. The colors of the map show the land use.</em></p>
 
 ## Installation
 
-Requires **Python 3.11+** (uses `enum.StrEnum`).
+vrpmkr needs Python 3.11 or newer. It installs `numpy` and `matplotlib`.
 
 ```bash
-git clone https://github.com/memam-hub/vrpmkr.git
-cd vrpmkr
-pip install .
-
-# or, for development (editable install + test/lint tools):
-pip install -e ".[dev]"
+pip install git+https://github.com/memam-hub/vrpmkr.git
 ```
 
-Runtime dependencies: `numpy`, `matplotlib` (see `pyproject.toml` /
-`requirements.txt` for pinned floors).
-
 ## Quickstart
+
+Generate a small passenger instance in an old town, and look at its routes:
 
 ```python
 from vrpmkr import (
     InstanceMaker,
     ProblemContext,
-    ScenarioSize,
-    ScenarioType,
     ScenarioArrival,
+    ScenarioSize,
     ScenarioTiming,
+    ScenarioType,
+    TownStyle,
 )
 
-maker = InstanceMaker(seed=42)
-instance = maker.generate_one(
+instance = InstanceMaker(seed=1).generate_one(
     ScenarioSize.S,
     ScenarioType.RANDOM,
-    ScenarioArrival.INCREASING,
-    ScenarioTiming.LOOSE,
+    ScenarioArrival.OVERLAPPING,
+    ScenarioTiming.TIGHT,
     context=ProblemContext.DARP,
+    streets=TownStyle.old_town(),  # or straight lines without it
 )
 
-instance.solution.validate_solution_feasibility()  # raises if infeasible
-instance.scenario.plot_network()  # depots, requests, stations
-instance.solution.plot_routes()  # agent routes over the network
-instance.to_json("darp_instance.json")  # store instance for later / sharing
+for name, journey in instance.solution.agent_journeys.items():
+    print(name, journey.route)
+
+instance.solution.plot_routes()
+instance.to_json("instance.json")
 ```
 
-See **[`examples/`](examples/)** for a runnable script per problem context
-(DARP, VRPPD, VRPB, VRPL, VRPMDP) and per major feature: heterogeneous
-fleets (with custom depots, driving cycles, and station-kind linking together),
-suite generation, JSON persistence, learning-feature export, driving cycles,
-fully custom (including non-electric) agent/station classes, and a round
-trip through PyVRP -- see **[`examples/README.md`](examples/README.md)**
-for the full index.
-
-## Features, at a glance
-
-- **Five problem contexts, one engine** (`DARP`, `VRPPD`, `VRPB`, `VRPL`,
-  `VRPMDP`) sharing one constructive heuristic, feasibility validator, and
-  plotting/reporting stack.
-- **Pluggable agents and stations** -- custom (including non-electric)
-  vehicle/station classes round-trip through JSON with a dedicated registry.
-- **Pluggable solution algorithms** -- run your own algorithm on any instance and
-  compare it with the built-in heuristic on equal terms.
-- **Physics-based energy modeling** -- a linearized, load-aware battery
-  discharge model plus configurable driving cycles and charging.
-- **Dynamic fleet-size growth** -- no fixed fleet count sampled up front; the
-  heuristic's own feasibility outcome drives it.
-- **Balanced, reproducible suite generation** and **full JSON
-  (de)serialization**, including a flat export for learning-based solvers.
-- **Built-in plotting** for every problem context: network, routes, timing,
-  SoC (energy), and load.
-
-Check **[`GUIDE.md`](GUIDE.md)** for the complete feature list, the instance
-sizing/demand model, reproducibility notes, benchmarks,
-and cited literature.
-
-## Problem Contexts _(At a glance)_
-
-| Context  | Request shape                         | Agent starts / ends at depot | Typical use case                          |
-|----------|----------------------------------------|-------------------------------|--------------------------------------------|
-| `DARP`   | Two nodes (pickup + delivery), passengers | empty / empty              | Ride-sharing / dial-a-ride shuttle fleets  |
-| `VRPPD`  | One node, any mix of pickup/delivery (kg) | empty / empty              | General freight pickup-and-delivery        |
-| `VRPB`   | One node, pickup only (kg)              | empty / full                  | Pure backhaul (collection only)           |
-| `VRPL`   | One node, delivery only (kg)            | full / empty                  | Pure linehaul (distribution only)         |
-| `VRPMDP` | One node, delivery-then-pickup (kg)     | empty / empty                  | Mixed distribution-collection (milk run)  |
-
-## Testing
-
-```bash
-pip install -e ".[dev]"
-pytest -m "not slow"   # fast subset (~30s)
-pytest                 # everything, including slow tests (~2 min)
+```text
+agent_1 ['a_1', 'p_1', 'd_1', 'p_5', 'd_5', 'p_4', 'd_4', 'h_1']
+agent_2 ['a_2', 'p_3', 'd_3', 'h_1']
+agent_3 ['a_3', 'p_2', 'd_2', 'h_1']
 ```
 
-The tests are split into unit, integration, and regression categories -- see
-**[`TESTING_PLAN.md`](TESTING_PLAN.md)** for the strategy and
-**[`tests/README.md`](tests/README.md)** for layout and more run options.
+Agent 1 leaves its start (`a_1`), picks up (`p_`) and delivers (`d_`) its passengers, and
+returns to the depot (`h_1`). The same seed always gives the same instance.
 
-## Contributing
+## Features
 
-See [`ARCHITECTURE.md`](ARCHITECTURE.md) for how the package is built, and
-[`CONTRIBUTING.md`](CONTRIBUTING.md) -- setup, what to run before
-submitting a PR, and the naming/visibility conventions the codebase follows.
+- **Five problems:** passengers (DARP), and freight with deliveries, pickups, or both (VRPL,
+  VRPB, VRPMDP, VRPPD). See the [overview](GUIDE.md#problem-contexts).
+- **Realistic towns:** generated street maps with land use, one-way streets, and speed
+  limits, compared with real cities. You can also use your own map, or straight lines.
+- **Electric vehicles:** energy use from speed and load, charging curves, and several kinds
+  of stations. Other vehicles work, too.
+- **Limits:** time windows, delay, ride time, shift, cost, and capacity. A validator checks
+  every solution.
+- **Your own solver:** run any algorithm on an instance, and compare it with the built-in
+  heuristic.
+- **Reproducible sets:** balanced suites of instances, and small recipe files that recreate
+  an instance.
+- **Exchange:** JSON, benchmark files of Schneider et al. (2014), and features for
+  learning-based solvers.
+- **Plots:** map, routes, timing, charge, and load.
+
+## Learn more
+
+- [Guide](GUIDE.md): all features, how instances are sized, and the literature behind them.
+- [Examples](examples/README.md): 16 short scripts, from a first instance to your own solver.
+- [Architecture](ARCHITECTURE.md): how the package is built, and its known limitations.
+- [Contributing](CONTRIBUTING.md): issues and pull requests are welcome.
+
+## Status
+
+vrpmkr is in alpha: the API and the generated instances can still change between versions.
+The [changelog](CHANGELOG.md) lists all changes.
+
+## Citation
+
+If you use vrpmkr in your research, please cite it with the data in
+[`CITATION.cff`](CITATION.cff), or with "Cite this repository" on GitHub.
+
+## License
+
+[MIT](LICENSE)
 
 ## Dedication
 
@@ -149,14 +114,3 @@ coding principles, with the hope of aiding fellow researchers studying vehicle
 routing problems and operations research, particularly those who struggle with
 finding usable data for evaluating their algorithms -- as much as I do.
 Finally, many thanks, and my deepest gratitude, to S., A., and Y. :)
-
-## License
-
-MIT -- see [`LICENSE`](LICENSE).
-
-## Citation
-
-If you use vrpmkr in academic work, please cite it -- see
-[`CITATION.cff`](CITATION.cff). Citation details for the accompanying paper
-will be added there once it is published; the software itself can already
-be cited via the file as-is.

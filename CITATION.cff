@@ -1,8 +1,5 @@
 cff-version: 1.2.0
-message: >-
-  If you use this software, please cite it using as below.
-  A citation for the accompanying paper will be added here once it is
-  published -- see the "preferred-citation" field (currently TODO).
+message: "If you use this software, please cite it as below."
 type: software
 title: "vrpmkr: a benchmark instance generator for EVRP and EV-DARP with soft time windows"
 authors:
@@ -29,12 +26,3 @@ keywords:
   - VRP with time windows
   - Benchmark instance generation
   - Operations Research
-# preferred-citation:
-#   type: article
-#   authors:
-#   - family-names: "Emam"
-#     given-names: "Mostafa"
-#     orcid: "https://orcid.org/0000-0003-4942-1183"
-#   doi: TODO
-#   title: TODO
-#   year: 2026

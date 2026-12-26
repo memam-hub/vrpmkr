@@ -164,7 +164,7 @@ def make_cluster_diagnostic_figure() -> None:
         show=False,
         outfile=str(OUTDIR / "cluster_diagnostic.png"),
     )
-    print("saved cluster_diagnostic.png to {OUTDIR}/")
+    print(f"saved cluster_diagnostic.png to {OUTDIR}/")
 
 
 if __name__ == "__main__":

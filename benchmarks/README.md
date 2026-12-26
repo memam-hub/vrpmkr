@@ -6,7 +6,7 @@ These scripts make the figures and numbers in the [README](../README.md) and the
 
 | Script | Makes |
 |---|---|
-| `network_and_routes.py` | The pictures of the README |
+| `readme_figure.py` | The picture of the README (`towns.png`), and the preview image of the repository (`preview.png`) |
 | `spatial_families.py` | The comparison of the spatial types, and the clusters of several seeds |
 | `suite_metrics.py` | Attempts and fleet sizes for every size. The slowest of the three. |
 

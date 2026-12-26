@@ -255,14 +255,6 @@ sampled locations, for six seeds:
   alt="Clusters of six seeds">
 </p>
 
-**Attempts.** Mean number of attempts until a scenario is feasible. An attempt fails if the
-largest allowed fleet cannot serve all requests within the limits:
-
-<p align="center">
-  <img src="assets/generation_efficiency.png" width="90%"
-  alt="Mean number of attempts by spatial type and width of the time windows">
-</p>
-
 **Fleet size.** The fleet that the built-in heuristic needs:
 
 <p align="center">
@@ -270,18 +262,16 @@ largest allowed fleet cannot serve all requests within the limits:
   alt="Fleet size by instance size">
 </p>
 
-| Size | Mean requests (N) | Mean fleet, TIGHT | Mean fleet, LOOSE |
-|---|---|---|---|
-| XS | ~4 | 2.3 | 2.1 |
-| S | ~7 | 3.1 | 2.5 |
-| M | ~12 | 4.1 | 3.8 |
-| L | ~23 | 6.1 | 6.1 |
-| XL | ~42 | 9.5 | 9.3 |
-| XXL | ~70 | 12.3 | 13.3 |
+| Size | Instances | Mean requests | Vehicles, TIGHT | Vehicles, LOOSE |
+|---|---|---|---|---|
+| XS | 24 | 5 | 2.0 | 1.5 |
+| S | 24 | 6 | 2.5 | 2.1 |
+| M | 24 | 12 | 3.1 | 2.7 |
+| L | 16 | 22 | 4.0 | 3.3 |
+| XL | 8 | 40 | 5.3 | 4.8 |
+| XXL | 8 | 71 | 8.0 | 7.0 |
 
-Fleet size grows a little more slowly than the number of requests, since all of them fall
-into the same working day, and a denser day has fewer gaps. These are DARP instances,
-where the maximum delay of 15 min decides the fleet size.
+The scenario of 103 of these 104 instances was feasible at the first attempt.
 
 ## Related work
 
