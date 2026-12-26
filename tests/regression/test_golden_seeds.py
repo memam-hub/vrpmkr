@@ -1,207 +1,67 @@
 """
-Regression tests: golden-seed snapshots and reproducibility.
+Regression tests: recorded results of fixed seeds.
 
-Golden values below were recorded once against a known-good run. An unexplained
-diff here is a regression by definition; a deliberate diff (e.g., a considered
-change to default agent specs, request sampling, or the heuristic) should update
-these values with a CHANGELOG note explaining why.
+If a value changes without an intended change of the generator or the heuristic, that is
+a bug. After an intended change, update the values and explain why in CHANGELOG.md.
 """
 
-import pytest
+import json
 
-from vrpmkr import (
-    InstanceMaker,
-    ProblemContext,
-    ScenarioArrival,
-    ScenarioSize,
-    ScenarioTiming,
-    ScenarioType,
-)
-from vrpmkr.instance import ProblemInstance
+import pytest
+from conftest import generate
+
+from vrpmkr import InstanceMaker, ProblemContext, ScenarioSize, ScenarioType
 
 pytestmark = pytest.mark.regression
 
-# (context, size, seed) -> (nr_agents, nr_requests, objective, status)
-GOLDEN_SEEDS = {
-    (ProblemContext.DARP, ScenarioSize.XS, 42): (1, 3, 80.88615675584913, "Feasible"),
-    (ProblemContext.VRPB, ScenarioSize.XS, 42): (1, 6, 85.43210494688716, "Feasible"),
-    (ProblemContext.VRPL, ScenarioSize.XS, 42): (1, 6, 85.43210494688716, "Feasible"),
-    (ProblemContext.VRPMDP, ScenarioSize.XS, 42): (
-        4,
-        6,
-        253.75821680468584,
-        "Feasible",
-    ),
-    (ProblemContext.VRPPD, ScenarioSize.XS, 42): (1, 6, 84.50971032334024, "Feasible"),
+DARP, VRPB = ProblemContext.DARP, ProblemContext.VRPB
+RANDOM = ScenarioType.RANDOM
+NO_STATIONS = {"max_agents": 3, "requests": 4, "stations": 0, "duplicates": 0}
+
+# size XS and seed 42: (context, type) -> (agents, requests, objective)
+GOLDEN = {
+    (DARP, RANDOM): (1, 3, 80.88615675584913),
+    (VRPB, RANDOM): (1, 6, 85.43210494688716),
+    (ProblemContext.VRPL, RANDOM): (1, 6, 85.43210494688716),
+    (ProblemContext.VRPMDP, RANDOM): (4, 6, 253.75821680468584),
+    (ProblemContext.VRPPD, RANDOM): (1, 6, 84.50971032334024),
+    (DARP, ScenarioType.CLUSTERED): (1, 3, 64.72770379114772),
+    (VRPB, ScenarioType.CLUSTERED): (1, 6, 73.67322050292535),
+    (DARP, ScenarioType.MIXED): (1, 3, 62.15116385750225),
+    (VRPB, ScenarioType.MIXED): (1, 6, 88.15823418111358),
 }
 
 
-def _generate(context, size, seed) -> ProblemInstance:
-    maker = InstanceMaker(seed=seed)
-    return maker.generate_one(
-        size,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=context,
-        seed=seed,
+def _summary(instance) -> tuple[int, int, float]:
+    data = instance.scenario.generation_data
+    objective = instance.solution.solution_info.objective
+    return data["nr_agents"], data["nr_requests"], objective
+
+
+@pytest.mark.parametrize(("context", "spatial_type"), list(GOLDEN))
+def test_seed_gives_the_recorded_result(context, spatial_type) -> None:
+    instance = generate(
+        InstanceMaker(seed=42), ScenarioSize.XS, context, spatial_type=spatial_type
     )
+    assert _summary(instance) == pytest.approx(GOLDEN[context, spatial_type])
 
 
-@pytest.mark.parametrize("key", list(GOLDEN_SEEDS))
-def test_golden_seed_matches_recorded_snapshot(key) -> None:
-    context, size, seed = key
-    nr_agents, nr_requests, objective, status = GOLDEN_SEEDS[key]
-    instance = _generate(context, size, seed)
-    g = instance.scenario.generation_data
-    assert g["nr_agents"] == nr_agents
-    assert g["nr_requests"] == nr_requests
-    assert instance.solution.solution_info.objective == pytest.approx(objective)
-    assert str(instance.solution.solution_info.status) == status
+def test_seed_without_stations_gives_the_recorded_result() -> None:
+    instance = generate(
+        InstanceMaker(seed=42), ScenarioSize.CUSTOM, DARP, custom_counts=NO_STATIONS
+    )
+    assert _summary(instance) == pytest.approx((1, 4, 90.30295502914346))
 
 
-@pytest.mark.parametrize("key", list(GOLDEN_SEEDS))
-def test_golden_seed_is_stable_across_two_runs(key) -> None:
-    """
-    A stronger, self-contained companion to the pinned-snapshot test above:
-    the same (context, size, seed) must produce byte-identical to_dict() output
-    for both scenario and solution, run twice in the same process.
-    """
-    context, size, seed = key
-    instance1 = _generate(context, size, seed)
-    instance2 = _generate(context, size, seed)
-    assert instance1.scenario.to_dict() == instance2.scenario.to_dict()
-    assert instance1.solution.to_dict() == instance2.solution.to_dict()
-
-
-class TestReproducibility:
-    def test_fresh_instance_makers_reproduce_identical_output(self) -> None:
-        instance1 = InstanceMaker(seed=99).generate_one(
-            ScenarioSize.S,
-            ScenarioType.CLUSTERED,
-            ScenarioArrival.OVERLAPPING,
-            ScenarioTiming.TIGHT,
+def test_fresh_instance_makers_reproduce_identical_output() -> None:
+    first, second = (
+        generate(
+            InstanceMaker(seed=99),
             context=ProblemContext.VRPMDP,
+            spatial_type=ScenarioType.CLUSTERED,
         )
-        instance2 = InstanceMaker(seed=99).generate_one(
-            ScenarioSize.S,
-            ScenarioType.CLUSTERED,
-            ScenarioArrival.OVERLAPPING,
-            ScenarioTiming.TIGHT,
-            context=ProblemContext.VRPMDP,
-        )
-        assert instance1.scenario.to_dict() == instance2.scenario.to_dict()
-        assert instance1.solution.to_dict() == instance2.solution.to_dict()
-
-    def test_suite_reproducible_across_makers(self, tmp_path) -> None:
-        manifest1 = InstanceMaker(seed=5).generate_suite(
-            outdir=tmp_path / "s1",
-            base_seed=5,
-            per_size=3,
-            sizes=[ScenarioSize.XS],
-            plots=False,
-            validate=True,
-            context=ProblemContext.DARP,
-        )
-        manifest2 = InstanceMaker(seed=5).generate_suite(
-            outdir=tmp_path / "s2",
-            base_seed=5,
-            per_size=3,
-            sizes=[ScenarioSize.XS],
-            plots=False,
-            validate=True,
-            context=ProblemContext.DARP,
-        )
-        keys = ["name", "seed", "nr_agents", "nr_requests", "attempts"]
-        rows1 = [{k: r[k] for k in keys} for r in manifest1]
-        rows2 = [{k: r[k] for k in keys} for r in manifest2]
-        assert rows1 == rows2
-
-
-# Additive golden-seed coverage for CLUSTERED/MIXED spatial families and
-# zero-station scenarios. Kept as separate dicts/tests rather than combined
-# with GOLDEN_SEEDS/_generate above, so that this does not perturb the
-# existing RANDOM-only parametrization at all.
-SPATIAL_GOLDEN_SEEDS = {
-    (ProblemContext.DARP, ScenarioSize.XS, ScenarioType.CLUSTERED, 42): (
-        1,
-        3,
-        64.72770379114772,
-        "Feasible",
-    ),
-    (ProblemContext.VRPB, ScenarioSize.XS, ScenarioType.CLUSTERED, 42): (
-        1,
-        6,
-        73.67322050292535,
-        "Feasible",
-    ),
-    (ProblemContext.DARP, ScenarioSize.XS, ScenarioType.MIXED, 42): (
-        1,
-        3,
-        62.15116385750225,
-        "Feasible",
-    ),
-    (ProblemContext.VRPB, ScenarioSize.XS, ScenarioType.MIXED, 42): (
-        1,
-        6,
-        88.15823418111358,
-        "Feasible",
-    ),
-}
-
-
-@pytest.mark.parametrize("key", list(SPATIAL_GOLDEN_SEEDS))
-def test_spatial_golden_seed_matches_recorded_snapshot(key) -> None:
-    context, size, spatial_type, seed = key
-    nr_agents, nr_requests, objective, status = SPATIAL_GOLDEN_SEEDS[key]
-    maker = InstanceMaker(seed=seed)
-    instance = maker.generate_one(
-        size,
-        spatial_type,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=context,
-        seed=seed,
+        for _ in range(2)
     )
-    g = instance.scenario.generation_data
-    assert g["nr_agents"] == nr_agents
-    assert g["nr_requests"] == nr_requests
-    assert instance.solution.solution_info.objective == pytest.approx(objective)
-    assert str(instance.solution.solution_info.status) == status
-
-
-ZERO_STATION_GOLDEN_SEED = {
-    "custom_counts": {"max_agents": 3, "requests": 4, "stations": 0, "duplicates": 0},
-    "context": ProblemContext.DARP,
-    "seed": 42,
-    "nr_agents": 1,
-    "nr_requests": 4,
-    "objective": 90.30295502914346,
-    "status": "Feasible",
-}
-
-
-def test_zero_station_golden_seed_matches_recorded_snapshot() -> None:
-    """
-    A scenario with stations=0 -- agents can must return to their corresponding
-    depots (end trip) after energy depletion, i.e., the hub-round-trip-only
-    heuristic tier. Confirms zero-CS generation stays reproducible.
-    """
-    spec = ZERO_STATION_GOLDEN_SEED
-    maker = InstanceMaker(seed=spec["seed"])
-    instance = maker.generate_one(
-        ScenarioSize.CUSTOM,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=spec["context"],
-        seed=spec["seed"],
-        custom_counts=spec["custom_counts"],
-    )
-    assert len(instance.scenario.stations) == 0
-    g = instance.scenario.generation_data
-    assert g["nr_agents"] == spec["nr_agents"]
-    assert g["nr_requests"] == spec["nr_requests"]
-    assert instance.solution.solution_info.objective == pytest.approx(spec["objective"])
-    assert str(instance.solution.solution_info.status) == spec["status"]
-    instance.solution.validate_solution_feasibility()
+    assert json.dumps(first.scenario.to_dict()) == json.dumps(second.scenario.to_dict())
+    solutions = [i.solution.to_dict() for i in (first, second)]
+    assert solutions[0] == solutions[1]

@@ -52,6 +52,10 @@ def _skip_service(solution: ProblemSolution) -> None:
     journey.node(-1).t_dep -= shift
 
 
+def _arrive_too_early(solution: ProblemSolution) -> None:
+    _used_journey(solution).node(-1).t_arr -= 5.0
+
+
 def _hide_delay(solution: ProblemSolution) -> None:
     journey = _used_journey(solution)
     node = journey.node(1)
@@ -69,26 +73,48 @@ def _serve_another_request(solution: ProblemSolution) -> None:
     node.request_name = others[0]
 
 
+def _drain_battery(solution: ProblemSolution) -> None:
+    _used_journey(solution).node(1).soc_arr = -1.0
+
+
+def _overload(solution: ProblemSolution) -> None:
+    _used_journey(solution).node(-2).load_dep = 1.0e9
+
+
+def _exceed_shift(solution: ProblemSolution) -> None:
+    agent = solution.scenario.agents[_used_journey(solution)._agent_name]
+    agent.max_shift_h = 0.01
+
+
+def _add_unknown_agent(solution: ProblemSolution) -> None:
+    solution.agent_journeys["agent_99"] = _used_journey(solution)
+
+
 @pytest.mark.parametrize("kind", ["passenger", "freight"])
 @pytest.mark.parametrize(
-    "break_rule",
+    ("break_rule", "message"),
     [
-        _start_elsewhere,
-        _skip_depot,
-        _start_with_free_energy,
-        _skip_service,
-        _hide_delay,
-        _serve_another_request,
+        (_start_elsewhere, "starts at"),
+        (_skip_depot, "end at a depot"),
+        (_start_with_free_energy, "own SoC"),
+        (_skip_service, "before service ends"),
+        (_arrive_too_early, "arrival time mismatch"),
+        (_hide_delay, "too little delay"),
+        (_serve_another_request, "does not belong"),
+        (_drain_battery, "SoC below minimum"),
+        (_overload, "exceeds capacity"),
+        (_exceed_shift, "max_shift_h"),
+        (_add_unknown_agent, "unknown agent"),
     ],
 )
 def test_broken_rule_is_rejected(
-    break_rule: Callable[[ProblemSolution], None], kind: str, request
+    break_rule: Callable[[ProblemSolution], None], message: str, kind: str, request
 ) -> None:
     scenario: ProblemScenario = request.getfixturevalue(f"{kind}_scenario")
     solution = ConstructiveHeuristic().solve(scenario)
     solution.validate_solution_feasibility()
     break_rule(solution)
-    with pytest.raises(SolutionFeasibilityError):
+    with pytest.raises(SolutionFeasibilityError, match=message):
         solution.validate_solution_feasibility()
 
 

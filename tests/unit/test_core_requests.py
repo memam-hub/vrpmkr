@@ -1,4 +1,4 @@
-"""Unit tests for vrpmkr.core request classes."""
+"""Unit tests for the requests."""
 
 import pytest
 
@@ -7,138 +7,92 @@ from vrpmkr import BaseRequest, FreightRequest, PassengerRequest, RequestKind
 pytestmark = pytest.mark.unit
 
 
-class TestPassengerRequest:
-    def _make(self, **overrides) -> PassengerRequest:
-        defaults = dict(  # noqa: C408
-            pickup_location=(0.0, 0.0),
-            delivery_location=(1.0, 1.0),
-            pickup_node_idx=1,
-            delivery_node_idx=2,
-            load_psg=2,
-            tw_pickup_early=0.0,
-            tw_pickup_late=10.0,
-            tw_delivery_early=10.0,
-            tw_delivery_late=20.0,
-        )
-        defaults.update(overrides)
-        return PassengerRequest(**defaults)
+def _ride(**changes) -> PassengerRequest:
+    values = {
+        "pickup_location": (0.0, 0.0),
+        "delivery_location": (1.0, 1.0),
+        "pickup_node_idx": 1,
+        "delivery_node_idx": 2,
+        "load_psg": 2,
+        "tw_pickup_early": 0.0,
+        "tw_pickup_late": 10.0,
+        "tw_delivery_early": 10.0,
+        "tw_delivery_late": 20.0,
+    }
+    return PassengerRequest(**(values | changes))
 
-    def test_valid_construction(self) -> None:
-        r = self._make()
-        assert r.load_psg == 2
-        assert r.service_time == 1.0
-        assert r.peak_load == 2.0
 
-    @pytest.mark.parametrize(
-        "field,value",
-        [
-            ("load_psg", -1),
-            ("pickup_node_idx", -1),
-            ("service_time", -1.0),
-        ],
+def _stop(**changes) -> FreightRequest:
+    values = {
+        "location": (0.0, 0.0),
+        "node_idx": 1,
+        "load_pickup": 50.0,
+        "service_time_pickup": 3.0,
+        "tw_early": 0.0,
+        "tw_late": 50.0,
+    }
+    return FreightRequest(**(values | changes))
+
+
+def test_values_of_a_ride() -> None:
+    ride = _ride()
+    assert (ride.load_psg, ride.service_time, ride.peak_load) == (2, 1.0, 2.0)
+    assert PassengerRequest.make_name(3) == "request_3"
+
+
+@pytest.mark.parametrize(
+    ("pickup", "delivery", "kind", "net_load", "peak_load", "service_time"),
+    [
+        (50.0, 0.0, "is_pickup_only", 50.0, 50.0, 3.0),
+        (0.0, 40.0, "is_delivery_only", -40.0, 40.0, 2.0),
+        # an agent has to carry 30 kg here, although the load only changes by 10 kg
+        (30.0, 20.0, "is_mixed", 10.0, 30.0, 5.0),
+    ],
+)
+def test_values_of_a_freight_stop(
+    pickup, delivery, kind, net_load, peak_load, service_time
+) -> None:
+    stop = _stop(
+        load_pickup=pickup,
+        load_delivery=delivery,
+        service_time_pickup=3.0 if pickup else 0.0,
+        service_time_delivery=2.0 if delivery else 0.0,
     )
-    def test_negative_fields_raise(self, field, value) -> None:
-        with pytest.raises(ValueError):
-            self._make(**{field: value})
-
-    def test_tw_pickup_late_after_delivery_early_raises(self) -> None:
-        with pytest.raises(ValueError):
-            self._make(tw_pickup_late=15.0, tw_delivery_early=10.0)
-
-    def test_tw_delivery_early_after_late_raises(self) -> None:
-        with pytest.raises(ValueError):
-            self._make(tw_delivery_early=25.0, tw_delivery_late=20.0)
-
-    def test_to_dict_from_dict_round_trip(self) -> None:
-        r = self._make()
-        data = r.to_dict()
-        assert data["kind"] == RequestKind.PASSENGER
-        r2 = PassengerRequest.from_dict(data)
-        assert r2 == r
-
-    def test_base_request_dispatch(self) -> None:
-        r = self._make()
-        data = r.to_dict()
-        r2 = BaseRequest.from_dict(data)
-        assert isinstance(r2, PassengerRequest)
-        assert r2 == r
-
-    def test_make_name(self) -> None:
-        assert PassengerRequest.make_name(3) == "request_3"
+    kinds = ("is_pickup_only", "is_delivery_only", "is_mixed")
+    assert [name for name in kinds if getattr(stop, name)] == [kind]
+    assert stop.net_load_delta == net_load
+    assert stop.peak_load == peak_load
+    assert stop.service_time == service_time
 
 
-class TestFreightRequest:
-    def _make(self, **overrides) -> FreightRequest:
-        defaults = dict(  # noqa: C408
-            location=(0.0, 0.0),
-            node_idx=1,
-            load_pickup=50.0,
-            service_time_pickup=3.0,
-            tw_early=0.0,
-            tw_late=50.0,
-        )
-        defaults.update(overrides)
-        return FreightRequest(**defaults)
+@pytest.mark.parametrize(
+    ("make", "changes"),
+    [
+        (_ride, {"load_psg": -1}),
+        (_ride, {"pickup_node_idx": -1}),
+        (_ride, {"service_time": -1.0}),
+        (_ride, {"tw_pickup_late": 15.0}),  # after the start of the delivery window
+        (_ride, {"tw_delivery_early": 25.0}),
+        (_stop, {"load_pickup": 0.0}),  # neither a pickup nor a delivery
+        (_stop, {"load_pickup": -10.0}),
+        (_stop, {"tw_early": 100.0}),
+    ],
+)
+def test_invalid_values_raise(make, changes) -> None:
+    with pytest.raises(ValueError):
+        make(**changes)
 
-    def test_valid_pickup_only_construction(self) -> None:
-        r = self._make()
-        assert r.is_pickup_only
-        assert not r.is_delivery_only
-        assert not r.is_mixed
-        assert r.net_load_delta == 50.0
-        assert r.service_time == 3.0
-        assert r.peak_load == 50.0
 
-    def test_valid_delivery_only_construction(self) -> None:
-        r = self._make(
-            load_pickup=0.0,
-            load_delivery=40.0,
-            service_time_pickup=0.0,
-            service_time_delivery=4.0,
-        )
-        assert r.is_delivery_only
-        assert not r.is_pickup_only
-        assert r.net_load_delta == -40.0
-        assert r.peak_load == 40.0
-
-    def test_mixed_construction(self) -> None:
-        r = self._make(
-            load_pickup=30.0,
-            load_delivery=20.0,
-            service_time_delivery=2.0,
-            service_time_pickup=3.0,
-        )
-        assert r.is_mixed
-        assert not r.is_pickup_only
-        assert not r.is_delivery_only
-        assert r.net_load_delta == 10.0
-        assert r.service_time == 5.0
-        # peak_load is the larger of the two, not the net: an agent must be
-        # carrying at least 30kg to deliver it, even though the net effect
-        # of this stop is only +10kg
-        assert r.peak_load == 30.0
-
-    def test_zero_pickup_and_delivery_raises(self) -> None:
-        with pytest.raises(ValueError):
-            self._make(load_pickup=0.0)
-
-    def test_negative_load_raises(self) -> None:
-        with pytest.raises(ValueError):
-            self._make(load_pickup=-10.0)
-
-    def test_tw_early_after_late_raises(self) -> None:
-        with pytest.raises(ValueError):
-            self._make(tw_early=100.0, tw_late=50.0)
-
-    def test_to_dict_from_dict_round_trip(self) -> None:
-        r = self._make(load_pickup=30.0, load_delivery=20.0)
-        data = r.to_dict()
-        assert data["kind"] == RequestKind.FREIGHT
-        r2 = FreightRequest.from_dict(data)
-        assert r2 == r
-
-    def test_base_request_dispatch(self) -> None:
-        r = self._make()
-        r2 = BaseRequest.from_dict(r.to_dict())
-        assert isinstance(r2, FreightRequest)
-        assert r2 == r
+@pytest.mark.parametrize(
+    ("request_", "kind"),
+    [
+        (_ride(), RequestKind.PASSENGER),
+        (_stop(load_delivery=20.0), RequestKind.FREIGHT),
+    ],
+    ids=["ride", "stop"],
+)
+def test_dict_round_trip(request_, kind) -> None:
+    data = request_.to_dict()
+    assert data["kind"] == kind
+    for request_class in (type(request_), BaseRequest):
+        assert request_class.from_dict(data) == request_

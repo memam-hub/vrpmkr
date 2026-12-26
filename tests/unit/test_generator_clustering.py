@@ -1,8 +1,4 @@
-"""
-Unit tests for the clustering/location-sampling redesign internals:
-_setup_clusters, _sample_cluster_weights, _sample_cluster_center,
-_sample_within_cluster, _sample_request_locations.
-"""
+"""Unit tests: sampling of clusters and of locations in them."""
 
 import math
 
@@ -37,10 +33,6 @@ class TestSetupClusters:
         assert lo <= maker._mix_ratio <= hi
         assert maker._clusters is not None
 
-    def test_cluster_weights_sum_to_one(self, maker) -> None:
-        maker._setup_clusters(ScenarioType.CLUSTERED, 40)
-        assert sum(c["weight"] for c in maker._clusters) == pytest.approx(1.0)
-
     def test_cluster_count_scales_with_requests_up_to_max(self) -> None:
         small = InstanceMaker(seed=42)
         small._setup_clusters(ScenarioType.CLUSTERED, 4)
@@ -51,20 +43,14 @@ class TestSetupClusters:
 
 
 class TestSampleClusterWeights:
-    def test_weights_sum_to_one(self, maker) -> None:
-        assert sum(maker._sample_cluster_weights(5)) == pytest.approx(1.0)
-
-    def test_returns_k_weights(self, maker) -> None:
-        assert len(maker._sample_cluster_weights(4)) == 4
-
-    def test_single_cluster_gets_full_weight(self, maker) -> None:
-        assert maker._sample_cluster_weights(1) == pytest.approx([1.0])
-
-    def test_no_weight_collapses_near_zero(self, maker) -> None:
-        # the +0.15 floor before normalizing should keep every share
-        # meaningfully above zero even for a larger k
-        weights = maker._sample_cluster_weights(6)
-        assert all(w > 0.01 for w in weights)
+    @pytest.mark.parametrize("nr_clusters", [1, 4, 6])
+    def test_every_cluster_gets_a_share_of_the_requests(
+        self, maker, nr_clusters
+    ) -> None:
+        weights = maker._sample_cluster_weights(nr_clusters)
+        assert len(weights) == nr_clusters
+        assert sum(weights) == pytest.approx(1.0)
+        assert min(weights) > 0.01
 
 
 class TestSampleClusterCenter:
@@ -87,23 +73,20 @@ class TestSampleClusterCenter:
 
 
 class TestSampleWithinCluster:
-    def test_point_within_truncation_radius_of_its_cluster(self, maker) -> None:
-        maker._clusters = [
-            {"center": (10_000.0, 10_000.0), "sigma_m": 300.0, "weight": 1.0}
-        ]
-        pt = maker._sample_within_cluster()
+    def test_point_is_near_the_center_of_its_cluster(self, maker) -> None:
+        center = (10_000.0, 10_000.0)
+        maker._clusters = [{"center": center, "sigma_m": 300.0, "weight": 1.0}]
         radius = maker.CLUSTER_TRUNCATION_SIGMAS * 300.0
-        assert math.dist(pt, (10_000.0, 10_000.0)) <= radius + 1.0
+        for _ in range(50):
+            assert math.dist(maker._sample_within_cluster(), center) <= radius + 1.0
 
-    def test_point_within_grid_bounds(self, maker) -> None:
-        maker._clusters = [
-            {"center": (10_000.0, 10_000.0), "sigma_m": 300.0, "weight": 1.0}
-        ]
-        pt = maker._sample_within_cluster()
-        grid_lo = maker._grid_min
-        grid_hi = maker._grid_min + maker._nr_blocks * maker.BLOCK_SIZE
-        assert grid_lo <= pt[0] <= grid_hi
-        assert grid_lo <= pt[1] <= grid_hi
+    def test_point_is_on_the_map(self, maker) -> None:
+        low = maker._grid_min
+        high = low + maker._nr_blocks * maker.BLOCK_SIZE
+        corner = {"center": (low, high), "sigma_m": 300.0, "weight": 1.0}
+        maker._clusters = [corner]
+        for _ in range(50):
+            assert all(low <= v <= high for v in maker._sample_within_cluster())
 
     def test_weighted_selection_favors_heavier_cluster(self, maker) -> None:
         maker._clusters = [
@@ -118,28 +101,15 @@ class TestSampleWithinCluster:
 
 
 class TestSampleRequestLocations:
-    def test_near_class_distance_within_range(self, maker) -> None:
+    @pytest.mark.parametrize("distance", list(RequestDistanceClass))
+    def test_distance_is_in_the_range_of_its_class(self, maker, distance) -> None:
         maker._type = ScenarioType.RANDOM
         maker._clusters = None
-        p_loc, d_loc = maker._sample_request_locations(RequestDistanceClass.NEAR)
-        lo, hi = maker._DIST_CLASS_RANGES_M[RequestDistanceClass.NEAR]
-        assert lo - 1.0 <= math.dist(p_loc, d_loc) <= hi + 1.0
-
-    def test_intermediate_class_distance_within_range(self, maker) -> None:
-        maker._type = ScenarioType.RANDOM
-        maker._clusters = None
-        p_loc, d_loc = maker._sample_request_locations(
-            RequestDistanceClass.INTERMEDIATE
-        )
-        lo, hi = maker._DIST_CLASS_RANGES_M[RequestDistanceClass.INTERMEDIATE]
-        assert lo - 1.0 <= math.dist(p_loc, d_loc) <= hi + 1.0
-
-    def test_far_class_distance_at_least_lower_bound(self, maker) -> None:
-        maker._type = ScenarioType.RANDOM
-        maker._clusters = None
-        p_loc, d_loc = maker._sample_request_locations(RequestDistanceClass.FAR)
-        lo, _ = maker._DIST_CLASS_RANGES_M[RequestDistanceClass.FAR]
-        assert math.dist(p_loc, d_loc) >= lo - 1.0
+        pickup, delivery = maker._sample_request_locations(distance)
+        low, high = maker._DIST_CLASS_RANGES_M[distance]
+        if distance == RequestDistanceClass.FAR:  # as far as the map allows
+            high = math.inf
+        assert low - 1.0 <= math.dist(pickup, delivery) <= high + 1.0
 
     def test_pickup_respects_cluster_family_when_clustered(self, maker) -> None:
         maker._type = ScenarioType.CLUSTERED

@@ -1,139 +1,79 @@
-"""
-Integration tests: plotting smoke tests.
-Only assert that plotting runs without raising and produces a non-empty file --
-see TESTING_PLAN.md Sec.4.2.5. Also covers three plotting bugs found during
-development for freight/mixed-fleet contexts (legend label, y-axis tick count,
-soc_min line handling).
-"""
+"""Integration tests: all plots can be drawn. What they look like is only checked by eye."""
 
+import matplotlib.pyplot as plt
 import pytest
+from conftest import ORIGIN, generate
 
-from vrpmkr import (
-    FreightAgent,
-    ProblemContext,
-    ScenarioArrival,
-    ScenarioSize,
-    ScenarioTiming,
-    ScenarioType,
-)
+from vrpmkr import FreightAgent, ProblemContext, ProblemInstance, ScenarioType
 
 pytestmark = pytest.mark.integration
 
 
-def _assert_saved(path) -> None:
-    assert path.exists()
-    assert path.stat().st_size > 0
+@pytest.fixture
+def axes(monkeypatch):
+    """Return the axes that a plotting function draws, before it closes the figure."""
+
+    def _axes(plot) -> plt.Axes:
+        with monkeypatch.context() as patch:
+            patch.setattr(plt, "close", lambda *args: None)
+            plot(legend=True, show=False, outfile="")
+        figure = plt.gcf()
+        plt.close(figure)
+        return figure.axes[0]
+
+    return _axes
 
 
 @pytest.mark.parametrize("context", list(ProblemContext))
 def test_all_plots_run_for_every_context(maker, tmp_path, context) -> None:
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=context,
+    instance = generate(maker, context=context)
+    solution = instance.solution
+    for plot in (
+        instance.scenario.plot_network,
+        solution.plot_routes,
+        solution.plot_timing,
+        solution.plot_soc,
+        solution.plot_load,
+    ):
+        path = tmp_path / f"{plot.__name__}.png"
+        plot(show=False, outfile=str(path))
+        assert path.stat().st_size > 0
+
+
+@pytest.mark.parametrize(
+    ("context", "expected"),
+    [
+        (ProblemContext.DARP, {"Pickup TW", "Delivery TW"}),
+        (ProblemContext.VRPMDP, {"Freight-stop TW"}),
+    ],
+)
+def test_legend_names_the_time_windows(maker, axes, context, expected) -> None:
+    solution = generate(maker, context=context).solution
+    legend = axes(solution.plot_timing).get_legend()
+    labels = {text.get_text() for text in legend.get_texts()}
+    assert {label for label in labels if label.endswith("TW")} == expected
+
+
+def test_loads_in_kg_do_not_get_one_tick_each(maker, axes) -> None:
+    solution = generate(maker, context=ProblemContext.VRPB).solution
+    assert len(axes(solution.plot_load).get_yticks()) <= 12
+
+
+def test_agents_can_differ_in_their_minimum_charge(maker, axes) -> None:
+    pool = [
+        (FreightAgent(**ORIGIN, soc_min=0.2), "depot_1"),
+        (FreightAgent(**ORIGIN, soc_min=0.35), "depot_2"),
+    ]
+    instance: ProblemInstance = generate(
+        maker, context=ProblemContext.VRPB, nr_depots=2, agent_pool=pool
     )
-    net_path = tmp_path / f"{context.value}_network.png"
-    routes_path = tmp_path / f"{context.value}_routes.png"
-    timing_path = tmp_path / f"{context.value}_timing.png"
-    soc_path = tmp_path / f"{context.value}_soc.png"
-    load_path = tmp_path / f"{context.value}_load.png"
-
-    instance.scenario.plot_network(show=False, outfile=str(net_path))
-    instance.solution.plot_routes(show=False, outfile=str(routes_path))
-    instance.solution.plot_timing(legend=True, show=False, outfile=str(timing_path))
-    instance.solution.plot_soc(legend=True, show=False, outfile=str(soc_path))
-    instance.solution.plot_load(legend=True, show=False, outfile=str(load_path))
-
-    for path in (net_path, routes_path, timing_path, soc_path, load_path):
-        _assert_saved(path)
+    axes(instance.solution.plot_soc)
 
 
-def test_plot_timing_legend_says_stop_tw_for_freight(maker, monkeypatch) -> None:
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.VRPMDP,
-    )
-    import matplotlib.pyplot as plt
-
-    monkeypatch.setattr(plt, "close", lambda *a, **k: None)
-    instance.solution.plot_timing(legend=True, show=False, outfile="")
-    fig = plt.gcf()
-    ax = fig.axes[0]
-    labels = [t.get_text() for t in ax.get_legend().get_texts()]
-    assert "Freight-stop TW" in labels
-    assert "Pickup TW" not in labels
-    assert "Delivery TW" not in labels
-    plt.close(fig)
-
-
-def test_plot_load_y_tick_count_is_bounded_for_freight_kg_loads(maker, monkeypatch):
-    """
-    Regression guard: plot_load used to set one y-tick per integer unit, which
-    is fine for <=8 passengers but produced ~1200 ticks for kg-scale freight
-    loads.
-    """
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.VRPB,
-    )
-    import matplotlib.pyplot as plt
-
-    monkeypatch.setattr(plt, "close", lambda *a, **k: None)
-    instance.solution.plot_load(legend=True, show=False, outfile="")
-    fig = plt.gcf()
-    ax = fig.axes[0]
-    assert len(ax.get_yticks()) <= 12
-    plt.close(fig)
-
-
-def test_plot_soc_does_not_raise_with_mixed_fleet_soc_min(maker) -> None:
-    """
-    Regression guard: plot_soc used to unpack a set of soc_min values
-    positionally into axhline(*soc_min, ...), which broke for a mixed fleet with
-    differing soc_min per agent.
-    """
-    van = FreightAgent(location=(0.0, 0.0), node_idx=0, soc_min=0.2)
-    truck = FreightAgent(location=(0.0, 0.0), node_idx=0, soc_min=0.35)
-    pool = [(van, "depot_1"), (truck, "depot_2")]
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.VRPB,
-        nr_depots=2,
-        agent_pool=pool,
-    )
-    instance.solution.plot_soc(legend=True, show=False, outfile="")  # must not raise
-
-
-def test_plot_cluster_diagnostic(maker) -> None:
-    """
-    Smoke test: _plot_cluster_diagnostic must run without raising -- it's a manual/interactive diagnostic tool (see its own
-    docstring), so this is the only automated coverage it gets.
-    """
-    from vrpmkr.generator import ScenarioType
-
+@pytest.mark.parametrize("spatial_type", [ScenarioType.CLUSTERED, ScenarioType.MIXED])
+def test_clusters_can_be_plotted(maker, spatial_type) -> None:
     maker._plot_cluster_diagnostic(
-        type=ScenarioType.CLUSTERED,
-        nr_requests=15,
-        nr_depots=1,
-        nr_samples=2,
-        nr_draws=50,
-        base_seed=1,
-        show=False,
-        outfile="",
-    )
-    maker._plot_cluster_diagnostic(
-        type=ScenarioType.MIXED,
+        type=spatial_type,
         nr_requests=15,
         nr_depots=1,
         nr_samples=2,

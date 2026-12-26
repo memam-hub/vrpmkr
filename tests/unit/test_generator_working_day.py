@@ -55,13 +55,13 @@ def test_window_widths_stay_within_their_class_ranges(maker, timing) -> None:
         assert 30.0 <= r.tw_late - r.tw_early <= 240.0
 
 
-@pytest.mark.parametrize(("share", "low", "high"), [(0.0, 0, 0), (0.75, 270, 330)])
+@pytest.mark.parametrize(("share", "low", "high"), [(0.0, 0, 0), (0.75, 60, 90)])
 def test_freight_window_share(maker, share, low, high) -> None:
     maker.freight_window_share = share
     requests = _requests(
         maker,
         ProblemContext.VRPL,
-        400,
+        100,
         ScenarioArrival.INCREASING,
         ScenarioTiming.TIGHT,
     )

@@ -1,26 +1,37 @@
-"""Unit tests for vrpmkr.network.NodeName and Network."""
+"""Unit tests for the nodes and trips of a Network."""
 
 import math
 
 import pytest
+from conftest import ORIGIN, make_scenario
 
 from vrpmkr import (
+    BaseAgent,
     ChargingStation,
-    DepotNode,
+    DrivingCycle,
     FreightAgent,
     FreightRequest,
-    PassengerAgent,
-    PassengerRequest,
+    Network,
+    NodeType,
+    ProblemContext,
 )
-from vrpmkr.driving_cycles import DrivingCycle
-from vrpmkr.network import Network, NodeName, NodeType
+from vrpmkr.network import NodeName
 
 pytestmark = pytest.mark.unit
 
 
-class TestNodeName:
+def _network(agents: list[BaseAgent], cycle: DrivingCycle | None = None) -> Network:
+    """One stop at 5 km from the depot, and one station."""
+    stop = FreightRequest(location=(3_000.0, 4_000.0), node_idx=0, load_pickup=10.0)
+    station = ChargingStation(location=(500.0, 500.0), node_idx=0)
+    return make_scenario(
+        ProblemContext.VRPB, agents, [stop], [station], driving_cycle=cycle
+    ).network
+
+
+class TestNames:
     @pytest.mark.parametrize(
-        "maker,prefix",
+        ("make", "prefix"),
         [
             (NodeName.make_initial_name, "a"),
             (NodeName.make_pickup_name, "p"),
@@ -29,233 +40,82 @@ class TestNodeName:
             (NodeName.make_final_name, "h"),
         ],
     )
-    def test_name_prefix_and_index_round_trip(self, maker, prefix) -> None:
-        for idx in [1, 2, 42]:
-            name = maker(idx)
-            assert name == f"{prefix}_{idx}"
-            assert NodeName.index(name) == idx
+    def test_name_consists_of_prefix_and_index(self, make, prefix) -> None:
+        assert make(42) == f"{prefix}_42"
+        assert NodeName.index(make(42)) == 42
 
-    def test_make_request_names_returns_pickup_and_delivery(self) -> None:
-        p_name, d_name = NodeName.make_request_names(7)
-        assert p_name == "p_7"
-        assert d_name == "d_7"
+    def test_ride_has_two_names(self) -> None:
+        assert NodeName.make_request_names(7) == ("p_7", "d_7")
 
 
-class TestNetworkFromData:
-    def _build(self) -> tuple[dict[str, DepotNode], dict[str, ChargingStation]]:
-        depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
-        stations = {"station_1": ChargingStation(location=(5.0, 5.0), node_idx=0)}
-        return depots, stations
+class TestNodes:
+    def test_ride_has_two_nodes_in_order(self, passenger_scenario) -> None:
+        network = passenger_scenario.network
+        pickup, delivery = network.pickup_delivery_nodes("request_1")
+        assert (pickup.type, delivery.type) == (NodeType.pickup, NodeType.delivery)
+        request = passenger_scenario.passenger_request("request_1")
+        assert request.pickup_node_idx == pickup.index
+        assert request.delivery_node_idx == delivery.index
 
-    def test_passenger_requests_produce_two_nodes_each(self) -> None:
-        agents = {
-            "agent_1": PassengerAgent(
-                location=(0.0, 0.0), node_idx=0, depot_name="depot_1"
-            )
-        }
-        requests = {
-            "request_1": PassengerRequest(
-                pickup_location=(1.0, 1.0),
-                delivery_location=(2.0, 2.0),
-                pickup_node_idx=0,
-                delivery_node_idx=0,
-                load_psg=1,
-            )
-        }
-        depots, stations = self._build()
-        net = Network.from_data(
-            agents,
-            requests,
-            stations,
-            depots,
-            nr_duplicates=0,
-            driving_cycle=DrivingCycle.wltc(),
-        )
-        r_nodes = net.node_by_creator["request_1"]
-        assert isinstance(r_nodes, list)
-        assert {n.type for n in r_nodes} == {NodeType.pickup, NodeType.delivery}
-        assert (
-            requests["request_1"].pickup_node_idx
-            != requests["request_1"].delivery_node_idx
-        )
+    def test_others_have_one_node(self, freight_scenario) -> None:
+        network = freight_scenario.network
+        assert network.single_node("depot_1").type == NodeType.final
+        assert network.single_node("agent_1").type == NodeType.initial
+        stop = network.single_node("request_1")
+        assert stop.type == NodeType.freight
+        assert freight_scenario.freight_request("request_1").node_idx == stop.index
 
-    def test_freight_requests_produce_one_node_each(self) -> None:
-        agents = {
-            "agent_1": FreightAgent(
-                location=(0.0, 0.0), node_idx=0, depot_name="depot_1"
-            )
-        }
-        requests = {
-            "request_1": FreightRequest(
-                location=(1.0, 1.0),
-                node_idx=0,
-                load_pickup=10.0,
-            )
-        }
-        depots, stations = self._build()
-        net = Network.from_data(
-            agents,
-            requests,
-            stations,
-            depots,
-            nr_duplicates=0,
-            driving_cycle=DrivingCycle.wltc(),
-        )
-        r_node = net.node_by_creator["request_1"]
-        assert not isinstance(r_node, list)
-        assert r_node.type == NodeType.freight
-        assert requests["request_1"].node_idx == r_node.index
-
-    def test_distance_and_time_match_direct_computation(self) -> None:
-        agents = {
-            "agent_1": FreightAgent(
-                location=(0.0, 0.0), node_idx=0, depot_name="depot_1"
-            )
-        }
-        requests = {
-            "request_1": FreightRequest(
-                location=(3000.0, 4000.0),
-                node_idx=0,
-                load_pickup=10.0,
-            )
-        }
-        depots, stations = self._build()
-        driving_cycle = DrivingCycle.constant(10.0)
-        net = Network.from_data(
-            agents,
-            requests,
-            stations,
-            depots,
-            nr_duplicates=0,
-            driving_cycle=driving_cycle,
-        )
-        depot_node = net.node_by_creator["depot_1"]
-        stop_node = net.node_by_creator["request_1"]
-        expected_dist = math.dist(depot_node.location, stop_node.location)
-        assert net.dist(depot_node.name, stop_node.name) == pytest.approx(expected_dist)
-        expected_time = driving_cycle.time_from_dist(expected_dist)
-        assert net.time(depot_node.name, stop_node.name) == pytest.approx(expected_time)
-
-    def test_to_dict_from_dict_round_trip(self) -> None:
-        agents = {
-            "agent_1": FreightAgent(
-                location=(0.0, 0.0), node_idx=0, depot_name="depot_1"
-            )
-        }
-        requests = {
-            "request_1": FreightRequest(
-                location=(1.0, 1.0),
-                node_idx=0,
-                load_pickup=10.0,
-            )
-        }
-        depots, stations = self._build()
-        net = Network.from_data(
-            agents,
-            requests,
-            stations,
-            depots,
-            nr_duplicates=0,
-            driving_cycle=DrivingCycle.wltc(),
-        )
-        net2 = Network.from_dict(net.to_dict())
-        assert net2.dist("a_1", "s_1") == pytest.approx(net.dist("a_1", "s_1"))
-        assert net2.time("a_1", "s_1") == pytest.approx(net.time("a_1", "s_1"))
+    def test_lookups_check_the_kind(self, passenger_scenario, freight_scenario) -> None:
+        for lookup in (
+            passenger_scenario.network.single_node,
+            passenger_scenario.freight_request,
+            freight_scenario.network.pickup_delivery_nodes,
+            freight_scenario.passenger_request,
+        ):
+            with pytest.raises(TypeError):
+                lookup("request_1")
 
 
-class TestPerAgentDrivingCycleOverride:
-    """The per-agent driving-cycle override mechanism: an agent whose own
-    driving_cycle differs from the network's nominal one gets its own
-    precomputed segments/times; agents with no override (or one identical
-    to nominal) fall through to the shared nominal table; agents sharing an
-    identical override cycle *value* share one precomputed table."""
+class TestTrips:
+    def test_distance_and_time_match_a_calculation_by_hand(self) -> None:
+        cycle = DrivingCycle.constant(10.0)
+        network = _network([FreightAgent(**ORIGIN)], cycle)
+        assert network.dist("a_1", "s_1") == pytest.approx(math.hypot(3_000, 4_000))
+        assert network.time("a_1", "s_1") == pytest.approx(5_000.0 / 10.0 / 60.0)
 
-    def _network(self, agents, driving_cycle=None) -> Network:
-        depots = {"depot_1": DepotNode(location=(0.0, 0.0), node_idx=0)}
-        requests = {
-            "request_1": FreightRequest(
-                location=(5_000.0, 0.0), node_idx=0, load_pickup=10.0
-            )
-        }
-        stations = {}
-        return Network.from_data(
-            agents,
-            requests,
-            stations,
-            depots,
-            nr_duplicates=0,
-            driving_cycle=driving_cycle or DrivingCycle.wltc(),
-        )
+    def test_dict_round_trip(self) -> None:
+        network = _network([FreightAgent(**ORIGIN)])
+        loaded = Network.from_dict(network.to_dict())
+        for trip in (("a_1", "s_1"), ("s_1", "h_1")):
+            assert loaded.dist(*trip) == pytest.approx(network.dist(*trip))
+            assert loaded.time(*trip) == pytest.approx(network.time(*trip))
 
-    def test_agent_with_no_override_uses_nominal(self) -> None:
-        agent = PassengerAgent(location=(0.0, 0.0), node_idx=0, depot_name="depot_1")
-        assert agent.driving_cycle is None
-        net = self._network({"agent_1": agent})
-        a_node, s_node = (
-            net.node_by_creator["agent_1"],
-            net.node_by_creator["request_1"],
-        )
-        assert net.time(a_node.name, s_node.name, "agent_1") == pytest.approx(
-            net.time(a_node.name, s_node.name)
-        )
+    def test_agent_uses_its_own_cycle_if_it_has_one(self) -> None:
+        agents = [
+            FreightAgent(**ORIGIN),
+            FreightAgent(**ORIGIN, driving_cycle=DrivingCycle.constant(20.0)),
+        ]
+        network = _network(agents, DrivingCycle.constant(5.0))
+        nominal = network.time("a_1", "s_1")
+        assert network.time("a_1", "s_1", "agent_1") == pytest.approx(nominal)
+        assert network.time("a_1", "s_1", "agent_2") == pytest.approx(nominal / 4.0)
 
-    def test_agent_with_a_real_override_gets_different_time(self) -> None:
-        fast_cycle = DrivingCycle.constant(20.0)
-        agent = FreightAgent(
-            location=(0.0, 0.0),
-            node_idx=0,
-            depot_name="depot_1",
-            driving_cycle=fast_cycle,
-        )
-        net = self._network(
-            {"agent_1": agent}, driving_cycle=DrivingCycle.constant(5.0)
-        )
-        a_node, s_node = (
-            net.node_by_creator["agent_1"],
-            net.node_by_creator["request_1"],
-        )
-        nominal_time = net.time(a_node.name, s_node.name)
-        agent_time = net.time(a_node.name, s_node.name, "agent_1")
-        assert agent_time < nominal_time  # faster cycle -> shorter time
-        assert agent_time == pytest.approx(fast_cycle.time_from_dist(5_000.0))
 
-    def test_agent_matching_nominal_value_is_not_treated_as_an_override(self) -> None:
-        # a distinct DrivingCycle *instance*, but value-equal to nominal
-        matching = DrivingCycle.from_dict(DrivingCycle.wltc().to_dict())
-        agent = FreightAgent(
-            location=(0.0, 0.0),
-            node_idx=0,
-            depot_name="depot_1",
-            driving_cycle=matching,
-        )
-        nominal = PassengerAgent(location=(0.0, 0.0), node_idx=0, depot_name="depot_1")
-        agents = {"agent_1": agent, "agent_2": nominal}
-        net = self._network(agents, driving_cycle=DrivingCycle.wltc())
-        assert net.agents_by_trips(agents) == [["agent_1", "agent_2"]]
+class TestAgentsShareTheirTrips:
+    """Agents that drive alike use one table, whatever object their cycle is."""
 
-    def test_agents_sharing_an_override_cycle_share_one_table(self) -> None:
-        cycle = DrivingCycle.constant(15.0)
-        agent_1 = FreightAgent(
-            location=(0.0, 0.0), node_idx=0, depot_name="depot_1", driving_cycle=cycle
-        )
-        agent_2 = FreightAgent(
-            location=(0.0, 0.0),
-            node_idx=0,
-            depot_name="depot_1",
-            driving_cycle=DrivingCycle.constant(15.0),  # equal value, distinct object
-        )
-        agents = {"agent_1": agent_1, "agent_2": agent_2}
-        net = self._network(agents)
-        assert net.agents_by_trips(agents) == [["agent_1", "agent_2"]]
-
-    def test_default_freight_agent_pool_shares_one_table_not_one_per_agent(
-        self,
-    ) -> None:
-        agents = {
-            f"agent_{i}": FreightAgent(
-                location=(0.0, 0.0), node_idx=0, depot_name="depot_1"
-            )
-            for i in range(1, 21)
-        }
-        net = self._network(agents, driving_cycle=DrivingCycle.wltc())
-        assert net.agents_by_trips(agents) == [list(agents)]
+    @pytest.mark.parametrize(
+        ("own", "nominal"),
+        [
+            ([None] * 20, DrivingCycle.wltc()),
+            ([None, DrivingCycle.wltc()], DrivingCycle.wltc()),
+            ([DrivingCycle.constant(15.0)] * 2, DrivingCycle.wltc()),
+        ],
+        ids=["no own cycle", "same as nominal", "same own cycle"],
+    )
+    def test_equal_cycles_share_one_table(self, own, nominal) -> None:
+        cycles = [c and DrivingCycle.from_dict(c.to_dict()) for c in own]
+        agents = [FreightAgent(**ORIGIN, driving_cycle=cycle) for cycle in cycles]
+        network = _network(agents, nominal)
+        by_name = {f"agent_{i}": a for i, a in enumerate(agents, start=1)}
+        assert network.agents_by_trips(by_name) == [list(by_name)]

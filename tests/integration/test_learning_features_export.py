@@ -1,85 +1,36 @@
-"""Integration tests: to_learning_features() output shape and value ranges."""
+"""Integration tests: export for learning algorithms."""
 
 import pytest
+from conftest import generate
 
-from vrpmkr import (
-    ProblemContext,
-    ScenarioArrival,
-    ScenarioSize,
-    ScenarioTiming,
-    ScenarioType,
-)
+from vrpmkr import ProblemContext
 
 pytestmark = pytest.mark.integration
 
-NORM_TOLERANCE = 1.10  # normalized values should stay within roughly [0, ~1.05]
 
-
-def test_passenger_feature_rows_have_expected_shape(maker) -> None:
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.DARP,
-    )
-    features = instance.scenario.to_learning_features()
-    assert len(features["requests"]) == len(instance.scenario.requests)
-    for row in features["requests"]:
-        assert set(row) == {
-            "name",
-            "pickup_xy",
-            "delivery_xy",
-            "load",
-            "tw_pickup",
-            "tw_delivery",
-        }
-        assert -NORM_TOLERANCE <= row["load"] <= NORM_TOLERANCE
-        for value in (
-            *row["pickup_xy"],
-            *row["delivery_xy"],
-            *row["tw_pickup"],
-            *row["tw_delivery"],
-        ):
-            assert -NORM_TOLERANCE <= value <= NORM_TOLERANCE
-
-
-def test_freight_feature_rows_have_expected_shape(maker) -> None:
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.VRPMDP,
-    )
-    features = instance.scenario.to_learning_features()
-    assert len(features["requests"]) == len(instance.scenario.requests)
-    for row in features["requests"]:
-        assert set(row) == {
-            "name",
-            "stop_xy",
-            "load_pickup",
-            "load_delivery",
-            "tw",
-        }
-        for value in (
-            *row["stop_xy"],
-            row["load_pickup"],
-            row["load_delivery"],
-            *row["tw"],
-        ):
-            assert -NORM_TOLERANCE <= value <= NORM_TOLERANCE
+@pytest.mark.parametrize(
+    ("context", "columns"),
+    [
+        (
+            ProblemContext.DARP,
+            {"pickup_xy", "delivery_xy", "load", "tw_pickup", "tw_delivery"},
+        ),
+        (ProblemContext.VRPMDP, {"stop_xy", "load_pickup", "load_delivery", "tw"}),
+    ],
+)
+def test_requests_are_normalized(maker, context, columns) -> None:
+    scenario = generate(maker, context=context).scenario
+    rows = scenario.to_learning_features()["requests"]
+    assert [row.pop("name") for row in rows] == list(scenario.requests)
+    for row in rows:
+        assert set(row) == columns
+        for value in row.values():
+            for number in value if isinstance(value, (list, tuple)) else [value]:
+                assert -1.1 <= number <= 1.1
 
 
 def test_meta_contains_denormalization_constants(maker) -> None:
-    instance = maker.generate_one(
-        ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
-        context=ProblemContext.VRPB,
-        nr_depots=2,
-    )
+    instance = generate(maker, context=ProblemContext.VRPB, nr_depots=2)
     features = instance.scenario.to_learning_features()
     assert features["meta"]["context"] == str(ProblemContext.VRPB)
     assert features["meta"]["nr_depots"] == 2

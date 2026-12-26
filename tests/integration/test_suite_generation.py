@@ -3,6 +3,8 @@ Integration tests: generate_suite (manifest shape, feasibility, reproducibility,
 and combination coverage).
 """
 
+from pathlib import Path
+
 import pytest
 
 from vrpmkr import InstanceMaker, ProblemContext, ScenarioSize
@@ -28,37 +30,21 @@ def test_suite_generates_one_row_per_scenario_all_feasible(tmp_path) -> None:
 
 
 def test_suite_is_reproducible_given_same_base_seed(tmp_path) -> None:
-    maker1 = InstanceMaker(seed=7)
-    manifest1 = maker1.generate_suite(
-        outdir=tmp_path / "suite1",
-        base_seed=7,
-        per_size=4,
-        sizes=[ScenarioSize.XS],
-        plots=False,
-        validate=True,
-        context=ProblemContext.VRPB,
+    first, second = (
+        InstanceMaker(seed=7).generate_suite(
+            outdir=tmp_path / name,
+            base_seed=7,
+            per_size=4,
+            sizes=[ScenarioSize.XS],
+            plots=False,
+            context=ProblemContext.VRPB,
+        )
+        for name in ("first", "second")
     )
-    maker2 = InstanceMaker(seed=7)
-    manifest2 = maker2.generate_suite(
-        outdir=tmp_path / "suite2",
-        base_seed=7,
-        per_size=4,
-        sizes=[ScenarioSize.XS],
-        plots=False,
-        validate=True,
-        context=ProblemContext.VRPB,
-    )
-    keys_to_compare = [
-        "name",
-        "seed",
-        "nr_agents",
-        "nr_requests",
-        "attempts",
-        "feasible",
-    ]
-    rows1 = [{k: row[k] for k in keys_to_compare} for row in manifest1]
-    rows2 = [{k: row[k] for k in keys_to_compare} for row in manifest2]
-    assert rows1 == rows2
+    for row, other in zip(first, second, strict=True):
+        assert (tmp_path / "first" / Path(row["instance_file"]).name).read_bytes() == (
+            tmp_path / "second" / Path(other["instance_file"]).name
+        ).read_bytes()
 
 
 def test_suite_covers_all_combination_dimensions(tmp_path) -> None:

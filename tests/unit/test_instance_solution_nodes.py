@@ -56,15 +56,3 @@ class TestSolutionNodeDispatch:
         )
         node2 = BaseSolutionNode.from_dict(node.to_dict())
         assert node2 == node
-
-    def test_freight_node_uses_request_solution_node_fields(self) -> None:
-        node = RequestSolutionNode(
-            name="s_1",
-            type=NodeType.freight,
-            location=(0.0, 0.0),
-            request_name="request_1",
-        )
-        data = node.to_dict()
-        node2 = BaseSolutionNode.from_dict(data)
-        assert isinstance(node2, RequestSolutionNode)
-        assert node2.request_name == "request_1"

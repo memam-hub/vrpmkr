@@ -84,6 +84,12 @@ class TestEditing:
         assert passenger_journey.insert_request("request_2", idx, delivery_idx)
         assert passenger_journey.route[1:-1] == expected
 
+    def test_removing_the_only_ride_empties_the_route(self, passenger_journey) -> None:
+        assert not passenger_journey.is_unused
+        assert passenger_journey.remove_request("request_1")
+        assert passenger_journey.is_unused
+        assert passenger_journey.assigned_requests == []
+
     def test_insert_and_remove_a_station(
         self, freight_scenario, freight_journey
     ) -> None:

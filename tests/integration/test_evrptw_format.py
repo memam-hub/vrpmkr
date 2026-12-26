@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
+from conftest import generate
 
 from vrpmkr import (
     InstanceMaker,
@@ -19,10 +20,7 @@ from vrpmkr import (
     ProblemScenario,
     ProblemSolution,
     RecipeError,
-    ScenarioArrival,
     ScenarioSize,
-    ScenarioTiming,
-    ScenarioType,
     SolutionAlgorithm,
     SolutionFeasibilityError,
     load_evrptw,
@@ -45,11 +43,9 @@ class Fixed(SolutionAlgorithm):
 
 
 def _generate(context: ProblemContext, **kwargs) -> ProblemInstance:
-    return InstanceMaker(seed=1).generate_one(
+    return generate(
+        InstanceMaker(seed=1),
         ScenarioSize.S,
-        ScenarioType.RANDOM,
-        ScenarioArrival.INCREASING,
-        ScenarioTiming.LOOSE,
         context=context,
         **kwargs,
     )
