@@ -8,6 +8,7 @@ grid, a circular one gives rings and radial roads, and several fields can be mix
 
 from __future__ import annotations
 
+import heapq
 import itertools
 import math
 import random
@@ -69,6 +70,9 @@ class TownStyle:
             reached, and main roads still connect the quarters. None = no quarters.
         one_way_share: Share of side streets that are one-way. Some are opened again in both
             directions, so that all places can be reached.
+        one_way_main_share: Share of main roads in towns that are one-way. A road is only
+            one-way if there is a legal way back that is at most three times as long.
+        one_way_collector_share: The same for collector streets.
         collector_share: Share of collector streets in the length of all streets in towns
             and villages. They gather the traffic of side streets and lead to a main road.
         center_radius_m: Radius of the center. Demand falls with the distance from the
@@ -103,6 +107,8 @@ class TownStyle:
     has_lanes: bool = False
     quarter_m: float | None = None
     collector_share: float = 0.0
+    one_way_main_share: float = 0.0
+    one_way_collector_share: float = 0.0
     street_limit_km_h: float = 30.0
     collector_limit_km_h: float = 30.0
     main_limit_km_h: float = 50.0
@@ -121,7 +127,10 @@ class TownStyle:
             Validator.is_positive(name, getattr(self, name))
         if self.quarter_m is not None and self.quarter_m < 100.0:
             raise ValueError("quarter_m must be at least 100 m")
-        for name in ("four_way_share", "dead_end_share", "one_way_share"):
+        for name in (
+            *("four_way_share", "dead_end_share", "one_way_share"),
+            *("one_way_main_share", "one_way_collector_share"),
+        ):
             Validator.is_between(name, getattr(self, name), 0.0, 1.0)
         Validator.is_between("collector_share", self.collector_share, 0.0, 0.3)
         Validator.is_between("block_aspect", self.block_aspect, 1.0, 4.0)
@@ -180,7 +189,9 @@ class TownStyle:
             four_way_share=0.265,
             dead_end_share=0.075,
             one_way_share=0.7,
-            collector_share=0.15,
+            collector_share=0.1,
+            one_way_main_share=0.33,
+            one_way_collector_share=0.32,
             center_radius_m=1_800.0,
             has_lanes=True,
         )
@@ -1379,7 +1390,9 @@ class _Town:
         number: dict[int, int] = {}
         crossings: list[Point] = []
         streets: list[Street] = []
+        lines: list[int] = []  # the line of each street
         for chain in chains:
+            lines.append(edges[chain[0]].line)
             path = _path(chain)
             road, limit, is_one_way = roads[chain[0]]
             if is_one_way and chain[0][0] != path[0]:
@@ -1406,7 +1419,83 @@ class _Town:
                     tuple(points[1:-1]),
                 )
             )
-        return crossings, _mutually_reachable(len(crossings), streets)
+        streets = _mutually_reachable(len(crossings), streets)
+        for kind, share in (
+            (RoadClass.ARTERIAL, style.one_way_main_share),
+            (RoadClass.COLLECTOR, style.one_way_collector_share),
+        ):
+            if share > 0.0:
+                streets = self._with_one_way_roads(
+                    crossings, streets, lines, kind, share
+                )
+        return crossings, streets
+
+    def _with_one_way_roads(
+        self,
+        crossings: list[Point],
+        streets: list[Street],
+        lines: list[int],
+        road: RoadClass,
+        share: float,
+    ) -> list[Street]:
+        """
+        Make some main roads or collectors one-way, each from one main road to another. As
+        there is a way back from its end to its start, all places can still be reached.
+
+        Args:
+            crossings: Coordinates of the crossings.
+            streets: All streets.
+            lines: The line that each street belongs to.
+            road: The kind of road to change.
+            share: Share of the length of these roads.
+        """
+        streets = list(streets)
+        lengths = [
+            _length([crossings[s.start], *s.bends, crossings[s.end]]) for s in streets
+        ]
+        around: list[list[int]] = [[] for _ in crossings]
+        by_line: dict[int, dict[tuple[int, int], int]] = defaultdict(dict)
+        for i, s in enumerate(streets):
+            around[s.start].append(i)
+            around[s.end].append(i)
+            if s.road == road:
+                by_line[lines[i]][s.start, s.end] = i
+
+        def _meets_main_road(node: int, line: int) -> bool:
+            return any(
+                streets[i].road == RoadClass.ARTERIAL and lines[i] != line
+                for i in around[node]
+            )
+
+        parts: list[tuple[list[int], list[int]]] = []  # crossings and streets
+        for line, own in by_line.items():
+            for chain in _chains(own):
+                path = _path(chain)
+                first = 0
+                for k in range(1, len(path)):
+                    if _meets_main_road(path[k], line) or k == len(path) - 1:
+                        part = [own[edge] for edge in chain[first:k]]
+                        parts.append((path[first : k + 1], part))
+                        first = k
+        self.rng.shuffle(parts)
+        room = share * sum(lengths[i] for _, part in parts for i in part)
+        for path, part in parts:
+            length = sum(lengths[i] for i in part)
+            if length > room:
+                continue
+            if self.rng.random() < 0.5:
+                path, part = path[::-1], part[::-1]
+            if not _is_near(
+                path[-1], path[0], 3.0 * length, streets, lengths, around, set(part)
+            ):
+                continue
+            room -= length
+            for start, i in zip(path, part, strict=False):
+                s = streets[i]
+                if s.start != start:
+                    s = replace(s, start=s.end, end=s.start, bends=s.bends[::-1])
+                streets[i] = replace(s, one_way=True)
+        return streets
 
     # --- highway ---------------------------------------------------------------------
 
@@ -1817,6 +1906,47 @@ def _intersection(a: Point, b: Point, c: Point, d: Point) -> Point | None:
     if not (0.0 <= t <= 1.0 and 0.0 <= u <= 1.0):
         return None
     return _rounded(a[0] + t * rx, a[1] + t * ry)
+
+
+def _is_near(
+    origin: int,
+    destination: int,
+    reach: float,
+    streets: list[Street],
+    lengths: list[float],
+    around: list[list[int]],
+    closed: set[int],
+) -> bool:
+    """
+    Whether there is a legal way between two crossings that is not longer than a limit.
+
+    Args:
+        origin: Where the way starts.
+        destination: Where it ends.
+        reach: The limit (m).
+        streets: All streets.
+        lengths: Length (m) of each street.
+        around: The streets at each crossing.
+        closed: Streets that must not be used.
+    """
+    best = {origin: 0.0}
+    queue = [(0.0, origin)]
+    while queue:
+        away, node = heapq.heappop(queue)
+        if node == destination:
+            return True
+        if away > best[node]:
+            continue
+        for i in around[node]:
+            s = streets[i]
+            if i in closed or (s.one_way and s.start != node):
+                continue
+            there = s.start + s.end - node
+            total = away + lengths[i]
+            if total <= reach and total < best.get(there, math.inf):
+                best[there] = total
+                heapq.heappush(queue, (total, there))
+    return False
 
 
 def _mutually_reachable(nr_crossings: int, streets: list[Street]) -> list[Street]:

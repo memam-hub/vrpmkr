@@ -156,9 +156,14 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
 - **Quarters** in the small town are linked by few side streets, as if walls, railways, or
   fields were between them (`quarter_m`). This makes trips about as long as in real towns.
 - **Collector streets** gather the traffic of side streets and lead to a main road. They
-  make up 15% of the length of the streets (`collector_share`). With the same limit, they
+  make up 15% of the length of the streets in the grid city, and 10% in the old town
+  (`collector_share`). With the same limit, they
   are as slow as side streets. Try `collector_limit_km_h=40.0` for collectors with few
   driveways.
+- **One-way streets.** In the old town, about 60% of the side streets and a third of the
+  main roads and collectors are one-way, as in real cities. Every place can be reached and
+  left again. All roads for both directions are single lines: divided roads are left out,
+  and with them the turns that a median prevents.
 - **Highway.** With `has_highway=True`, a highway passes the small town. It has one or two
   junctions, each with four one-way ramps, and passes over or under all other roads.
 - **Locations** are on streets. The density of requests falls from the center outwards.

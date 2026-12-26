@@ -275,6 +275,10 @@ Built-in agents, _generated_.
   crossings are set.
 - **A generated map states its area.** The outermost crossings are not enough: a small town
   can have no road that leaves on one side.
+- **One-way main roads need a way back.** Main roads and collectors become one-way in parts
+  between two main roads, and only if there is a legal way back from the end to the start
+  that is at most three times as long. So all places stay reachable, and no street has to
+  be opened again.
 - **Collectors are existing streets with a role.** They are chosen from the traced side
   streets before others are removed: long straight-on parts that start at a main road, as
   far as possible from main roads and collectors in the same direction. So
@@ -292,9 +296,13 @@ Built-in agents, _generated_.
 
 ## Known limitations
 
-- **Generated streets are too regular.** The streets of the grid city are as long as the
-  straight line; in reality, they are 1% longer. The streets of the small town are longer
-  than in real ones: the median is about 100 m instead of 65 to 69 m.
+- **Generated streets are too regular.** Blocks are more compact than in real places, and
+  the streets of the grid city are as long as the straight line; in reality, they are 1%
+  longer.
+- **There are no divided roads.** Main roads for both directions are single lines. In
+  reality, a median prevents turning left, turning around, and reaching a stop on the other
+  side, so some real trips are longer. In real cities, 25 to 56% of the main roads are
+  divided. The scripts for real places count both sides of a divided road once.
 - **Speeding up is not counted.** Energy use depends on the speeds of the driving cycle,
   but not on accelerating and braking, so it is too low in city traffic.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),

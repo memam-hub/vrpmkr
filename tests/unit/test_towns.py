@@ -399,7 +399,6 @@ class TestCollectors:
             for g in groups
         ]
         assert statistics.median(joining) >= 3
-        assert not any(town.streets[i].one_way for g in groups for i in g)
 
     def test_collectors_do_not_change_other_streets_much(self) -> None:
         """They are existing streets, so the map keeps its shape."""
@@ -471,6 +470,34 @@ def test_one_way_streets_follow_the_style() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("share", [0.0, 0.2, 0.33])
+def test_one_way_main_roads_and_collectors_follow_the_style(share) -> None:
+    style = replace(
+        STYLES["old_town"], one_way_main_share=share, one_way_collector_share=share
+    )
+    town = style.make_map(seed=11)  # StreetMap checks that all places can be reached
+    for road in (RoadClass.ARTERIAL, RoadClass.COLLECTOR):
+        chosen = [s.road == road for s in town.streets]
+        one_way = [s.road == road and s.one_way for s in town.streets]
+        found = town.lengths[one_way].sum() / town.lengths[chosen].sum()
+        assert found == pytest.approx(share, abs=0.02), road
+
+
+@pytest.mark.unit
+def test_there_is_a_short_way_back_from_one_way_main_roads() -> None:
+    town = STYLES["old_town"].make_map(seed=11)
+    profile = DrivingProfile(DrivingCycle.wltc())
+    ways = [
+        town.route(town.crossings[s.end], town.crossings[s.start], profile).distance_m
+        for s in town.streets
+        if s.one_way and s.road == RoadClass.ARTERIAL
+    ]
+    assert len(ways) > 100
+    assert max(ways) < 10_000.0  # the map is 10 km wide
+    assert statistics.median(ways) < 2_500.0
+
+
+@pytest.mark.unit
 def test_one_way_streets_are_everywhere_in_the_old_town() -> None:
     """Not only in the center. The limits are those of Vienna, Munich, Paris, and Rome."""
     town = STYLES["old_town"].make_map(seed=11)
@@ -511,6 +538,7 @@ class TestStyles:
             ({"side_m": 2_000.0}, "three times main_spacing_m"),
             ({"dead_end_share": 1.2}, "dead_end_share"),
             ({"collector_share": 0.5}, "collector_share"),
+            ({"one_way_main_share": 1.5}, "one_way_main_share"),
             ({"quarter_m": 50.0}, "quarter_m"),
             ({"street_spacing_m": 20.0}, "at least 40 m apart"),
             ({"nr_villages": (3, 2)}, "increasing range"),
