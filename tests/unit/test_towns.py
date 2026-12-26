@@ -471,6 +471,17 @@ def test_one_way_streets_follow_the_style() -> None:
 
 
 @pytest.mark.unit
+def test_one_way_streets_are_everywhere_in_the_old_town() -> None:
+    """Not only in the center. The limits are those of Vienna, Munich, Paris, and Rome."""
+    town = STYLES["old_town"].make_map(seed=11)
+    for road in (RoadClass.LANE, RoadClass.STREET):
+        chosen = [s.road == road for s in town.streets]
+        one_way = [s.road == road and s.one_way for s in town.streets]
+        share = town.lengths[one_way].sum() / town.lengths[chosen].sum()
+        assert 0.21 < share < 0.85, road
+
+
+@pytest.mark.unit
 def test_same_seed_gives_the_same_map_in_another_process() -> None:
     """The order of sets of strings differs between processes."""
     code = (

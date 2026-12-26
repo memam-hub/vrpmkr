@@ -138,7 +138,7 @@ at about 2.5 min per stop.
 | `TownStyle` | Map | Streets | Collector streets | Main roads | Others |
 |---|---|---|---|---|---|
 | `grid_city()` | 12 x 12 km | 30 km/h, many of them one-way | 30 km/h | 50 km/h | |
-| `old_town()` | 10 x 10 km | 30 km/h, narrow lanes in the center | 30 km/h | 50 km/h | |
+| `old_town()` | 10 x 10 km | 30 km/h, most of them one-way, narrow lanes in the center | 30 km/h | 50 km/h | |
 | `small_town()` | 8 x 8 km, a town with villages | 30 km/h | none | 50 km/h | country roads 100 km/h; optional: a highway 130 km/h, with ramps 50 km/h |
 
 ```python

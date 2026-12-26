@@ -166,6 +166,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- **BREAKING:** `TownStyle.one_way_share` only had an effect in the center of the old town.
+  Now it applies to all side streets, and the old town has a share of 0.7, as measured in
+  four real cities. The maps of the old town change (version 8).
 - `StreetMap.blocks()` left out land at an edge of the map that no road reaches.
 - Small towns with a highway failed if a country road crosses the highway twice.
 - **BREAKING:** Streets that leave the map counted as dead ends, so the grid city and the
