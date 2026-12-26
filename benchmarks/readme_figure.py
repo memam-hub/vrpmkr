@@ -1,6 +1,11 @@
 """
-Draw the picture at the top of the README, with the routes of one instance in each town
-style, and the preview image of the repository (1280 x 640 pixels).
+Draw the pictures of the repository.
+
+Saves two files to output/figures/:
+  - towns.png: the picture at the top of the README, with the routes of one instance in
+    each town style. Copy it to assets/ to update the README.
+  - preview.png: the preview image (1280 x 640 pixels) that links to the repository show.
+    Upload it on GitHub under Settings > General > Social preview.
 
 Run: python benchmarks/readme_figure.py
 """
@@ -70,7 +75,7 @@ def draw_preview(instance: ProblemInstance) -> None:
     ax.set(ylim=(center - half, center + half))
     ax.spines[:].set_visible(False)
     fig.text(0.045, 0.60, "vrpmkr", fontsize=64, weight="bold", color="#1b2a41")
-    text = "Test instances for\nvehicle routing and\ndial-a-ride problems"
+    text = "Benchmarking tools for\nvehicle routing and\ndial-a-ride problems"
     fig.text(0.05, 0.53, text, fontsize=27, color="#44546a", va="top", linespacing=1.35)
     fig.savefig(OUTDIR / "preview.png", dpi=100, facecolor="white")
     plt.close(fig)
