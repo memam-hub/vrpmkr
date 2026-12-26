@@ -1,6 +1,6 @@
 """
-vrpmkr: a generator of benchmark instances for vehicle routing (VRP) and dial-a-ride
-(DARP) problems with electric or other vehicles.
+vrpmkr: benchmarking tools for vehicle routing problems (VRP) and dial-a-ride problems
+(DARP), with electric or other vehicles.
 
 Every instance is reproducible and comes with a feasible reference solution. See
 README.md for an overview, GUIDE.md for all features, and examples/ for one script per

@@ -15,7 +15,8 @@ A context fixes what requests look like and how agents leave and return to their
 | `VRPL` | Freight stops with delivery only | full / empty | Distribution |
 | `VRPMDP` | Freight stops with delivery, then pickup | as needed / empty | Milk runs |
 
-"As needed" means that an agent leaves the depot with the load that its first stop needs.
+"As needed" means that an agent leaves the depot with the smallest load that covers every
+delivery on its route.
 
 ## Features
 
