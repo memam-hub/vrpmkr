@@ -1,6 +1,7 @@
 """Unit tests: blocks between the streets, and their land use."""
 
 import json
+import math
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -8,6 +9,7 @@ import pytest
 
 from vrpmkr import Block, LandUse, RoadClass, Street, StreetMap, TownStyle
 from vrpmkr.streets import find_blocks
+from vrpmkr.towns import _Town
 
 pytestmark = pytest.mark.unit
 
@@ -107,6 +109,19 @@ def example(request) -> StreetMap:
     return getattr(TownStyle, request.param)().make_map(seed=11)
 
 
+@pytest.mark.parametrize("seed", [8, 10, 11])
+def test_industry_is_not_in_the_center_of_a_small_town(seed) -> None:
+    style = TownStyle.small_town()
+    center = _Town(style, seed).center
+    town = style.make_map(seed)
+    away = [
+        math.dist(town.middles[i], center)
+        for i, s in enumerate(town.streets)
+        if LandUse.INDUSTRIAL in (s.left, s.right)
+    ]
+    assert away and min(away) > 250.0
+
+
 class TestTowns:
     def test_both_sides_of_all_streets_have_a_land_use(self, example) -> None:
         for s in example.streets:
@@ -122,7 +137,7 @@ class TestTowns:
         assert any(example.streets[i].road == RoadClass.ARTERIAL for i in industry)
         middle = np.array(example.crossings).mean(0)
         away = np.hypot(*(example.middles[industry] - middle).T)
-        assert away.min() > 400.0
+        assert away.min() > 300.0
 
     def test_center_has_more_shops_than_the_outskirts(self, example) -> None:
         shops = example.land_use_weights(

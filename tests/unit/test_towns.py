@@ -24,7 +24,7 @@ from vrpmkr import (
     TownStyle,
 )
 from vrpmkr.driving_cycles import DrivingProfile
-from vrpmkr.towns import _intersection, _Town
+from vrpmkr.towns import _intersection, _Piece, _Town
 
 STYLES = {
     "grid_city": TownStyle.grid_city(),
@@ -336,6 +336,69 @@ def test_old_town_has_a_square_instead_of_a_spiral() -> None:
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("seed", range(1, 7))
+def test_nothing_but_the_square_is_inside_the_old_town_square(seed) -> None:
+    """Main roads end at the edge of the square and do not run across it."""
+    town = _Town(STYLES["old_town"], seed)
+    crossings, _ = town.build()
+    # the sides of the square are 53 m away from its middle
+    assert min(math.dist(node, town.center) for node in crossings) > 52.0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(("share", "passes_around"), [(0.0, False), (1.0, True)])
+def test_main_roads_pass_through_or_around_the_center(share, passes_around) -> None:
+    style = replace(STYLES["small_town"], around_share=share)
+    for seed in range(5):
+        center = _Town(style, seed).center
+        town = style.make_map(seed)
+        nearest = min(
+            math.dist(town.middles[i], center)
+            for i, s in enumerate(town.streets)
+            if s.road == RoadClass.ARTERIAL
+        )
+        # roads between two of the corners, which are 400 to 600 m away
+        assert nearest > 200.0 if passes_around else nearest < 60.0
+
+
+@pytest.mark.unit
+def test_streets_follow_rings_only_near_the_square() -> None:
+    """As in real cities, see rings_main in street_measures.csv."""
+
+    def _ring_shape(town: StreetMap, center, low: float, high: float) -> float:
+        total = turned = 0.0
+        for i, s in enumerate(town.streets):
+            x, y = (m - c for m, c in zip(town.middles[i], center, strict=True))
+            if s.road == RoadClass.ARTERIAL and low < math.hypot(x, y) < high:
+                (x0, y0), (x1, y1) = (town.crossings[n] for n in (s.start, s.end))
+                angle = math.atan2(y1 - y0, x1 - x0) - math.atan2(y, x)
+                turned += town.lengths[i] * math.cos(4 * angle)
+                total += town.lengths[i]
+        return turned / total
+
+    style = STYLES["old_town"]
+    near, far = [], []
+    for seed in range(1, 6):
+        town, center = style.make_map(seed), _Town(style, seed).center
+        near.append(_ring_shape(town, center, 0.0, 600.0))
+        far.append(_ring_shape(town, center, 1_500.0, 4_500.0))
+    assert statistics.mean(near) > 0.5
+    assert abs(statistics.mean(far)) < 0.2
+
+
+@pytest.mark.unit
+def test_dead_ends_have_no_tiny_last_piece() -> None:
+    """A dead end that is cut just after a bend ends at the bend."""
+    town = _Town(STYLES["old_town"], seed=1)
+    town.rng.uniform = lambda low, high: 0.6  # type: ignore[method-assign]
+    nodes = [(0.0, 0.0), (59.9999, 0.0), (100.0, 0.0)]
+    edges = {(0, 1): _Piece(0, 0), (1, 2): _Piece(0, 0)}
+    kept: dict[tuple[int, int], _Piece] = {}
+    town._add_dead_end(nodes, edges, [(0, 1), (1, 2)], 0, kept)
+    assert list(kept) == [(0, 1)] and len(nodes) == 3
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("seed", [1, 5, 18])
 def test_no_street_is_a_spiral(seed) -> None:
     """A ring road turns once around the center, and no street turns further."""
@@ -452,9 +515,13 @@ def _detour(town: StreetMap, center: tuple[float, float]) -> float:
 def test_quarters_make_trips_longer() -> None:
     """Without them, trips in small towns are shorter than in real ones."""
     style = STYLES["small_town"]
-    center = _Town(style, 11).center
     with_quarters, without = (
-        _detour(replace(style, quarter_m=size).make_map(seed=11), center)
+        statistics.mean(
+            _detour(
+                replace(style, quarter_m=size).make_map(seed), _Town(style, seed).center
+            )
+            for seed in range(1, 5)
+        )
         for size in (300.0, None)
     )
     assert with_quarters > without + 0.1
@@ -465,7 +532,7 @@ def test_one_way_streets_follow_the_style() -> None:
     style = replace(STYLES["small_town"], one_way_share=0.5)
     town = style.make_map(seed=3)  # StreetMap checks that all places can be reached
     share = sum(s.one_way for s in town.streets) / len(town.streets)
-    assert 0.2 < share < 0.6
+    assert 0.15 < share < 0.6  # many are opened again, to reach all places
     assert not any(s.one_way for s in STYLES["small_town"].make_map(3).streets)
 
 

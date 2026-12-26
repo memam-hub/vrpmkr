@@ -36,7 +36,7 @@ import statistics
 import sys
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
-from itertools import pairwise
+from itertools import pairwise, product
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -260,10 +260,10 @@ def one_way_share(edges: Any, chosen: np.ndarray) -> float:
 
 def _pieces(
     edges: Any,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
     Cut all streets into pieces of about 10 m. Return their middles, lengths, kinds,
-    weights, and the number of the street. In the weights, both directions of a street
+    weights, the number of the street, and their direction (unit vectors). In the weights, both directions of a street
     count once, also on divided roads.
     """
     points, lengths, kinds, one_way, headings = [], [], [], [], []
@@ -303,7 +303,39 @@ def _pieces(
         }
         verified = [is_one_road.get(pair, False) for pair in zip(i, j, strict=True)]
         weight[main[np.unique(a[np.array(verified) & opposite & same])]] = 0.5
-    return p, np.concatenate(lengths), k, weight, owners
+    return p, np.concatenate(lengths), k, weight, owners, h
+
+
+def ring_shape(
+    points: np.ndarray, ways: np.ndarray, km: np.ndarray, side: float
+) -> Any:
+    """
+    Return how much streets follow rings around a center: 1 if all of them run along or
+    across a ring, 0 for random directions, and -1 if all run at 45 degrees to the rings.
+
+    Args:
+        points: Middle of each piece of a street, relative to the middle of the square.
+        ways: Its direction (unit vector).
+        km: Its length.
+        side: Side length of the square (m). In small places, the streets from 100 to
+            800 m around the middle count. In large ones, those from 100 to 1,500 m
+            around the center within 500 m that gives the largest value.
+    """
+    reach, steps = (
+        (1_500.0, (-500, -250, 0, 250, 500)) if side > 4_000.0 else (800.0, (0,))
+    )
+    best = None
+    for center in product(steps, repeat=2):
+        away = points - center
+        gap = np.hypot(*away.T)
+        near = (gap > 100.0) & (gap < reach)
+        if km[near].sum() == 0.0:
+            continue
+        angle = np.arctan2(ways[near, 1], ways[near, 0])
+        angle -= np.arctan2(away[near, 1], away[near, 0])
+        value = float((km[near] * np.cos(4 * angle)).sum() / km[near].sum())
+        best = value if best is None else max(best, value)
+    return best
 
 
 def feeding_streets(edges: Any, tag: str) -> list[set[int]]:
@@ -529,7 +561,7 @@ def measure(
     headings = np.degrees(np.arctan2(*(b - a)[straight].T)) % 180.0
 
     edges = ox.convert.graph_to_gdfs(m.graph, nodes=False)
-    points, piece, kind, weight, owner = _pieces(edges)
+    points, piece, kind, weight, owner, ways = _pieces(edges)
     is_in = _in_square(points, m.center, side_m)
     km = piece * weight / 1000.0
     on_built = is_in & _cells(points, m.center, side_m, m.built_up)
@@ -589,6 +621,12 @@ def measure(
         "one_way_tertiary": _ratio(km[single & is_tertiary], km[is_in & is_tertiary]),
         "one_way_main": _ratio(km[single & is_main], km[is_in & is_main]),
         "divided_main": _ratio(km[divided], km[is_in & is_main]),
+        "rings_main": ring_shape(
+            (points - m.center)[is_main], ways[is_main], km[is_main], side_m
+        ),
+        "rings_other": ring_shape(
+            (points - m.center)[~is_main], ways[~is_main], km[~is_main], side_m
+        ),
         "main_road_gap_m": statistics.median(gaps) if gaps else None,
         "main_road_gaps": len(gaps),
         "gap_with_tertiary_m": (

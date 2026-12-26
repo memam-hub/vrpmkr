@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `TownStyle.ring_reach_m`: how far from the central square the streets run in rings.
+- `TownStyle.around_share`: chance that the main roads of a small town pass around its
+  center instead of through it. They do in half of the maps, and in four of the seven real
+  small towns.
+- `scripts/measure_streets.py` measures how much streets follow rings around the center
+  (`rings_main` and `rings_other`). In the old town and the small town, they do about as
+  much as in real towns. All maps change (version 10).
 - One-way main roads and collectors: `TownStyle.one_way_main_share` and
   `one_way_collector_share`. The old town has 33% and 32%, as measured in Vienna, Munich,
   Paris, and Rome. Its trips are now as long as in these cities. It has 10% instead of 15%
@@ -173,6 +180,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- Generating a map failed if a dead end was cut exactly at a bend of its street.
+- Main roads of the old town ran across its central square, or next to each other for more
+  than 300 m.
+- Industry could be next to the central square of a small town.
 - **BREAKING:** `TownStyle.one_way_share` only had an effect in the center of the old town.
   Now it applies to all side streets, and the old town has a share of 0.7, as measured in
   four real cities. The maps of the old town change (version 8).
