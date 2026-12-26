@@ -88,7 +88,7 @@ def plot_routes(
 ) -> None:
     """
     Plot the network nodes with agent routes as arrows designating their routes.
-    Dispatches to the netwokr method.
+    See Network.plot_route.
 
     Args:
         legend: Optional. Whether to create a legend for the plot. Default is False.

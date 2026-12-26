@@ -3,7 +3,7 @@ Measure how many attempts and agents the instances of each size need.
 
 Generates one suite per size, from XS to XXL, with fewer instances for the larger sizes.
 This is slow. Saves to output/:
-  - figures/generation_efficiency.png and figures/fleet_growth.png
+  - figures/fleet_growth.png
   - data/suite_manifest.json: one row per instance
   - suite/<size>/: all instances
 
@@ -77,54 +77,6 @@ def run_full_suite() -> list[dict]:
     return manifest
 
 
-def make_generation_efficiency_figure(manifest: list[dict]) -> dict:
-    results = {}
-    for stype in ScenarioType:
-        for timing in ScenarioTiming:
-            rows = [
-                row
-                for row in manifest
-                if row["type"] == stype.value and row["timing"] == timing.value
-            ]
-            attempts = [row["attempts"] for row in rows]
-            times_ms = [row["generation_time_s"] * 1000 for row in rows]
-            results[(stype, timing)] = {
-                "n": len(rows),
-                "mean_attempts": float(np.mean(attempts)),
-                "std_attempts": float(np.std(attempts)),
-                "mean_time_ms": float(np.mean(times_ms)),
-            }
-
-    fig, ax = plt.subplots(figsize=(8, 4))
-    width = 0.35
-    x = np.arange(len(ScenarioType))
-    for j, timing in enumerate(ScenarioTiming):
-        means = [results[(stype, timing)]["mean_attempts"] for stype in ScenarioType]
-        stds = [results[(stype, timing)]["std_attempts"] for stype in ScenarioType]
-        ax.bar(
-            x + (j - 0.5) * width,
-            means,
-            width,
-            yerr=stds,
-            capsize=3,
-            label="Tight" if timing == ScenarioTiming.TIGHT else "Loose",
-        )
-    ax.set_xticks(x)
-    ax.set_xticklabels([LABELS[s] for s in ScenarioType])
-    ax.set_ylabel("Mean attempts to acceptance")
-    ax.set_title(
-        "Generation efficiency by spatial family and timing regime\n(all sizes XS--XXL, marginalized over load)"
-    )
-    ax.legend(title="Timing")
-    ax.grid(alpha=0.3)
-    fig.tight_layout()
-    FIG_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(f"{FIG_DIR}/generation_efficiency.png", bbox_inches="tight")
-    plt.close(fig)
-    print("saved generation_efficiency.png")
-    return results
-
-
 def make_fleet_growth_figure(manifest: list[dict]) -> dict:
     results = {}
     fig, ax = plt.subplots(figsize=(8, 4))
@@ -156,11 +108,9 @@ def make_fleet_growth_figure(manifest: list[dict]) -> dict:
             marker="o",
             label="Tight" if timing == ScenarioTiming.TIGHT else "Loose",
         )
-    ax.set_xlabel("Mean number of requests (N)")
-    ax.set_ylabel("Mean emergent fleet size")
-    ax.set_title(
-        "Emergent fleet size vs. instance scale (all sizes XS--XXL)\n(single-depot dynamic fleet growth, marginalized over type/load)"
-    )
+    ax.set_xlabel("Mean number of requests")
+    ax.set_ylabel("Mean number of vehicles")
+    ax.set_title("Fleet size that the built-in heuristic needs (DARP, one depot)")
     ax.legend(title="Timing")
     ax.grid(alpha=0.3)
     fig.tight_layout()
@@ -177,22 +127,12 @@ if __name__ == "__main__":
     SUITE_DIR.mkdir(parents=True, exist_ok=True)
 
     manifest = run_full_suite()
-    plt.rcdefaults()  # the per-scenario plots change the global font settings
 
-    r_eff = make_generation_efficiency_figure(manifest)
-    print(
-        "\n--- Table: generation efficiency "
-        "(mean attempts +/- std, mean time [ms]), n per cell ---"
-    )
-    for (stype, timing), row in r_eff.items():
-        print(
-            f"{stype.value:>3} {timing.value:>2} (n={row['n']:3d}): "
-            f"attempts={row['mean_attempts']:.2f}+/-{row['std_attempts']:.2f}  "
-            f"time={row['mean_time_ms']:.1f} ms"
-        )
+    first = sum(row["attempts"] == 1 for row in manifest)
+    print(f"{first} of {len(manifest)} instances were feasible at the first attempt")
 
     r_fleet = make_fleet_growth_figure(manifest)
-    print("\n--- Table: emergent fleet size vs. request count, n per cell ---")
+    print("\nFleet size by instance size:")
     for (size, timing), row in r_fleet.items():
         print(
             f"{size.value:>3} {timing.value:>2} (n={row['n']:3d}): "

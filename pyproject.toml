@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "vrpmkr"
 version = "0.3.0"
-description = "Reproducible benchmark-instance generator for electric-vehicle VRP/DARP problems"
+description = "Generator of test instances for electric vehicle routing (EVRP) and dial-a-ride problems (DARP)"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [
@@ -47,6 +47,8 @@ examples = [
 
 [project.urls]
 Homepage = "https://github.com/memam-hub/vrpmkr"
+Documentation = "https://github.com/memam-hub/vrpmkr/blob/main/GUIDE.md"
+Changelog = "https://github.com/memam-hub/vrpmkr/blob/main/CHANGELOG.md"
 Issues = "https://github.com/memam-hub/vrpmkr/issues"
 
 [tool.hatch.build.targets.wheel]
