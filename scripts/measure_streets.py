@@ -102,10 +102,13 @@ def _is_dense(built: np.ndarray) -> np.ndarray:
     return np.asarray(share >= 0.25)
 
 
-def real_map(streets: Path, side_m: float) -> Map:
-    """Read a place, see collect_reference_data.py."""
-    with gzip.open(streets, "rt", encoding="utf-8") as file:
-        data = json.load(file)
+def real_graph(data: dict[str, Any]) -> tuple[nx.MultiDiGraph, tuple[float, float]]:
+    """
+    Return the streets of a place and its middle, in meters.
+
+    Args:
+        data: A place with its streets, as saved by collect_reference_data.py.
+    """
     place = data["place"]
     elements: list[dict[str, Any]] = [
         {"type": "node", "id": int(i), "lat": lat, "lon": lon, "tags": tags}
@@ -128,11 +131,18 @@ def real_map(streets: Path, side_m: float) -> Map:
         middle.x - reach, middle.y - reach, middle.x + reach, middle.y + reach
     )
     graph = _simplified(ox.truncate.truncate_graph_polygon(graph, area))
+    return graph, (middle.x, middle.y)
+
+
+def real_map(streets: Path, side_m: float) -> Map:
+    """Read a place, see collect_reference_data.py."""
+    with gzip.open(streets, "rt", encoding="utf-8") as file:
+        graph, center = real_graph(json.load(file))
 
     margin = 200.0  # for the share of built-up cells around
     n = round((side_m + 2 * margin) / CELL_M)
     cover = np.zeros((n, n), dtype="uint8")
-    west, north = middle.x - n * CELL_M / 2, middle.y + n * CELL_M / 2
+    west, north = center[0] - n * CELL_M / 2, center[1] + n * CELL_M / 2
     land_file = streets.with_name(streets.name.replace("_streets.json.gz", "_land.tif"))
     with rasterio.open(land_file) as file:
         reproject(
@@ -146,7 +156,7 @@ def real_map(streets: Path, side_m: float) -> Map:
     inside = slice(k, -k), slice(k, -k)
     return Map(
         graph,
-        (middle.x, middle.y),
+        center,
         _is_dense(cover == BUILT_UP)[inside],
         (cover != WATER)[inside],
     )
@@ -527,6 +537,47 @@ def merge_crossings(graph: nx.MultiDiGraph) -> nx.MultiDiGraph:
     )
 
 
+def crossings_in(
+    merged: nx.MultiDiGraph, center: tuple[float, float], side_m: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Return the crossings with at least three streets in a square, and the number of streets
+    at each of them and at each dead end.
+    """
+    nodes = [
+        (d["x"], d["y"], d.get("street_count") or 0) for _, d in merged.nodes(data=True)
+    ]
+    table = np.array(nodes, dtype=float)
+    table = table[(table[:, 2] > 0) & (table[:, 2] != 2)]  # 2 is a bend, not a crossing
+    table = table[_in_square(table[:, :2], center, side_m)]
+    counts = table[:, 2]
+    return table[counts >= 3][:, :2], counts
+
+
+def streets_in(
+    merged: nx.MultiDiGraph, center: tuple[float, float], side_m: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Return all streets, and for those with their middle in a square, their lengths and
+    the vectors from one end to the other.
+    """
+    streets = ox.convert.graph_to_gdfs(ox.convert.to_undirected(merged), nodes=False)
+    lines = streets.geometry.to_numpy()
+    middles = shapely.get_coordinates(
+        shapely.line_interpolate_point(lines, 0.5, normalized=True)
+    )
+    inside = lines[_in_square(middles, center, side_m)]
+    a = shapely.get_coordinates(shapely.get_point(inside, 0))
+    b = shapely.get_coordinates(shapely.get_point(inside, -1))
+    return lines, shapely.length(inside), b - a
+
+
+def headings_of(ways: np.ndarray) -> np.ndarray:
+    """Return the headings (0 to 180 degrees) of streets, without closed loops."""
+    straight = np.hypot(*ways.T) > 1.0
+    return np.asarray(np.degrees(np.arctan2(*ways[straight].T)) % 180.0)
+
+
 def _ratio(part: np.ndarray, whole: np.ndarray) -> float | None:
     """Return the share of a part in the length of all, or None if there is nothing."""
     return float(part.sum() / whole.sum()) if whole.sum() > 0.0 else None
@@ -538,27 +589,10 @@ def measure(
     """Return all measures for the square with the given side."""
     if merged is None:
         merged = merge_crossings(m.graph)
-    nodes = [
-        (d["x"], d["y"], d.get("street_count") or 0) for _, d in merged.nodes(data=True)
-    ]
-    table = np.array(nodes, dtype=float)
-    table = table[(table[:, 2] > 0) & (table[:, 2] != 2)]  # 2 is a bend, not a crossing
-    table = table[_in_square(table[:, :2], m.center, side_m)]
-    counts = table[:, 2]
-    crossings = table[counts >= 3][:, :2]
-
-    streets = ox.convert.graph_to_gdfs(ox.convert.to_undirected(merged), nodes=False)
-    lines = streets.geometry.to_numpy()
-    middles = shapely.get_coordinates(
-        shapely.line_interpolate_point(lines, 0.5, normalized=True)
-    )
-    inside = lines[_in_square(middles, m.center, side_m)]
-    lengths = shapely.length(inside)
-    a = shapely.get_coordinates(shapely.get_point(inside, 0))
-    b = shapely.get_coordinates(shapely.get_point(inside, -1))
-    direct = np.hypot(*(b - a).T)
+    crossings, counts = crossings_in(merged, m.center, side_m)
+    lines, lengths, vectors = streets_in(merged, m.center, side_m)
+    direct = np.hypot(*vectors.T)
     straight = direct > 1.0
-    headings = np.degrees(np.arctan2(*(b - a)[straight].T)) % 180.0
 
     edges = ox.convert.graph_to_gdfs(m.graph, nodes=False)
     points, piece, kind, weight, owner, ways = _pieces(edges)
@@ -614,7 +648,7 @@ def measure(
         ),
         "km_per_km2": float(total / land_km2),
         "km_per_built_km2": float(km[on_built].sum() / built_km2),
-        **orientation(headings),
+        **orientation(headings_of(vectors)),
         **{f"share_{name}": value for name, value in share.items()},
         "km": float(total),
         "one_way_local": one_way,

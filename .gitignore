@@ -36,3 +36,8 @@ figures/
 /data/
 vrpmkr_suite/
 benchmarks/output/
+
+# downloaded and measured by scripts/screen_places.py
+/extracts/
+/screened/
+/screened_places.csv
