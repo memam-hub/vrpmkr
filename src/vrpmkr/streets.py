@@ -35,6 +35,7 @@ class RoadClass(StrEnum):
 
     LANE = "lane"  # narrow streets of an old center
     STREET = "street"
+    COLLECTOR = "collector"  # leads from side streets to a main road
     ARTERIAL = "arterial"
     COUNTRY_ROAD = "country_road"
     HIGHWAY = "highway"
@@ -51,6 +52,7 @@ class RoadClass(StrEnum):
         return {
             RoadClass.LANE: 0,
             RoadClass.STREET: 0,
+            RoadClass.COLLECTOR: 0,
             RoadClass.ARTERIAL: 1,
             RoadClass.COUNTRY_ROAD: 2,
             RoadClass.HIGHWAY: 3,
@@ -84,6 +86,7 @@ _LAND_USE_COLORS: dict[LandUse, str] = {
 _LINE_STYLE: dict[RoadClass, tuple[str, float]] = {
     RoadClass.LANE: ("#c9c5bd", 1.5),
     RoadClass.STREET: ("#c9c5bd", 2.0),
+    RoadClass.COLLECTOR: ("#aca69b", 3.0),
     RoadClass.COUNTRY_ROAD: ("#b5afa4", 2.5),
     RoadClass.ARTERIAL: ("#8f897e", 4.0),
     RoadClass.RAMP: ("#d9a441", 2.5),
