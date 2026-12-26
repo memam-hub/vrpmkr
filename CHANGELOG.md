@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Collector streets (`RoadClass.COLLECTOR`) in the grid city and the old town: side streets
+  that gather the traffic of others and lead to a main road. They have a share of 15% in
+  the length of the streets and a limit of 30 km/h (`TownStyle.collector_share` and
+  `collector_limit_km_h`). Both are first assumptions. The maps of these two styles change
+  (version 6).
 - `TownStyle.block_aspect`: length of a block relative to its width.
 - `scripts/measure_reference_cities.py` measures the streets of real cities with
   OpenStreetMap data. The results are the targets for the generated towns.
@@ -71,6 +76,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** The side streets of `TownStyle.grid_city()` have a speed limit of 30 instead
+  of 50 km/h, like those of the other styles.
+- **BREAKING:** `TownStyle.small_town()` has no highway by default. Set `has_highway=True` to
+  add one. It now has a separate road for each direction, and only ramps lead to it (the
+  new `RoadClass.RAMP` and `TownStyle.ramp_limit_km_h`). It was a single road before that
+  met country roads at ordinary crossings, where vehicles could also turn around. All
+  generated maps change (version 4).
 - Generated towns have as many crossings per km² as real cities, about half as many as
   before: blocks are longer than wide, parks have no side streets, and industry has few.
   All generated maps change (version 3), and files with maps are smaller.
@@ -148,6 +160,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- **BREAKING:** Streets that leave the map counted as dead ends, so the grid city and the
+  old town had only about half of the dead ends that `TownStyle.dead_end_share` asks for.
+  All generated maps change (version 5).
 - `generate_one(driving_cycle=...)` had no effect on the default agents of freight contexts.
 - Agents from an `agent_pool` keep the `soc_beg` of their template. It was
   overwritten with a random value.

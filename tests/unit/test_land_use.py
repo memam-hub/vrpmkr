@@ -107,7 +107,7 @@ class TestTowns:
     def test_both_sides_of_all_streets_have_a_land_use(self, example) -> None:
         for s in example.streets:
             is_known = s.left is not None and s.right is not None
-            assert is_known == (s.road != RoadClass.HIGHWAY)
+            assert is_known == s.road.allows_stops
 
     def test_industry_is_at_a_main_road_and_not_in_the_center(self, example) -> None:
         industry = [

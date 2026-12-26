@@ -35,14 +35,16 @@ class RoadClass(StrEnum):
 
     LANE = "lane"  # narrow streets of an old center
     STREET = "street"
+    COLLECTOR = "collector"  # leads from side streets to a main road
     ARTERIAL = "arterial"
     COUNTRY_ROAD = "country_road"
     HIGHWAY = "highway"
+    RAMP = "ramp"  # leads to or from a highway
 
     @property
     def allows_stops(self) -> bool:
         """Whether requests, stations, and depots can be located along the road."""
-        return self != RoadClass.HIGHWAY
+        return self not in (RoadClass.HIGHWAY, RoadClass.RAMP)
 
     @property
     def cycle_phase(self) -> int:
@@ -50,9 +52,11 @@ class RoadClass(StrEnum):
         return {
             RoadClass.LANE: 0,
             RoadClass.STREET: 0,
+            RoadClass.COLLECTOR: 0,
             RoadClass.ARTERIAL: 1,
             RoadClass.COUNTRY_ROAD: 2,
             RoadClass.HIGHWAY: 3,
+            RoadClass.RAMP: 1,
         }[self]
 
 
@@ -82,8 +86,10 @@ _LAND_USE_COLORS: dict[LandUse, str] = {
 _LINE_STYLE: dict[RoadClass, tuple[str, float]] = {
     RoadClass.LANE: ("#c9c5bd", 1.5),
     RoadClass.STREET: ("#c9c5bd", 2.0),
+    RoadClass.COLLECTOR: ("#aca69b", 3.0),
     RoadClass.COUNTRY_ROAD: ("#b5afa4", 2.5),
     RoadClass.ARTERIAL: ("#8f897e", 4.0),
+    RoadClass.RAMP: ("#d9a441", 2.5),
     RoadClass.HIGHWAY: ("#d9a441", 5.0),
 }
 
@@ -381,12 +387,12 @@ class StreetMap:
         on_highway = {
             node
             for s in self.streets
-            if s.road == RoadClass.HIGHWAY
+            if not s.road.allows_stops
             for node in (s.start, s.end)
         }
         places = []
         for i, s in enumerate(self.streets):
-            if s.road != RoadClass.HIGHWAY:
+            if s.road.allows_stops:
                 share = min(0.5, away_m / self._length[i])
                 for node, at in ((s.start, share), (s.end, 1.0 - share)):
                     if node in on_highway:
@@ -764,14 +770,14 @@ _EDGE_M = 45.0
 def find_blocks(crossings: Sequence[Point], streets: Sequence[Street]) -> list[Block]:
     """
     Return the pieces of land between the streets. The edge of the map closes those that
-    lie next to it. Highways are left out, as other roads pass over or under them.
+    lie next to it. Highways and ramps are left out, as other roads pass over or under them.
     """
     nodes = list(crossings)
     # lines between two nodes, with the index of the street, or -1 for the edge
     lines: list[tuple[int, int, list[Point], int]] = [
         (s.start, s.end, [crossings[s.start], *s.bends, crossings[s.end]], i)
         for i, s in enumerate(streets)
-        if s.road != RoadClass.HIGHWAY
+        if s.road.allows_stops
     ]
     degree = Counter(node for line in lines for node in line[:2])
     for a, b in _edge_lines(nodes, degree):

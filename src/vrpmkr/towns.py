@@ -25,6 +25,10 @@ _CELL_M = 20.0  # resolution of the fields
 _STEP_M = 20.0  # step length when tracing streets
 _MERGE_M = 12.0  # crossings closer than this become one
 _EDGE_M = 45.0  # roads ending this close to the edge leave the map
+_LANES_M = 12.0  # distance of the two sides of a highway from its middle
+_RAMP_ON_HIGHWAY_M = 200.0  # distance of the ramps from the crossing of both roads
+_RAMP_ON_ROAD_M = 120.0
+_COLLECTOR_M = 300.0  # shortest collector street
 
 
 class TownGenerationError(RuntimeError):
@@ -53,20 +57,25 @@ class TownStyle:
         town_radius_m: Radius of the town. None = the town covers the whole map.
         nr_villages: Smallest and largest number of villages around the town.
         village_radius_m: Radius of a village.
-        has_highway: Whether a highway passes the town.
+        has_highway: Whether a highway passes the town. It has one or two junctions with
+            country roads, each with four ramps, and no other connection.
         four_way_share: Largest share of crossings where four streets meet. Side streets
             are left out until it is reached.
         dead_end_share: Share of dead ends among crossings and dead ends. Side streets
-            are cut until it is reached.
+            are cut until it is reached. Streets that leave the map do not count.
         one_way_share: Share of side streets that are one-way.
+        collector_share: Share of collector streets in the length of all streets in towns
+            and villages. They gather the traffic of side streets and lead to a main road.
         center_radius_m: Radius of the center. Demand falls with the distance from the
             center, to about a third at this radius.
         has_lanes: Whether the side streets of the center are narrow lanes, which are the
             only one-way streets then.
         street_limit_km_h: Speed limit of side streets.
+        collector_limit_km_h: Speed limit of collector streets.
         main_limit_km_h: Speed limit of main roads.
         country_limit_km_h: Speed limit of roads between towns and villages.
         highway_limit_km_h: Speed limit of highways.
+        ramp_limit_km_h: Speed limit of the ramps of highways.
     """
 
     side_m: float
@@ -87,20 +96,26 @@ class TownStyle:
     village_radius_m: float = 550.0
     has_highway: bool = False
     has_lanes: bool = False
+    collector_share: float = 0.0
     street_limit_km_h: float = 30.0
+    collector_limit_km_h: float = 30.0
     main_limit_km_h: float = 50.0
     country_limit_km_h: float = 100.0
     highway_limit_km_h: float = 130.0
+    ramp_limit_km_h: float = 50.0
 
     def __post_init__(self) -> None:
         for name in (
             *("side_m", "street_spacing_m", "center_spacing_m", "main_spacing_m"),
             *("village_radius_m", "center_radius_m", "street_limit_km_h"),
+            "collector_limit_km_h",
             *("main_limit_km_h", "country_limit_km_h", "highway_limit_km_h"),
+            "ramp_limit_km_h",
         ):
             Validator.is_positive(name, getattr(self, name))
         for name in ("four_way_share", "dead_end_share", "one_way_share"):
             Validator.is_between(name, getattr(self, name), 0.0, 1.0)
+        Validator.is_between("collector_share", self.collector_share, 0.0, 0.3)
         Validator.is_between("block_aspect", self.block_aspect, 1.0, 4.0)
         Validator.is_non_negative("nr_districts", self.nr_districts)
         Validator.is_non_negative("irregularity", self.irregularity)
@@ -137,8 +152,8 @@ class TownStyle:
             four_way_share=0.5,
             dead_end_share=0.05,
             one_way_share=0.3,
+            collector_share=0.15,
             center_radius_m=2_500.0,
-            street_limit_km_h=50.0,
         )
 
     @classmethod
@@ -157,13 +172,14 @@ class TownStyle:
             four_way_share=0.265,
             dead_end_share=0.075,
             one_way_share=0.4,
+            collector_share=0.15,
             center_radius_m=1_800.0,
             has_lanes=True,
         )
 
     @classmethod
     def small_town(cls) -> TownStyle:
-        """A small town with villages, country roads, and a highway (8 x 8 km)."""
+        """A small town with villages and country roads (8 x 8 km)."""
         return cls(
             side_m=8_000.0,
             street_spacing_m=95.0,
@@ -180,7 +196,6 @@ class TownStyle:
             center_radius_m=700.0,
             town_radius_m=1_150.0,
             nr_villages=(2, 4),
-            has_highway=True,
         )
 
     def make_map(self, seed: int) -> StreetMap:
@@ -222,7 +237,7 @@ class _Line(NamedTuple):
 
     Attributes:
         family: Which of the two directions of the field it follows; -1 for a planned road.
-        kind: _SIDE, _MAIN, or _HIGHWAY.
+        kind: _SIDE or _MAIN.
         points: Its points.
     """
 
@@ -233,13 +248,13 @@ class _Line(NamedTuple):
 
 class _Piece(NamedTuple):
     """Part of a line between two nodes. It can be used from its first to its last node,
-    and also backwards unless it is one-way."""
+    and also backwards unless it is one-way. Its kind can also be _COLLECTOR."""
 
     kind: int
     line: int
 
 
-_SIDE, _MAIN, _HIGHWAY = 0, 1, 2
+_SIDE, _COLLECTOR, _MAIN = 0, 1, 2
 _Edges = dict[tuple[int, int], _Piece]
 
 
@@ -271,7 +286,7 @@ class _Town:
         self.center = self._near_center()
         self.villages: list[Point] = []
         self.built_up: np.ndarray | None = None
-        self.junctions: list[Point] = []
+        self.highway: list[Point] = []  # its middle
         # places without, or with only a few side streets, and their radius
         self.parks: list[tuple[Point, float]] = []
         self.industry: list[tuple[Point, float]] = []
@@ -527,29 +542,13 @@ class _Town:
                 self.lines.append(_Line(-1, _MAIN, road))
 
     def _plan_highway(self) -> None:
-        """
-        Add a highway past the town, and connect it with the two country roads that are
-        closest to the town. It crosses all others without a junction.
-        """
+        """Find a way for a highway past the town that crosses two country roads."""
         assert self.style.town_radius_m is not None
         roads = [_without_straight_points(line.points) for line in self.lines]
-
-        def _meetings(highway: list[Point]) -> list[Point]:
-            """Where other roads cross the highway, the closest to the town first."""
-            points = [
-                point
-                for road in roads
-                for a, b in itertools.pairwise(road)
-                for c, d in itertools.pairwise(highway)
-                if (point := _intersection(a, b, c, d)) is not None
-            ]
-            return sorted(points, key=lambda p: math.dist(p, self.center))
-
         places = [
             (self.center, self.style.town_radius_m),
             *((village, self.style.village_radius_m) for village in self.villages),
         ]
-        best: list[Point] | None = None
         best_score = (0, 100.0)  # number of junctions, distance to towns and villages
         for _ in range(60):
             angle = self.rng.uniform(0.0, 2 * math.pi)
@@ -570,23 +569,39 @@ class _Town:
             )
             if gap < 100.0 or not all(map(self._contains, road)):
                 continue
-            meetings = _meetings(_without_straight_points(road))
-            score = (min(2, len(self._spread(meetings))), gap)
+            kept: list[Point] = []
+            for point, _ in self._meetings(road, roads):
+                if self._is_apart(point, kept):
+                    kept.append(point)
+            score = (min(2, len(kept)), gap)
             if score > best_score:
-                best, best_score = road, score
-        if best is None:
+                self.highway, best_score = road, score
+        if not self.highway:
             raise TownGenerationError("no space for the highway")
-        self.junctions = self._spread(_meetings(best))[:2]
-        self.lines.append(_Line(-1, _HIGHWAY, best))
 
-    def _spread(self, points: list[Point]) -> list[Point]:
-        """Keep points that are 1 km away from those kept before, and not at the edge."""
-        kept: list[Point] = []
-        for point in points:
-            far = all(math.dist(point, other) > 1_000.0 for other in kept)
-            if far and min(*point, self.side - point[0], self.side - point[1]) > 300.0:
-                kept.append(point)
-        return kept
+    def _meetings(
+        self, highway: list[Point], roads: list[list[Point]]
+    ) -> list[tuple[Point, int]]:
+        """
+        Return where roads cross the highway at an angle of at least 30 degrees, and the
+        index of the road, the closest to the town first.
+        """
+        found = []
+        for i, road in enumerate(roads):
+            for a, b in itertools.pairwise(road):
+                for c, d in itertools.pairwise(highway):
+                    if (point := _intersection(a, b, c, d)) is not None:
+                        (ux, uy), (vx, vy) = _heading(a, b), _heading(c, d)
+                        if abs(ux * vy - uy * vx) >= 0.5:
+                            found.append((point, i))
+        return sorted(found, key=lambda at: math.dist(at[0], self.center))
+
+    def _is_apart(self, point: Point, others: list[Point]) -> bool:
+        """Whether a junction is 1 km away from all others, and not at the edge."""
+        x, y = point
+        return min(x, y, self.side - x, self.side - y) > 300.0 and all(
+            math.dist(point, other) > 1_000.0 for other in others
+        )
 
     def _place_parks_and_industry(self) -> None:
         """
@@ -688,8 +703,6 @@ class _Town:
                         queue.append((family, (a[0] - side * uy, a[1] + side * ux)))
 
         for line in self.lines:
-            if line.kind == _HIGHWAY:
-                continue
             for point, after in itertools.pairwise(line.points):
                 # planned roads follow no family: compare with the field
                 family = line.family
@@ -703,7 +716,7 @@ class _Town:
                 _offer(line.family, line.points)
         queue.extend((family, seed) for seed in seeds for family in (0, 1))
         for line in self.lines:
-            if line.family < 0 and line.kind != _HIGHWAY:
+            if line.family < 0:
                 for point in line.points[:: 2 if kind == _SIDE else 6]:
                     queue.extend((family, point) for family in (0, 1))
         while queue:
@@ -870,10 +883,19 @@ class _Town:
         self._trace_streets(_SIDE, self.spacing, [])
         nodes, edges = self._split_lines()
         edges = self._without_stubs(nodes, edges)
+        links = self._plan_collectors(nodes, edges)
+        for edge in itertools.chain.from_iterable(links):
+            edges[edge] = edges[edge]._replace(kind=_COLLECTOR)
         edges = self._thinned(nodes, edges)
         edges = self._without_loose_main_roads(nodes, edges)
+        edges = self._without_spare_collectors(nodes, edges, links)
         crossings, streets = self._streets(nodes, edges)
-        return crossings, self._with_land_uses(crossings, streets)
+        streets = self._with_land_uses(crossings, streets)
+        return (
+            self._with_highway(crossings, streets)
+            if self.highway
+            else (crossings, streets)
+        )
 
     def _trace_main_roads(self, seeds: list[Point]) -> None:
         """Trace the main roads of a town that covers the whole map."""
@@ -916,21 +938,17 @@ class _Town:
                 owners.append(k)
         cuts = self._cuts(np.array(starts), np.array(ends), np.array(owners))
         nodes: list[Point] = []
-        buckets: dict[tuple[int, int, int], list[int]] = defaultdict(list)
+        buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
 
-        def _node(point: Point, layer: int) -> int:
-            """Return the node at a point. Layer 1 is for the highway."""
-            if layer and any(
-                math.dist(point, j) < 2 * _MERGE_M for j in self.junctions
-            ):
-                layer = 0
+        def _node(point: Point) -> int:
+            """Return the node at a point."""
             i, j = (math.floor(v / _MERGE_M) for v in point)
             for di, dj in itertools.product((0, -1, 1), repeat=2):
-                for node in buckets.get((layer, i + di, j + dj), ()):
+                for node in buckets.get((i + di, j + dj), ()):
                     if math.dist(nodes[node], point) < _MERGE_M:
                         return node
             nodes.append(point)
-            buckets[layer, i, j].append(len(nodes) - 1)
+            buckets[i, j].append(len(nodes) - 1)
             return len(nodes) - 1
 
         edges: _Edges = {}
@@ -953,7 +971,7 @@ class _Town:
                 if not self._contains(point):
                     before = None
                     continue
-                node = _node(point, int(line.kind == _HIGHWAY))
+                node = _node(point)
                 is_new = (node, before) not in edges and (before, node) not in edges
                 if before is not None and before != node and is_new:
                     edges[before, node] = _Piece(line.kind, owners[k])
@@ -982,7 +1000,6 @@ class _Town:
         r, q = ends[first] - starts[first], ends[second] - starts[second]
         w = starts[second] - starts[first]
         cross = r[:, 0] * q[:, 1] - r[:, 1] * q[:, 0]
-        is_highway = np.array([line.kind == _HIGHWAY for line in self.lines])[owners]
         with np.errstate(divide="ignore", invalid="ignore"):
             t = (w[:, 0] * q[:, 1] - w[:, 1] * q[:, 0]) / cross
             u = (w[:, 0] * r[:, 1] - w[:, 1] * r[:, 0]) / cross
@@ -992,10 +1009,6 @@ class _Town:
         result: dict[int, set[float]] = defaultdict(set)
         for k in map(int, np.flatnonzero(hit)):
             i, j = int(first[k]), int(second[k])
-            if is_highway[i] != is_highway[j]:
-                x, y = starts[i] + float(t[k]) * r[k]
-                if all(math.dist((x, y), at) > _MERGE_M for at in self.junctions):
-                    continue
             result[i].add(round(min(1.0, max(0.0, float(t[k]))), 6))
             result[j].add(round(min(1.0, max(0.0, float(u[k]))), 6))
         return result
@@ -1048,10 +1061,14 @@ class _Town:
         spare = [
             (chain, _ends(chain))
             for chain in chains
-            if not groups.join(*_ends(chain)) and edges[chain[0]].kind == _SIDE
+            if not groups.join(*_ends(chain))
+            and all(edges[edge].kind == _SIDE for edge in chain)
         ][::-1]
         degree = Counter(node for edge in edges for node in edge)
-        count = Counter(degree.values())
+        # streets that leave the map do not end there
+        count = Counter(
+            n for node, n in degree.items() if n > 1 or not self._at_edge(nodes[node])
+        )
 
         def _change(node: int, by: int) -> None:
             count[degree[node]] -= 1
@@ -1145,15 +1162,124 @@ class _Town:
                     edges[edge] = edges[edge]._replace(kind=_SIDE)
         groups = _Groups()
         for edge, piece in edges.items():
-            if piece.kind != _SIDE:
+            if piece.kind == _MAIN:
                 groups.join(*edge)
-        sizes = Counter(groups.of(a) for (a, _), p in edges.items() if p.kind != _SIDE)
+        sizes = Counter(groups.of(a) for (a, _), p in edges.items() if p.kind == _MAIN)
         if not sizes:
             raise TownGenerationError("no main road crosses the map")
         largest = max(sizes, key=lambda g: (sizes[g], -g))
         for edge, piece in edges.items():
             if piece.kind == _MAIN and groups.of(edge[0]) != largest:
                 edges[edge] = piece._replace(kind=_SIDE)
+        return edges
+
+    # --- collector streets -----------------------------------------------------------
+
+    def _urban_length(self, nodes: list[Point], edge: tuple[int, int]) -> float:
+        """Length of a street, or 0 outside of towns and villages."""
+        (x0, y0), (x1, y1) = nodes[edge[0]], nodes[edge[1]]
+        inside = self._is_built_up(((x0 + x1) / 2, (y0 + y1) / 2))
+        return math.dist((x0, y0), (x1, y1)) if inside else 0.0
+
+    def _plan_collectors(
+        self, nodes: list[Point], edges: _Edges
+    ) -> list[list[tuple[int, int]]]:
+        """
+        Choose side streets that gather the traffic of others: long straight-on parts of
+        a line that start at a main road and meet at least three other streets. The next
+        one is always as far as possible from the main roads and collectors that run in
+        the same direction. Returns the edges of each, the most important one first.
+        """
+        if self.style.collector_share == 0.0:
+            return []
+        by_line: dict[int, list[tuple[int, int]]] = defaultdict(list)
+        meeting: Counter[int] = Counter()
+        at_main: set[int] = set()
+        # points on main roads and collectors, for each of the two directions
+        taken: list[list[Point]] = [[], []]
+        for edge, piece in edges.items():
+            meeting.update(edge)
+            if piece.kind == _SIDE:
+                by_line[piece.line].append(edge)
+            else:
+                at_main.update(edge)
+                family = self.lines[piece.line].family
+                for f in (0, 1) if family < 0 else (family,):
+                    taken[f].append(nodes[edge[0]])
+
+        links: list[tuple[list[tuple[int, int]], int, bool]] = []
+        middles: list[Point] = []
+        for k, own in by_line.items():
+            for chain in _chains(own):
+                part: list[tuple[int, int]] = []
+                path = _path(chain)
+                for there, edge in zip(path[1:], chain, strict=True):
+                    part.append(edge)
+                    if there not in at_main and there != path[-1]:
+                        continue
+                    length = sum(math.dist(nodes[a], nodes[b]) for a, b in part)
+                    ends = _ends(part)
+                    crossed = {n for e in part for n in e} - at_main
+                    joining = sum(meeting[n] - 2 for n in crossed if meeting[n] > 2)
+                    is_long = length >= _COLLECTOR_M and joining >= 3
+                    if is_long and at_main.intersection(ends):
+                        links.append(
+                            (part, self.lines[k].family, at_main.issuperset(ends))
+                        )
+                        middles.append(nodes[_path(part)[len(part) // 2]])
+                    part = []
+        if not links:
+            return []
+        spots = np.array(middles)
+        families = np.array([family for _, family, _ in links])
+        # one that connects two main roads is worth more than one that ends inside
+        worth = np.array([1.0 if connects else 0.5 for *_, connects in links])
+        away = np.full(len(links), math.inf)
+
+        def _update(family: int, points: list[Point]) -> None:
+            same = np.flatnonzero(families == family)
+            for start in range(0, len(points), 200):  # in parts, to save memory
+                some = np.array(points[start : start + 200])
+                gaps = np.hypot(*(spots[same, None] - some[None]).transpose(2, 0, 1))
+                away[same] = np.minimum(away[same], gaps.min(axis=1))
+
+        for family in (0, 1):
+            _update(family, taken[family])
+        chosen = []
+        room = self.style.collector_share * sum(
+            self._urban_length(nodes, edge) for edge in edges
+        )
+        away = np.minimum(away, 10 * self.side)
+        while room > 0.0:
+            best = int(np.argmax(np.round(away * worth, 3)))
+            if away[best] < _COLLECTOR_M / 2:
+                break
+            link, family, _ = links[best]
+            chosen.append(link)
+            room -= sum(self._urban_length(nodes, edge) for edge in link)
+            _update(family, [nodes[i] for i in _path(link)])
+        return chosen
+
+    def _without_spare_collectors(
+        self, nodes: list[Point], edges: _Edges, links: list[list[tuple[int, int]]]
+    ) -> _Edges:
+        """
+        Turn the least important collectors into side streets, as there are fewer streets
+        now, and those that do not lead to a main road anymore.
+        """
+        edges = dict(edges)
+        lengths = {edge: self._urban_length(nodes, edge) for edge in edges}
+        at_main = {n for e, p in edges.items() if p.kind == _MAIN for n in e}
+        room = self.style.collector_share * sum(lengths.values())
+        for link in links:
+            if link[0] not in edges:  # in a part of the map without a connection
+                continue
+            length = sum(lengths[edge] for edge in link)
+            if length <= room and at_main.intersection(_ends(link)):
+                room -= length
+            else:
+                for edge in link:
+                    edges[edge] = edges[edge]._replace(kind=_SIDE)
         return edges
 
     def _bent(self, a: Point, b: Point) -> list[Point]:
@@ -1194,12 +1320,12 @@ class _Town:
             piece = edges[edge]
             (x0, y0), (x1, y1) = nodes[edge[0]], nodes[edge[1]]
             middle = ((x0 + x1) / 2, (y0 + y1) / 2)
-            if piece.kind == _HIGHWAY:
-                return RoadClass.HIGHWAY, style.highway_limit_km_h, False
             if piece.kind == _MAIN:
                 if self._is_built_up(middle):
                     return RoadClass.ARTERIAL, style.main_limit_km_h, False
                 return RoadClass.COUNTRY_ROAD, style.country_limit_km_h, False
+            if piece.kind == _COLLECTOR:
+                return RoadClass.COLLECTOR, style.collector_limit_km_h, False
             is_one_way = one_way.get(piece.line, False)
             in_center = math.dist(middle, self.center) < style.center_radius_m
             if not style.has_lanes:
@@ -1223,12 +1349,12 @@ class _Town:
             if is_one_way and chain[0][0] != path[0]:
                 path = path[::-1]
             points = [nodes[i] for i in path]
-            if edges[chain[0]].kind == _SIDE:
+            if edges[chain[0]].kind != _MAIN:
                 points = _without_straight_points(points)
                 if len(points) == 2:
                     points = self._bent(*points)
             middle = points[len(points) // 2]
-            demand = 0.0 if road == RoadClass.HIGHWAY else self._demand(middle)
+            demand = self._demand(middle)
             for node in (path[0], path[-1]):
                 if node not in number:
                     number[node] = len(crossings)
@@ -1245,6 +1371,86 @@ class _Town:
                 )
             )
         return crossings, _mutually_reachable(len(crossings), streets)
+
+    # --- highway ---------------------------------------------------------------------
+
+    def _with_highway(
+        self, crossings: list[Point], streets: list[Street]
+    ) -> tuple[list[Point], list[Street]]:
+        """
+        Add the highway: two one-way roads next to each other. It passes over or under all
+        other roads. At a junction, two ramps connect each side of the highway with the
+        road that it crosses. Traffic can turn at the edge of the map, which stands for
+        the next junction beyond it.
+        """
+        style = self.style
+        crossings = list(crossings)
+        lines = [[crossings[s.start], *s.bends, crossings[s.end]] for s in streets]
+        middle = _without_straight_points(self.highway)
+        # traffic keeps right
+        sides = [self._right_of(middle), self._right_of(middle[::-1])]
+        # new crossings on the sides of the highway and on the roads: (distance, number)
+        on_side: list[list[tuple[float, int]]] = [[], []]
+        on_road: dict[int, list[tuple[float, int]]] = defaultdict(list)
+        ramps: list[Street] = []
+        junctions: list[Point] = []
+
+        def _add(point: Point) -> int:
+            crossings.append(point)
+            return len(crossings) - 1
+
+        def _ramp(start: int, end: int) -> Street:
+            limit = style.ramp_limit_km_h
+            return Street(start, end, limit, RoadClass.RAMP, one_way=True, demand=0.0)
+
+        for point, i in self._meetings(middle, lines):
+            if len(junctions) == 2 or not self._is_apart(point, junctions):
+                continue
+            plans = [_plan_ramps(side, lines[i], lines) for side in sides]
+            if any(plan is None for plan in plans):
+                continue
+            junctions.append(point)
+            for k, plan in enumerate(plans):
+                assert plan is not None
+                leave, enter, at_road = plan
+                first, last = (_add(_at(sides[k], along)) for along in (leave, enter))
+                on_side[k] += [(leave, first), (enter, last)]
+                if at_road == 0.0:
+                    node = streets[i].start
+                elif at_road == _length(lines[i]):
+                    node = streets[i].end
+                else:
+                    node = _add(_at(lines[i], at_road))
+                    on_road[i].append((at_road, node))
+                ramps += [_ramp(first, node), _ramp(node, last)]
+        if not junctions:
+            raise TownGenerationError("no space for a junction of the highway")
+
+        result: list[Street] = []
+        for i, s in enumerate(streets):
+            result += _cut(s, lines[i], on_road[i]) if on_road[i] else [s]
+        ends = [(_add(side[0]), _add(side[-1])) for side in sides]
+        whole = Street(
+            0, 1, style.highway_limit_km_h, RoadClass.HIGHWAY, one_way=True, demand=0.0
+        )
+        for k, side in enumerate(sides):
+            road = replace(whole, start=ends[k][0], end=ends[k][1])
+            result += _cut(road, side, on_side[k])
+            result.append(replace(whole, start=ends[k][1], end=ends[1 - k][0]))
+        return crossings, result + ramps
+
+    def _right_of(self, points: list[Point]) -> list[Point]:
+        """Return the line to the right of another one, for one side of a highway."""
+        moved = []
+        for k, (x, y) in enumerate(points):
+            ux, uy = _heading(
+                points[max(0, k - 1)], points[min(k + 1, len(points) - 1)]
+            )
+            x, y = x + _LANES_M * uy, y - _LANES_M * ux
+            moved.append(
+                _rounded(min(self.side, max(0.0, x)), min(self.side, max(0.0, y)))
+            )
+        return moved
 
     # --- land use --------------------------------------------------------------------
 
@@ -1310,6 +1516,107 @@ class _Town:
             replace(s, left=left.get(i), right=right.get(i))
             for i, s in enumerate(streets)
         ]
+
+
+# --- helpers for lines -------------------------------------------------------------------
+
+
+def _length(line: list[Point]) -> float:
+    """Return the length of a line."""
+    return sum(itertools.starmap(math.dist, itertools.pairwise(line)))
+
+
+def _at(line: list[Point], along: float) -> Point:
+    """Return the point at a distance from the start of a line."""
+    for a, b in itertools.pairwise(line):
+        length = math.dist(a, b)
+        if along <= length:
+            t = along / length
+            return _rounded(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+        along -= length
+    return line[-1]
+
+
+def _cut(
+    street: Street, line: list[Point], at: list[tuple[float, int]]
+) -> list[Street]:
+    """Split a street at new crossings, given as (distance from its start, number)."""
+    away = list(
+        itertools.accumulate(
+            itertools.starmap(math.dist, itertools.pairwise(line)), initial=0.0
+        )
+    )
+    stops = [(0.0, street.start), *sorted(at), (away[-1], street.end)]
+    return [
+        replace(
+            street,
+            start=start,
+            end=end,
+            bends=tuple(
+                p for p, d in zip(line, away, strict=True) if first + 1 < d < last - 1
+            ),
+        )
+        for (first, start), (last, end) in itertools.pairwise(stops)
+    ]
+
+
+def _plan_ramps(
+    side: list[Point], road: list[Point], lines: list[list[Point]]
+) -> tuple[float, float, float] | None:
+    """
+    Plan the two ramps between one side of a highway and a road that it crosses. Both are
+    to the right of the highway.
+
+    Args:
+        side: The side of the highway, in the direction of travel.
+        road: The road.
+        lines: All roads, which the ramps must not cross.
+
+    Returns:
+        Where the first ramp leaves the highway, where the second one joins it, and where
+        both meet the road, as distances from the start of each line. None if there is no
+        space.
+    """
+    along_side = 0.0
+    for a, b in itertools.pairwise(side):
+        along_road = 0.0
+        for c, d in itertools.pairwise(road):
+            if (point := _intersection(a, b, c, d)) is not None:
+                along_side += math.dist(a, point)
+                along_road += math.dist(c, point)
+                break
+            along_road += math.dist(c, d)
+        else:
+            along_side += math.dist(a, b)
+            continue
+        break
+    else:
+        return None
+    (ux, uy), (vx, vy) = _heading(a, b), _heading(c, d)
+    leads_right = uy * vx - ux * vy > 0.0
+    room = _length(road) - along_road if leads_right else along_road
+    if room > _RAMP_ON_ROAD_M + 2 * _MERGE_M:
+        reach = _RAMP_ON_ROAD_M if leads_right else -_RAMP_ON_ROAD_M
+        at_road = along_road + reach
+    elif room > _RAMP_ON_ROAD_M / 2:  # the ramps meet the next crossing instead
+        at_road = _length(road) if leads_right else 0.0
+    else:
+        return None
+    leave, enter = along_side - _RAMP_ON_HIGHWAY_M, along_side + _RAMP_ON_HIGHWAY_M
+    if leave <= 0.0 or enter >= _length(side):
+        return None
+    x, y = _at(road, at_road)
+    for start in (_at(side, leave), _at(side, enter)):
+        # without the last 10 cm, where the ramp meets the road
+        ux, uy = _heading(start, (x, y))
+        end = x - 0.1 * ux, y - 0.1 * uy
+        for line in [*lines, side]:
+            for a, b in itertools.pairwise(line):
+                at = _intersection(start, end, a, b)
+                # the ramp starts at the side of the highway
+                if at and (line is not side or math.dist(at, start) > 1.0):
+                    return None
+    return leave, enter, at_road
 
 
 def _middle(outline: list[Point]) -> Point:

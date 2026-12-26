@@ -50,10 +50,12 @@ class TestWltc:
         ("road", "limit", "dense", "light"),
         [
             (RoadClass.LANE, 30.0, 17.4, 26.3),
+            (RoadClass.COLLECTOR, 30.0, 17.4, 26.3),
             (RoadClass.STREET, 50.0, 18.9, 36.7),
             (RoadClass.ARTERIAL, 50.0, 36.7, 42.6),
             (RoadClass.COUNTRY_ROAD, 100.0, 56.7, 83.5),
             (RoadClass.HIGHWAY, 130.0, 92.0, 92.0),
+            (RoadClass.RAMP, 50.0, 36.7, 42.6),
         ],
     )
     def test_road_limit_and_traffic_decide_the_speed(

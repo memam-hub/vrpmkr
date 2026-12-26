@@ -66,11 +66,11 @@ PINNED_STREET_CHECKSUM = (
     "46f3055f34ea292ec65e2bad5fbbd607071ac9e212762d76e776d8ded29dfc12"
 )
 # Same for the generated maps, see TownStyle.
-PINNED_MAP_VERSION = 3
+PINNED_MAP_VERSION = 6
 PINNED_MAP_CHECKSUMS = {
-    "grid_city": "92666cb10916273a6f41c17f06f95c7db1e701c9baf9611afb5f304b5830b27a",
-    "old_town": "04aaa2715adf387652d61c86cd9e18b67e4b3b45bd89c085776e4e170aad7e78",
-    "small_town": "8f72fb692ec88fc94ba74007e3cf88d4f6e41fad64fd1692d15c727770c66bce",
+    "grid_city": "b6b9559050f09c74d6fd76112cf37c922db298a5968621ff59eb406f3135193e",
+    "old_town": "4a411d88691ba5e0e4e53ec21d848cf4470fa702378c73747260c66c55a73638",
+    "small_town": "1ea84c657eccf316f28512145b9a0a512f493d626836c3994567d1a98a4484eb",
 }
 
 
