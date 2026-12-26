@@ -5,6 +5,7 @@ import random
 
 import numpy as np
 import pytest
+from conftest import STYLES, town_map
 
 from vrpmkr import (
     DrivingCycle,
@@ -136,24 +137,40 @@ class TestRoutes:
             for k in range(side**2):
                 time = np.minimum(time, time[:, [k]] + time[[k], :])
             routes = town.routes(crossings, _at_limit(top_speed))
-            found = [[_minutes(route) for route in row] for row in routes]
-            assert np.allclose(found, time, atol=1.0e-6)
-            for row in routes:
-                for route in row:
-                    length = sum(map(math.dist, route.points, route.points[1:]))
-                    assert route.distance_m == pytest.approx(length)
+            assert np.allclose(routes.times_min, time, atol=1.0e-6)
+            for i, j in np.ndindex(time.shape):
+                route = routes.route(i, j)
+                assert _minutes(route) == pytest.approx(routes.times_min[i, j])
+                assert route.distance_m == pytest.approx(routes.distances_m[i, j])
+                length = sum(map(math.dist, route.points, route.points[1:]))
+                assert route.distance_m == pytest.approx(length)
 
     def test_kept_routes_belong_to_the_vehicle_and_the_points(self, town) -> None:
-        assert town.routes([A, B], _at_limit())[0][1].distance_m == pytest.approx(
-            10_000.0
-        )
-        assert town.routes([A, B], _at_limit(60.0))[0][1].distance_m == pytest.approx(
-            6_000.0
-        )
-        assert town.routes([A, C], _at_limit(60.0))[0][1].distance_m == pytest.approx(
-            12_000.0
-        )
+        def _meters(first, second, top_speed=None):
+            points = [first, second]
+            return town.routes(points, _at_limit(top_speed)).distances_m[0, 1]
+
+        assert _meters(A, B) == pytest.approx(10_000.0)
+        assert _meters(A, B, 60.0) == pytest.approx(6_000.0)
+        assert _meters(A, C, 60.0) == pytest.approx(12_000.0)
         assert town.routes([A, B], _at_limit(120.0)) is town.routes([A, B], _at_limit())
+
+    @pytest.mark.parametrize("name", list(STYLES))
+    def test_table_of_routes_agrees_with_single_routes(self, name) -> None:
+        town, profile = town_map(name), DrivingProfile(DrivingCycle.wltc())
+        places = town.sampler(town.demand)
+        points = [places(i / 24) for i in range(25)]
+        # two stops on one street, in both directions, and one at a crossing
+        street = next(i for i, s in enumerate(town.streets) if s.one_way or i > 500)
+        points += [
+            town.coordinates(StreetPosition(street, share)) for share in (0.0, 0.3, 0.7)
+        ]
+        table = town.routes(points, profile)
+        for i, j in np.ndindex(table.times_min.shape):
+            route = town.route(points[i], points[j], profile)
+            assert table.route(i, j).points == route.points
+            assert table.times_min[i, j] == pytest.approx(route.time_min)
+            assert table.distances_m[i, j] == pytest.approx(route.distance_m)
 
     @pytest.mark.parametrize("top_speed", [None, 60.0])
     def test_no_trip_is_longer_than_the_upper_limit(self, town, top_speed) -> None:

@@ -71,7 +71,10 @@ def test_values_of_a_freight_stop(
         (_ride, {"load_psg": -1}),
         (_ride, {"pickup_node_idx": -1}),
         (_ride, {"service_time": -1.0}),
-        (_ride, {"tw_pickup_late": 15.0}),  # after the start of the delivery window
+        (
+            _ride,
+            {"tw_pickup_early": 25.0, "tw_pickup_late": 30.0},
+        ),  # after the delivery
         (_ride, {"tw_delivery_early": 25.0}),
         (_stop, {"load_pickup": 0.0}),  # neither a pickup nor a delivery
         (_stop, {"load_pickup": -10.0}),

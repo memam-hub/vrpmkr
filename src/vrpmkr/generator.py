@@ -1743,7 +1743,7 @@ class InstanceMaker:
                 all main roads count the same.
         """
         if (streets := self._streets) is None:
-            blocks = self._sample_separated_blocks(nr_gen, min_chebyshev=4)
+            blocks = self._sample_separated_blocks(nr_gen)
             return [self._jitter_within_block(block) for block in blocks]
         is_main = np.array([s.road == RoadClass.ARTERIAL for s in streets.streets])
         size = is_main * (streets.demand if near_demand else streets.lengths)
@@ -2130,31 +2130,33 @@ class InstanceMaker:
             "places with demand"
         )
 
-    def _sample_separated_blocks(
-        self, n: int, min_chebyshev: int
-    ) -> list[tuple[int, int]]:
-        """
-        Sample <n> grid blocks that are pairwise at least <min_chebyshev> apart
-        (Chebyshev distance), from the full grid. Used for charging stations and
-        depots, which are always placed independent of the request spatial
-        family (see sample_stations/sample_depots).
-        """
+    # Stations, and depots, on a map without streets are this many blocks apart in at least
+    # one direction, or less if not all of them fit
+    BLOCK_SEPARATION = 4
+
+    def _sample_separated_blocks(self, n: int) -> list[tuple[int, int]]:
+        """Sample blocks of the whole grid that are apart, see BLOCK_SEPARATION."""
         full_grid = [
             (x, y) for x in range(self._nr_blocks) for y in range(self._nr_blocks)
         ]
-        for _ in range(2000):
-            chosen: list[tuple[int, int]] = []
-            candidates = full_grid[:]
-            self._rng.shuffle(candidates)
-            for b in candidates:
-                if all(
-                    max(abs(b[0] - c[0]), abs(b[1] - c[1])) >= min_chebyshev
-                    for c in chosen
-                ):
-                    chosen.append(b)
-                    if len(chosen) == n:
-                        return chosen
-        raise InstanceGenerationError("could not sample separated blocks")
+        for separation in range(self.BLOCK_SEPARATION, 0, -1):
+            if n > math.ceil(self._nr_blocks / separation) ** 2:
+                continue  # they cannot fit
+            for _ in range(2000):
+                chosen: list[tuple[int, int]] = []
+                candidates = full_grid[:]
+                self._rng.shuffle(candidates)
+                for b in candidates:
+                    if all(
+                        max(abs(b[0] - c[0]), abs(b[1] - c[1])) >= separation
+                        for c in chosen
+                    ):
+                        chosen.append(b)
+                        if len(chosen) == n:
+                            return chosen
+        raise InstanceGenerationError(
+            f"{n} stations or depots do not fit into {len(full_grid)} blocks"
+        )
 
     def _plot_cluster_diagnostic(
         self,

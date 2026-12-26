@@ -77,7 +77,7 @@ _Generated._
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
 | `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
-| `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `LandUse`, `Street`, `Block`, `StreetPosition`, `StreetRoute`, `StreetMap` |
+| `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `LandUse`, `Street`, `Block`, `StreetPosition`, `StreetRoute`, `RouteTable`, `StreetMap` |
 | `towns.py` | Generated towns: street maps that look like a grid city, an old town, or a small town. | `TownGenerationError`, `TownStyle` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
@@ -225,6 +225,7 @@ Built-in agents, _generated_.
 | A failed insertion leaves the journey unchanged. | `tests/unit/test_instance_zero_cs_heuristic.py::test_infeasible_insert_leaves_journey_unchanged` |
 | A charging stop that does not help is removed again. | `tests/regression/test_known_bugs_stay_fixed.py::test_failed_recharge_attempt_leaves_no_station_in_route` |
 | A freight stop delivers before it picks up, and only what is on board. | `tests/regression/test_known_bugs_stay_fixed.py::test_freight_stop_cannot_deliver_more_than_currently_carried` |
+| Rides can overlap within capacity and ride time, but no station is visited with passengers on board unless the limits allow it. | `tests/integration/test_shared_rides.py::test_station_with_passengers_on_board` |
 | No visit exceeds the maximum delay; with 0, time windows are hard. | `tests/unit/test_limits.py::test_maximum_delay` |
 | No passenger is on board for longer than allowed. The pickup is postponed instead of waiting on board. | `tests/unit/test_limits.py::test_passenger_boards_later_instead_of_waiting_on_board` |
 | No agent exceeds its maximum cost or shift. | `tests/unit/test_limits.py::test_maximum_cost_covers_dispatch_operation_and_charging` |
@@ -254,6 +255,10 @@ Built-in agents, _generated_.
 - **Trips belong to agents.** `Network` keeps one table of distances, times, and speeds for
   all agents that drive alike. Always pass the agent name to `dist()`, `time()`, and
   `segments()`: without it, they return nominal trips.
+- **Routes are searched only from the places of an instance.** The routes between all
+  crossings of an old town take about 1 min and 0.9 GB for each way of driving, and an
+  instance with 1,000 stops needs about an eighth of them. Lengths and times are kept as
+  tables, and a route itself is traced when it is needed.
 - **Routes are compared in whole microseconds.** Equally fast routes are then really equal,
   and the order of the streets decides on every operating system.
 - **A map depends only on its style and seed.** `TownStyle.make_map()` has its own random
@@ -315,6 +320,10 @@ Built-in agents, _generated_.
   divided. The scripts for real places count both sides of a divided road once.
 - **Speeding up is not counted.** Energy use depends on the speeds of the driving cycle,
   but not on accelerating and braking, so it is too low in city traffic.
+- **The built-in heuristic does not share rides.** It delivers each passenger right after
+  the pickup, so its fleets for DARP are larger than necessary. The data model, limits, and
+  validator support shared rides, for other algorithms. A heuristic for them would need fast
+  checks of insertions, as `insert_request()` computes the whole route again.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),
   the fleet stops growing once capacity, SoC, and shift are feasible, even if visits are
   late.

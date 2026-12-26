@@ -721,6 +721,8 @@ class BaseJourney(ABC):
             elif isinstance(n_curr, StationSolutionNode):
                 soc_dep = min(1.0, max(n_curr.soc_target, n_curr.soc_arr))
                 cs = self._scenario.stations[n_curr.cs_name]
+                if not self._may_visit_station(n_curr.load_arr):
+                    soc_feasible = False
                 # a negative SoC is already infeasible (see above)
                 t_chg = cs.replenish_time(max(0.0, n_curr.soc_arr), max(0.0, soc_dep))
                 t_dep = n_curr.t_arr + t_chg + self._agent.service_time
@@ -747,6 +749,10 @@ class BaseJourney(ABC):
             else:
                 raise JourneyFeasibilityError("invalid node type.")
         return soc_feasible, None
+
+    def _may_visit_station(self, load: float) -> bool:
+        """Whether the agent may visit a station with this load on board."""
+        return True
 
     def _depart_just_in_time(self) -> bool:
         """
@@ -876,6 +882,9 @@ class PassengerJourney(BaseJourney):
             -float(request.load_psg),
             True,
         )
+
+    def _may_visit_station(self, load: float) -> bool:
+        return load <= 0.0 or self._scenario.limits.allows_charging_with_passengers
 
     def _insert_request(
         self,

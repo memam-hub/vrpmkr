@@ -29,6 +29,9 @@ longer load.
   `remove_station()`, `copy()`, `is_feasible`, and `Network.station_copies()`.
 - `ScenarioLimits`: maximum delay and ride time. `max_delay_min=0.0` gives hard time
   windows.
+- `ScenarioLimits.allows_charging_with_passengers`: by default, no station is visited with
+  passengers on board.
+- The time windows of the pickup and delivery of a `PassengerRequest` may overlap.
 - `BaseAgent.max_cost`: optional limit on the cost of an agent.
 - `BaseAgent.can_use_station()`.
 
@@ -100,6 +103,8 @@ longer load.
 - The legend is next to the map, and font settings of other plots do not change.
 
 ### Fixed
+- Without a street map, no instance could have more than 9 stations or depots. They now
+  move closer together if necessary, so that up to 100 fit.
 - **BREAKING:** A visit is late only if its service *starts* after the time window closes.
   Before, service had to *end* by then.
 - `compatible_station_kinds` was stored but ignored. Saved solutions that visit an

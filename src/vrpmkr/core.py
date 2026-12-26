@@ -378,7 +378,7 @@ class PassengerRequest(BaseRequest):
             Validator.is_non_negative(name, getattr(self, name))
         for n1, n2 in (
             ("tw_pickup_early", "tw_pickup_late"),
-            ("tw_pickup_late", "tw_delivery_early"),
+            ("tw_pickup_early", "tw_delivery_late"),
             ("tw_delivery_early", "tw_delivery_late"),
         ):
             Validator.is_less_equal(n1, getattr(self, n1), n2, getattr(self, n2))

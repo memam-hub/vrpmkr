@@ -3,11 +3,15 @@ Unit tests for InstanceMaker.sample_requests/sample_agents/sample_depots, called
 directly (not through generate_one), and custom_counts validation.
 """
 
+import itertools
+import math
+
 import pytest
 
 from vrpmkr import (
     FreightAgent,
     FreightRequest,
+    InstanceGenerationError,
     PassengerRequest,
     ProblemContext,
     ScenarioArrival,
@@ -109,6 +113,20 @@ class TestSampleStations:
     def test_negative_raises(self, maker) -> None:
         with pytest.raises(ValueError):
             maker.sample_stations(-1)
+
+    @pytest.mark.parametrize(
+        ("nr", "blocks_apart"), [(9, 4), (10, 3), (21, 2), (100, 1)]
+    )
+    def test_many_stations_move_closer_together(self, maker, nr, blocks_apart) -> None:
+        stations = maker.sample_stations(nr).values()
+        blocks = [[int(value // 1_000) for value in s.location] for s in stations]
+        assert len(blocks) == nr
+        gaps = [math.dist(a, b) for a, b in itertools.combinations(blocks, 2)]
+        assert min(gaps) >= blocks_apart
+
+    def test_more_stations_than_blocks_raise(self, maker) -> None:
+        with pytest.raises(InstanceGenerationError, match="do not fit"):
+            maker.sample_stations(101)
 
 
 class TestSampleDepots:
