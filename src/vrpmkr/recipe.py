@@ -1,8 +1,8 @@
 """
-Recipes: small files from which InstanceMaker recreates a generated instance.
+Recipes: small files from which InstanceMaker recreates a generated instance or suite.
 
 A recipe holds everything that the result depends on: the seed, all arguments and maker
-settings, and the versions of the generators. A checksum of the scenario proves that the
+settings, and the versions of the generators. A checksum of each scenario proves that the
 recreated instance is the same one.
 """
 
@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from numbers import Real
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 from . import __version__
 
@@ -37,6 +37,7 @@ GENERATOR_RELEASES: dict[str, dict[int, str]] = {
         7: "unreleased",
         8: "unreleased",
         9: "unreleased",
+        10: "unreleased",
     },
     "map": {
         1: "unreleased",
@@ -90,38 +91,43 @@ def _canonical(value: Any) -> Any:
     return value
 
 
-def scenario_checksum(scenario: ProblemScenario) -> str:
-    """Return the SHA-256 checksum of a scenario, without its generation data."""
-    data = scenario.to_dict()
-    del data["generation_data"]
+def checksum_of(data: Mapping[str, Any]) -> str:
+    """Return the SHA-256 checksum of serialized data."""
     text = json.dumps(_canonical(data), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-@dataclass(frozen=True)
-class InstanceRecipe:
+def scenario_checksum(scenario: ProblemScenario) -> str:
     """
-    Everything needed to recreate a generated instance, see InstanceMaker.from_recipe.
-    It covers the scenario and the built-in solution, not the solutions of other
-    algorithms.
+    Return the checksum of a scenario, without its generation data. A street map counts
+    with its own checksum, which is computed only once if scenarios share the map.
+    """
+    streets = scenario.network.streets
+    data = scenario.to_dict(include_streets=False)
+    del data["generation_data"]
+    return checksum_of(data | {"streets": streets.checksum if streets else None})
+
+
+@dataclass(frozen=True, kw_only=True)
+class _Recipe:
+    """
+    What the recipes of instances and suites have in common.
 
     Attributes:
-        inputs: Arguments of InstanceMaker.generate_one and settings of the maker.
-        checksum: Checksum of the scenario, see scenario_checksum.
-        generators: Version of each generator that made the instance.
-        vrpmkr_version: Version of vrpmkr that made the instance, for information.
+        inputs: Arguments of the generating method and settings of the maker.
+        generators: Version of each generator that was used.
+        vrpmkr_version: Version of vrpmkr that was used, for information.
         schema: Version of the recipe format.
     """
 
     inputs: dict[str, Any]
-    checksum: str
     generators: dict[str, int]
     vrpmkr_version: str = __version__
     schema: int = RECIPE_SCHEMA
 
     def check_versions(self) -> None:
         """
-        Check that the installed vrpmkr has the generators that made the instance.
+        Check that the installed vrpmkr has the generators that were used.
 
         Raises:
             RecipeError: If it does not, with the release to use instead.
@@ -139,11 +145,11 @@ class InstanceRecipe:
             raise RecipeError(
                 f"the recipe needs version {version} of the {name} generator (vrpmkr "
                 f"release: {release}), but this vrpmkr has version {current[name]}. "
-                f"The instance was made with vrpmkr {self.vrpmkr_version}."
+                f"The recipe was made with vrpmkr {self.vrpmkr_version}."
             )
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> InstanceRecipe:
+    def from_dict(cls, data: dict[str, Any]) -> Self:
         """
         Create a recipe from the output of to_dict().
 
@@ -167,7 +173,7 @@ class InstanceRecipe:
         return asdict(self)
 
     @classmethod
-    def load(cls, path: str | Path) -> InstanceRecipe:
+    def load(cls, path: str | Path) -> Self:
         """Load a recipe from a JSON file."""
         with open(path, "r", encoding="utf-8") as file:
             return cls.from_dict(json.load(file))
@@ -179,3 +185,30 @@ class InstanceRecipe:
         with open(path, "w", encoding="utf-8") as file:
             json.dump(self.to_dict(), file, indent=2)
         return str(path)
+
+
+@dataclass(frozen=True, kw_only=True)
+class InstanceRecipe(_Recipe):
+    """
+    Everything needed to recreate a generated instance, see InstanceMaker.from_recipe.
+    It covers the scenario and the built-in solution, not the solutions of other
+    algorithms.
+
+    Attributes:
+        checksum: Checksum of the scenario, see scenario_checksum.
+    """
+
+    checksum: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class SuiteRecipe(_Recipe):
+    """
+    Everything needed to recreate all files of a suite, see
+    InstanceMaker.suite_from_recipe.
+
+    Attributes:
+        checksums: Checksum of each scenario, by name.
+    """
+
+    checksums: dict[str, str]

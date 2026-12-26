@@ -32,12 +32,16 @@ longer load.
 - `ScenarioLimits.allows_charging_with_passengers`: by default, no station is visited with
   passengers on board.
 - The time windows of the pickup and delivery of a `PassengerRequest` may overlap.
+- `clustered_ends`: whether the pickups or the deliveries of clustered rides are in the
+  clusters. Suites have both equally often.
 - `BaseAgent.max_cost`: optional limit on the cost of an agent.
 - `BaseAgent.can_use_station()`.
 - Problems without energy: `EnergyConsumptionModel.none()` for the agents, and
   `station_pool=[]` for instances without stations.
 
 **Files**
+- `ProblemInstance.to_json(path, map_file=...)` saves the street map to a file of its own,
+  and `StreetMap.to_json()` and `from_json()` save and load a map.
 - `load_evrptw()` and `save_evrptw()` for files in the format of Schneider et al. (2014),
   with `LinearFreightAgent`, `DepotNode.closing_time`, and `ScenarioSpec.label`.
 - `ProblemInstance.recipe()` and `InstanceMaker.from_recipe()`: a small file from which the
@@ -93,7 +97,17 @@ longer load.
 - Requests with equal opening times are served in the order in which they were generated.
 - `SolutionInfo.solver_name` is empty by default.
 
+**Suites**
+- **BREAKING:** All instances of a suite share one map, saved as `map.json`, or one per
+  size with `map_per_size=True`.
+- **BREAKING:** A suite has one recipe, `suite.recipe.json`, instead of one per instance.
+  `InstanceMaker.suite_from_recipe()` generates all files again.
+- **BREAKING:** The manifest holds file names instead of paths.
+- `custom_counts` works in `generate_suite()`. Before, the size `CUSTOM` was left out.
+
 **Names**
+- **BREAKING:** Shorter names of generated scenarios, e.g., `RRP_M_07_RIT` instead of
+  `EMG_DARP_M_007_R_I_T`. See the table in the guide.
 - **BREAKING:** `max_shift_h` replaces `max_drive_time_h`, as it includes waiting and
   charging.
 - **BREAKING:** `InstanceMaker.from_recipe()` replaces `generate_from_json_seed()`, which

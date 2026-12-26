@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import heapq
 import itertools
+import json
 import math
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import cached_property
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -20,6 +22,7 @@ from matplotlib.collections import LineCollection, PolyCollection
 
 from .core import Validator
 from .driving_cycles import DrivingProfile, combine
+from .recipe import checksum_of
 
 Point = tuple[float, float]
 # crossing -> [(neighbor, travel time in microseconds, street)]
@@ -825,6 +828,28 @@ class StreetMap:
         """Return the color of each land use on the map, see plot."""
         present = {use for s in self.streets for use in (s.left, s.right)}
         return {u: color for u, color in _LAND_USE_COLORS.items() if u in present}
+
+    @cached_property
+    def checksum(self) -> str:
+        """SHA-256 checksum of the map, by which instances recognize their map file."""
+        return checksum_of(self.to_dict())
+
+    @classmethod
+    def from_json(cls, path: str | Path) -> StreetMap:
+        """Load a street map from a file of to_json()."""
+        with open(path, encoding="utf-8") as file:
+            data = json.load(file)
+        streets = cls.from_dict(data)
+        streets.origin = data.get("origin")
+        return streets
+
+    def to_json(self, path: str | Path) -> str:
+        """Save the street map to a JSON file and return the file path."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as file:
+            json.dump(self.to_dict() | {"origin": self.origin}, file)
+        return str(path)
 
     @classmethod
     def from_dict(cls, data: dict) -> StreetMap:

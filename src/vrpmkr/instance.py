@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import time
 from dataclasses import InitVar, dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ from .scenario import ProblemScenario
 from .solution import ProblemSolution, SolutionStatus
 from .solvers import ConstructiveHeuristic, SolutionAlgorithm
 from .spec import ScenarioSize
+from .streets import StreetMap
 
 
 class InstanceCompatibilityError(RuntimeError):
@@ -248,14 +251,88 @@ class ProblemInstance:
             station_registry: Optional. Custom station classes by STATION_TYPE.
         """
         with open(path, "r", encoding="utf-8") as file:
-            return cls.from_dict(json.load(file), agent_registry, station_registry)
+            data = json.load(file)
+        network = data["scenario"]["network"]
+        reference = network.get("streets")
+        if reference is not None and "file" in reference:
+            streets = _load_map(Path(path).parent / reference["file"], reference)
+            network["streets"] = streets
+            inputs = _recipe_inputs(data)
+            if inputs.get("streets") == reference:
+                inputs["streets"] = json.loads(json.dumps(streets.to_dict()))
+        return cls.from_dict(data, agent_registry, station_registry)
 
-    def to_json(self, path: str | Path) -> str:
-        """Export the problem instance to a JSON file and return the file path."""
+    def to_json(self, path: str | Path, map_file: str | Path | None = None) -> str:
+        """
+        Save the instance to a JSON file, which from_json() loads again.
+
+        Args:
+            path: File path.
+            map_file: Optional. File for the street map, which several instances can
+                share. The instance then only holds its path, relative to its own folder,
+                and a checksum. By default, the instance contains its map.
+
+        Returns:
+            str: The file path.
+
+        Raises:
+            ValueError: If map_file already holds another map.
+        """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
+        data = self.to_dict()
+        streets = self.scenario.network.streets
+        if streets is not None and map_file is not None:
+            if not Path(map_file).exists():
+                streets.to_json(map_file)
+            reference = {
+                "file": Path(os.path.relpath(map_file, path.parent)).as_posix(),
+                "checksum": streets.checksum,
+            }
+            _load_map(Path(map_file), reference)
+            data["scenario"]["network"]["streets"] = reference
+            data["scenario"]["generation_data"] = copy.deepcopy(
+                data["scenario"]["generation_data"]
+            )
+            inputs = _recipe_inputs(data)
+            if "crossings" in (inputs.get("streets") or {}):
+                inputs["streets"] = reference
         with open(path, "w", encoding="utf-8") as file:
             # a street map has too many numbers for one line each
-            indent = 2 if self.scenario.network.streets is None else None
-            json.dump(self.to_dict(), file, indent=indent)
+            has_map = "crossings" in data["scenario"]["network"].get("streets", {})
+            json.dump(data, file, indent=None if has_map else 2)
         return str(path)
+
+
+def _recipe_inputs(data: dict[str, Any]) -> dict[str, Any]:
+    """Return the inputs of the recipe in a serialized instance, if it has one."""
+    recipe = data["scenario"]["generation_data"].get("recipe") or {}
+    inputs: dict[str, Any] = recipe.get("inputs", {})
+    return inputs
+
+
+def _load_map(path: Path, reference: dict[str, str]) -> StreetMap:
+    """
+    Load the map file of an instance. Instances that are loaded one after the other share
+    the map, so that it is only read once.
+
+    Raises:
+        FileNotFoundError: If the file is missing.
+        ValueError: If the file holds another map.
+    """
+    if not path.exists():
+        raise FileNotFoundError(
+            f"the instance needs its street map, but {path} does not exist: keep both "
+            "files together"
+        )
+    status = path.stat()
+    streets = _read_map(path.resolve(), status.st_mtime_ns, status.st_size)
+    if streets.checksum != reference["checksum"]:
+        raise ValueError(f"{path} is not the street map of the instance")
+    return streets
+
+
+@lru_cache(maxsize=4)
+def _read_map(path: Path, modified: int, size: int) -> StreetMap:
+    """Read a map file. The other arguments let a changed file be read again."""
+    return StreetMap.from_json(path)

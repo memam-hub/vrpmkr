@@ -24,46 +24,46 @@ pytestmark = pytest.mark.regression
 
 # If these scenarios change on purpose, add a version to GENERATOR_RELEASES and replace
 # both the version and the checksums.
-PINNED_VERSION = 9
+PINNED_VERSION = 10
 PINNED_CHECKSUMS = {
     (
         ProblemContext.DARP,
         ScenarioSize.M,
         ScenarioType.RANDOM,
-    ): "5765522b694e32bde4461d43403dbeb6ffcd550a9111ec4d63187d98910294c2",
+    ): "d14626618453a7b0205357ed7e3f4c941a382e34f71aac13e41487866efec5f9",
     (
         ProblemContext.VRPPD,
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
-    ): "b2a23cb5d68d2eca9978dcf2eaa5f6fc2e5e0dc058237318b538bbf4d2e42183",
+    ): "abd2aa2881e3fec614fe270c03853964956610828aeb3c420f71b29b7eb78272",
     (
         ProblemContext.VRPB,
         ScenarioSize.M,
         ScenarioType.MIXED,
-    ): "63c86adc61a2d22ba42f6e4482d8e520b99ef3fedfe9c1594a5727a7bad444fa",
+    ): "46d71062f33f609ea0097c0d811867aa10ba4f67ff1164d3c88f51dd79dfaf55",
     (
         ProblemContext.VRPL,
         ScenarioSize.M,
         ScenarioType.RANDOM,
-    ): "0dc2b4dea0cc09d6f0466141977511ecf4e5efadea220458fb7b4c27b7201bd5",
+    ): "18b446fa89e598427a9811768d3c57452dbaa4b9ccd28292abbb3b703d398b3c",
     (
         ProblemContext.VRPMDP,
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
-    ): "c47e84c8ff0c2e37633dacb98b8891bb08a5898e70654ef44267a46d41a6203a",
+    ): "ccb564d794e0a33feb441643fc31da8a1f1b795376bcb2499cf8f90d53bf2c44",
     (
         ProblemContext.DARP,
         ScenarioSize.L,
         ScenarioType.MIXED,
-    ): "c84d2d4347936e9edaa2829b9bca88fd6e361b712e2fa8f54eb8b202e3d0974e",
+    ): "8ea290ce7b70e2e011c28417fc0200b2b9ba06fbee747a17ca51f7fb772d1195",
     (
         ProblemContext.VRPL,
         ScenarioSize.L,
         ScenarioType.CLUSTERED,
-    ): "f161b8bf0b693db354e258ea916333c00821f54c80ed6cb51c389da6d1a0a804",
+    ): "b3c6b365ca91a5e6a9818a9b7ac22d27de65a3f059d935a31d6cbfe48ed31126",
 }
 PINNED_STREET_CHECKSUM = (
-    "b08a4fb67994649b66d7dad9d38f982ff8357208a82b555778cc6937d31f486b"
+    "f55174df7b637badf7c9c44172f3aef976b97247e5c987de8ddee4deee168e7f"
 )
 # Same for the generated maps, see TownStyle.
 PINNED_MAP_VERSION = 10

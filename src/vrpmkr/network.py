@@ -757,7 +757,14 @@ class Network:
         nodes = [NetworkNode.from_dict(n) for n in data["nodes"]]
         distances_m = times_min = driving_cycle = streets = None
         if "streets" in data:
-            streets = StreetMap.from_dict(data["streets"])
+            streets = data["streets"]
+            if not isinstance(streets, StreetMap):
+                if "crossings" not in streets:
+                    raise ValueError(
+                        "the street map is in a file of its own: load the instance with "
+                        "ProblemInstance.from_json()"
+                    )
+                streets = StreetMap.from_dict(streets)
         elif not data["use_euclidean_dist"]:
             distances_m = data["distances_m"]
         if data["use_driving_cycle"]:
@@ -774,12 +781,15 @@ class Network:
             traffic=TrafficLevel(data["traffic"]),
         )
 
-    def to_dict(self) -> dict:
+    def to_dict(self, include_streets: bool = True) -> dict:
         """
         Convert the network to a serializable Dict structure. Excludes the
         travel speed segments to reduce size, as they can be inferred from speed anchors
         and travel distances. With a street map, distances and times are left out as
         well: they are computed again from the map.
+
+        Args:
+            include_streets: Whether to include the street map.
 
         Returns:
             dict: Dict containing nodes, travel times, distances, and speed segments.
@@ -815,7 +825,8 @@ class Network:
             "traffic": str(self.traffic),
         }
         if self.streets is not None:
-            data_dict["streets"] = self.streets.to_dict()
+            if include_streets:
+                data_dict["streets"] = self.streets.to_dict()
         elif not self.use_euclidean_dist:
             data_dict["distances_m"] = self.distances_m.tolist()
         if self.use_driving_cycle:

@@ -3,7 +3,8 @@ Example 08: a balanced set of instances.
 
 generate_suite() varies the spatial type, the arrival pattern, and the time windows, and
 derives all seeds from one base_seed. This example first changes the numbers of requests
-and agents (InstanceMaker.size_ranges), then generates a small set with its manifest.
+and agents (InstanceMaker.size_ranges), then generates a small set with its manifest, and
+finally the same set again from its recipe.
 
 Run: python examples/08_suite_generation.py
 """
@@ -56,7 +57,13 @@ def main() -> None:
             f"{row['name']:<28}{row['nr_requests']:>10}{row['nr_agents']:>8}"
             f"{row['attempts']:>10}"
         )
-    print(f"\nSaved per-scenario JSON + manifest under {OUTDIR}/")
+    print(f"\nSaved instances, manifest, and recipe under {OUTDIR}/")
+
+    # the recipe alone is enough to generate all files again
+    recipe = OUTDIR / "suite.recipe.json"
+    again = InstanceMaker.suite_from_recipe(recipe, OUTDIR / "again")
+    first = again[0]["instance_file"]
+    assert (OUTDIR / "again" / first).read_bytes() == (OUTDIR / first).read_bytes()
 
     # plot() saves all five plots of one instance and returns their paths
     single = maker.generate_one(

@@ -70,13 +70,13 @@ _Generated._
 | `journey.py` | Agent journeys: the visited nodes of one agent, and the propagation of time, load, and SoC along its route. | `BaseSolutionNode`, `InitialSolutionNode`, `RequestSolutionNode`, `StationSolutionNode`, `FinalSolutionNode`, `JourneyFeasibilityError`, `BaseJourney`, `PassengerJourney`, `FreightJourney` |
 | `network.py` | Road-network utilities for VRP/DARP scenario generation. | `NodeType`, `NodeName`, `NetworkNode`, `Network` |
 | `plotting.py` | Solution plots: routes, timing, SoC, and load, for every problem context. |  |
-| `recipe.py` | Recipes: small files from which InstanceMaker recreates a generated instance. | `RecipeError`, `InstanceRecipe` |
+| `recipe.py` | Recipes: small files from which InstanceMaker recreates a generated instance or suite. | `RecipeError`, `InstanceRecipe`, `SuiteRecipe` |
 | `registry.py` | Finds the class of a saved agent or station from its AGENT_TYPE or STATION_TYPE. | `UnknownAgentTypeError`, `UnknownStationTypeError` |
 | `scenario.py` | The problem to solve: agents, requests, stations, depots, and network, with the travel and objective functions, and the learning-feature export. | `ScenarioFeasibilityError`, `ObjectiveComponents`, `ObjectiveCostParameters`, `ScenarioLimits`, `ProblemScenario` |
 | `solution.py` | The solution to a scenario: one journey per agent, plus solver information. | `SolutionStatus`, `SolutionInfo`, `SolutionGenerationError`, `ProblemSolution` |
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
-| `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
+| `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ClusteredEnds`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
 | `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `LandUse`, `Street`, `Block`, `StreetPosition`, `StreetRoute`, `RouteTable`, `StreetMap` |
 | `towns.py` | Generated towns: street maps that look like a grid city, an old town, or a small town. | `TownGenerationError`, `TownStyle` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
@@ -115,6 +115,7 @@ flowchart LR
   instance --> solution
   instance --> solvers
   instance --> spec
+  instance --> streets
   journey --> core
   journey --> network
   journey -.-> scenario
@@ -146,6 +147,7 @@ flowchart LR
   spec --> core
   streets --> core
   streets --> driving_cycles
+  streets --> recipe
   towns --> core
   towns --> streets
   validation --> core
@@ -264,6 +266,11 @@ Built-in agents, _generated_.
 - **A map depends only on its style and seed.** `TownStyle.make_map()` has its own random
   numbers, so that a recipe can store both instead of the map, and other settings of the
   instance do not change the map.
+- **A suite shares one map, in a file of its own.** Its instances then differ only in what
+  is on the map, and 288 of them need about 1 MB for it instead of 300 MB. An instance
+  refers to the file with a checksum, so that a wrong map is noticed.
+- **Clustered rides are split evenly in a suite, not drawn.** With few instances, a random
+  draw could give clustered pickups to almost all of them.
 - **Land use belongs to the sides of a street, not to lots.** Vehicles stop on the street,
   so lots would make files several times larger without changing any route. The blocks are
   found from the streets when needed.
@@ -327,9 +334,6 @@ Built-in agents, _generated_.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),
   the fleet stops growing once capacity, SoC, and shift are feasible, even if visits are
   late.
-- **Small fleets are capped tightly.** Up to size M (DARP: up to L), `max_agents` often
-  decides whether an attempt succeeds, mainly with hard time windows. Failed attempts are
-  resampled, which favors instances that are easier to serve.
 - **Charging is rare by default,** as agents start with 80-100% charge. A lower
   `InstanceMaker.initial_charge` makes it common. It also depends on the instance size,
   the fleet, and the solution algorithm.
