@@ -1,5 +1,6 @@
 """
-Draw the picture at the top of the README: the routes of one instance in each town style.
+Draw the picture at the top of the README, with the routes of one instance in each town
+style, and the preview image of the repository (1280 x 640 pixels).
 
 Run: python benchmarks/readme_figure.py
 """
@@ -22,7 +23,7 @@ from vrpmkr import (
     TownStyle,
 )
 
-OUTFILE = Path(__file__).parent / "output" / "figures" / "towns.png"
+OUTDIR = Path(__file__).parent / "output" / "figures"
 ROUTE_COLORS = ("#1f5fbf", "#c2185b", "#00796b", "#6a1b9a", "#5d4037", "#37474f")
 MARKS = {
     "Depot": {"marker": "s", "color": "black", "markersize": 9},
@@ -58,7 +59,25 @@ def draw(ax: Axes, instance: ProblemInstance, title: str) -> None:
     ax.set_title(title, loc="left", fontsize=15)
 
 
+def draw_preview(instance: ProblemInstance) -> None:
+    """Draw the name of the package next to a part of the map."""
+    fig = plt.figure(figsize=(12.8, 6.4), facecolor="white")
+    ax = fig.add_axes((0.44, 0.0, 0.56, 1.0))
+    draw(ax, instance, "")
+    left, right = ax.get_xlim()
+    center, half = (left + right) / 2, 0.36 * (right - left)
+    ax.set(xlim=(center - half * 1.12, center + half * 1.12))
+    ax.set(ylim=(center - half, center + half))
+    ax.spines[:].set_visible(False)
+    fig.text(0.045, 0.60, "vrpmkr", fontsize=64, weight="bold", color="#1b2a41")
+    text = "Test instances for\nvehicle routing and\ndial-a-ride problems"
+    fig.text(0.05, 0.53, text, fontsize=27, color="#44546a", va="top", linespacing=1.35)
+    fig.savefig(OUTDIR / "preview.png", dpi=100, facecolor="white")
+    plt.close(fig)
+
+
 def main() -> None:
+    OUTDIR.mkdir(parents=True, exist_ok=True)
     styles = {
         "Grid city": TownStyle.grid_city(),
         "Old town": TownStyle.old_town(),
@@ -78,6 +97,8 @@ def main() -> None:
         instance.solution.validate_solution_feasibility()
         size = f"{style.side_m / 1000:.0f} x {style.side_m / 1000:.0f} km"
         draw(ax, instance, f"{title}, {size}")
+        if title == "Old town":
+            draw_preview(instance)
         print(
             f"{title}: {len(instance.scenario.requests)} requests, "
             f"{len(instance.solution.agent_journeys)} vehicles"
@@ -91,9 +112,8 @@ def main() -> None:
         fontsize=15,
         frameon=False,
     )
-    OUTFILE.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUTFILE, dpi=150, facecolor="white")
-    print(f"saved {OUTFILE}")
+    fig.savefig(OUTDIR / "towns.png", dpi=150, facecolor="white")
+    print(f"saved towns.png and preview.png to {OUTDIR}/")
 
 
 if __name__ == "__main__":

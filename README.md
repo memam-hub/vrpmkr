@@ -5,9 +5,10 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**vrpmkr** generates test instances for electric vehicle routing (EVRP) and dial-a-ride
-problems (DARP), each with a feasible reference solution. It is made for researchers and
-students who develop exact, heuristic, or learning-based solvers.
+**vrpmkr** generates test instances for a wide family of vehicle routing problems (VRP) and
+dial-a-ride problems (DARP), with electric or other vehicles. Every instance comes with a
+feasible reference solution. It is made for researchers and students who develop exact,
+heuristic, or learning-based solvers.
 
 <p align="center">
   <img src="assets/towns.png" width="100%"
