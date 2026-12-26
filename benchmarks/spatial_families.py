@@ -1,9 +1,9 @@
 """
-Compare the spatial types, and check the clusters.
+Compare the spatial types, without streets and on one generated old town.
 
 Saves two figures to output/figures/:
-  - spatial_families.png: one instance per type (RANDOM, CLUSTERED, MIXED).
-  - cluster_diagnostic.png: depots, clusters, and sampled locations for several seeds.
+  - spatial_families_freight.png: 100 freight stops.
+  - spatial_families_rides.png: 50 rides, each with a pickup and a delivery location.
 
 Run: python benchmarks/spatial_families.py
 """
@@ -11,162 +11,112 @@ Run: python benchmarks/spatial_families.py
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
 from vrpmkr import (
+    FreightRequest,
     InstanceMaker,
-    NodeType,
+    PassengerRequest,
+    ProblemContext,
+    ProblemScenario,
     ScenarioArrival,
     ScenarioSize,
     ScenarioTiming,
     ScenarioType,
+    TownStyle,
 )
 
 OUTDIR = Path(__file__).parent / "output" / "figures"
-plt.rcParams.update(
-    {"font.size": 10, "axes.grid": True, "grid.alpha": 0.3, "figure.dpi": 160}
-)
-
-LABELS = {
-    ScenarioType.RANDOM: "Random (R)",
-    ScenarioType.CLUSTERED: "Clustered (C)",
-    ScenarioType.MIXED: "Mixed (M)",
+BLUE, ORANGE = "#1f5fbf", "#e65100"
+MARKS = {
+    "Stop": {"marker": "o", "color": BLUE, "markersize": 6},
+    "Pickup": {"marker": "o", "color": BLUE, "markersize": 6},
+    "Delivery": {"marker": "^", "color": "#c2185b", "markersize": 7},
+    "Charging station": {"marker": "P", "color": ORANGE, "markersize": 11},
+    "Depot": {"marker": "s", "color": "black", "markersize": 10},
+}
+TITLES = {
+    ScenarioType.RANDOM: "Random",
+    ScenarioType.CLUSTERED: "Clustered",
+    ScenarioType.MIXED: "Mixed",
 }
 
 
-def make_spatial_families_figure() -> None:
-    """
-    Generate a single representative instance for each spatial family
-    (RANDOM, CLUSTERED, MIXED) with generate_one.
-    """
-    maker = InstanceMaker(seed=42)
-    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.5))
-    h_color, h_marker = "tab:gray", "o"
-    p_color, p_marker = "tab:blue", "s"
-    d_color, d_marker = "tab:purple", "s"
-    s_color, s_marker = "tab:red", "p"
-    for ax, stype in zip(
-        axes, [ScenarioType.RANDOM, ScenarioType.CLUSTERED, ScenarioType.MIXED]
-    ):
-        instance = maker.generate_one(
-            ScenarioSize.L,
-            stype,
-            ScenarioArrival.INCREASING,
-            ScenarioTiming.LOOSE,
-            seed=7,
-            index=1,
-        )
-        scenario = instance.scenario
-        for dp in scenario.depots.values():
-            ax.scatter(
-                *dp.location,
-                c=h_color,
-                marker=h_marker,
-                s=55,
+def draw(ax: Axes, scenario: ProblemScenario) -> None:
+    """Draw all locations of a scenario, on its map if it has one."""
+    places: dict[str, list[tuple[float, float]]] = {name: [] for name in MARKS}
+    for request in scenario.requests.values():
+        if isinstance(request, FreightRequest):
+            places["Stop"].append(request.location)
+        elif isinstance(request, PassengerRequest):
+            places["Pickup"].append(request.pickup_location)
+            places["Delivery"].append(request.delivery_location)
+    places["Charging station"] = [s.location for s in scenario.stations.values()]
+    places["Depot"] = [d.location for d in scenario.depots.values()]
+    for name, points in places.items():
+        if points:
+            ax.plot(
+                *zip(*points),
+                linestyle="",
+                markeredgecolor="white",
                 zorder=5,
-                edgecolor="k",
-                linewidth=0.6,
+                **MARKS[name],
             )
-        for r_name in scenario.requests:
-            r_nodes = scenario.network.node_by_creator[r_name]
-            p = next(n for n in r_nodes if n.type == NodeType.pickup)
-            d = next(n for n in r_nodes if n.type == NodeType.delivery)
-            ax.scatter(
-                *p.location,
-                c=p_color,
-                marker=p_marker,
-                s=22,
-                zorder=3,
-                edgecolor="k",
-                linewidth=0.5,
+    corner, side = InstanceMaker.GRID_MIN, InstanceMaker.GRID_MAX
+    if (town := scenario.network.streets) is not None:
+        town.plot(ax)
+        corner, side = 0, round(town.side_m)
+    limits = (corner, side)
+    ax.set(xlim=limits, ylim=limits, xticks=[], yticks=[], aspect="equal")
+
+
+def make_figure(context: ProblemContext, nr_requests: int, path: Path) -> None:
+    """Draw one instance per spatial type (columns), with and without streets (rows)."""
+    rows = {
+        "Without streets": None,
+        "Old town": TownStyle.old_town().make_map(seed=5),
+    }
+    fig, axes = plt.subplots(2, 3, figsize=(11, 8), layout="constrained")
+    for row, (name, streets) in zip(axes, rows.items()):
+        row[0].set_ylabel(name, fontsize=15)
+        for ax, spatial_type in zip(row, TITLES):
+            instance = InstanceMaker(seed=11).generate_one(
+                ScenarioSize.CUSTOM,
+                spatial_type,
+                ScenarioArrival.INCREASING,
+                ScenarioTiming.LOOSE,
+                context=context,
+                custom_counts={
+                    "max_agents": 30,
+                    "requests": nr_requests,
+                    "stations": 10,
+                    "duplicates": 2,
+                },
+                streets=streets,
             )
-            ax.scatter(
-                *d.location,
-                c=d_color,
-                marker=d_marker,
-                s=22,
-                zorder=3,
-                edgecolor="k",
-                linewidth=0.5,
-            )
-        for cs in scenario.stations.values():
-            ax.scatter(
-                *cs.location,
-                c=s_color,
-                marker=s_marker,
-                s=55,
-                zorder=4,
-                edgecolor="k",
-                linewidth=0.5,
-            )
-        ax.set_title(LABELS[stype])
-        ax.set_xlabel("x (m)")
-        edge_pad = 500
-        ax.set_xlim(maker._grid_min - edge_pad, maker._grid_max + edge_pad)
-        ax.set_ylim(maker._grid_min - edge_pad, maker._grid_max + edge_pad)
-    axes[0].set_ylabel("y (m)")
+            draw(ax, instance.scenario)
+    for ax, title in zip(axes[0], TITLES.values()):
+        ax.set_title(title, fontsize=15)
+    is_rides = context == ProblemContext.DARP
+    names = ["Pickup", "Delivery"] if is_rides else ["Stop"]
     handles = [
-        Line2D(
-            [0],
-            [0],
-            marker=h_marker,
-            color="w",
-            markerfacecolor=h_color,
-            markersize=7,
-            label="Hub",
-        ),
-        Line2D(
-            [0],
-            [0],
-            marker=p_marker,
-            color="w",
-            markerfacecolor=p_color,
-            markersize=7,
-            label="Pickup",
-        ),
-        Line2D(
-            [0],
-            [0],
-            marker=d_marker,
-            color="w",
-            markerfacecolor=d_color,
-            markersize=9,
-            label="Delivery",
-        ),
-        Line2D(
-            [0],
-            [0],
-            marker=s_marker,
-            color="w",
-            markerfacecolor=s_color,
-            markersize=8,
-            label="Station",
-        ),
+        Line2D([], [], linestyle="", label=name, **MARKS[name])
+        for name in [*names, "Charging station", "Depot"]
     ]
-    fig.legend(handles=handles, loc="lower center", ncol=4, bbox_to_anchor=(0.5, -0.06))
-    fig.tight_layout()
-    OUTDIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(f"{OUTDIR}/spatial_families.png", bbox_inches="tight")
-    plt.close(fig)
-    print(f"saved spatial_families.png to {OUTDIR}/")
-
-
-def make_cluster_diagnostic_figure() -> None:
-    maker = InstanceMaker(seed=7)
-    OUTDIR.mkdir(parents=True, exist_ok=True)
-    maker._plot_cluster_diagnostic(
-        type=ScenarioType.CLUSTERED,
-        nr_requests=25,
-        nr_depots=2,
-        nr_samples=6,
-        nr_draws=300,
-        base_seed=7,
-        show=False,
-        outfile=str(OUTDIR / "cluster_diagnostic.png"),
+    fig.legend(
+        handles=handles,
+        loc="outside lower center",
+        ncols=len(handles),
+        fontsize=13,
+        frameon=False,
     )
-    print(f"saved cluster_diagnostic.png to {OUTDIR}/")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=110, facecolor="white")
+    plt.close(fig)
+    print(f"saved {path.name} to {path.parent}/")
 
 
 if __name__ == "__main__":
-    make_spatial_families_figure()
-    make_cluster_diagnostic_figure()
+    make_figure(ProblemContext.VRPL, 100, OUTDIR / "spatial_families_freight.png")
+    make_figure(ProblemContext.DARP, 50, OUTDIR / "spatial_families_rides.png")

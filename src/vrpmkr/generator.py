@@ -94,8 +94,10 @@ class InstanceMaker:
     GRID_MAX = 20_000
     BLOCK_SIZE = 1_000
     NR_BLOCKS = 10
+    # Requests on a map without streets are at least this far apart, up to 25 locations.
+    # With more, the distance shrinks with their mean spacing, so that all of them fit.
     LOCATION_BUFFER_M = 500.0
-    STREET_BUFFER_M = 50.0  # the same on street maps
+    STREET_BUFFER_M = 50.0  # the same on street maps, for any number of locations
     # Clustered/Mixed spatial family: k clusters, each a truncated 2D Gaussian in
     # meters (real density gradient, not a uniform disk). Cluster count scales
     # with request count so density stays roughly constant across scenario sizes;
@@ -236,6 +238,7 @@ class InstanceMaker:
         self.initial_charge = (0.8, 1.0)
         self._rng = random.Random(seed)
         self._used_locations: list[tuple[float, float]] = []
+        self._location_buffer_m = self.LOCATION_BUFFER_M
         self._type: ScenarioType = ScenarioType.RANDOM
         self._clusters: list[dict] | None = None
         self._mix_ratio = 1.0
@@ -1291,6 +1294,10 @@ class InstanceMaker:
         )
         if reference_max_load is None:
             reference_max_load = cfg.agent_cls(location=(0.0, 0.0), node_idx=0).max_load
+        nr_locations = nr_gen * (2 if cfg.request_cls is PassengerRequest else 1)
+        self._location_buffer_m = self.LOCATION_BUFFER_M * min(
+            1.0, math.sqrt(25 / max(1, nr_locations))
+        )
         if cfg.request_cls is PassengerRequest:
             return self._sample_passenger_requests(
                 nr_gen,
@@ -1993,10 +2000,9 @@ class InstanceMaker:
         self, purpose: _Purpose = _Purpose.DELIVERY
     ) -> tuple[float, float]:
         """
-        Sample a random demand (x, y) location, at least <LOCATION_BUFFER_M>
-        away from every previously sampled location: a Gaussian jitter around a
-        (possibly weighted-random) cluster center for Clustered/Mixed draws
-        (check _sample_within_cluster); Otherwise uniform over the whole grid.
+        Sample a location for a request, in a cluster or anywhere on the map, depending
+        on the spatial type. It keeps a distance from all earlier ones, unless the map
+        is too crowded (see LOCATION_BUFFER_M).
 
         Args:
             purpose: What happens at the location. Only matters on a street map.
@@ -2005,7 +2011,7 @@ class InstanceMaker:
             (x, y) for x in range(self._nr_blocks) for y in range(self._nr_blocks)
         ]
         buffer = (
-            self.LOCATION_BUFFER_M if self._streets is None else self.STREET_BUFFER_M
+            self._location_buffer_m if self._streets is None else self.STREET_BUFFER_M
         )
         for _ in range(2000):
             if self._streets is not None:
@@ -2061,7 +2067,7 @@ class InstanceMaker:
                 continue
             d_loc = self._round_location(x, y)
             if all(
-                math.dist(d_loc, used) >= self.LOCATION_BUFFER_M
+                math.dist(d_loc, used) >= self._location_buffer_m
                 for used in self._used_locations
             ):
                 self._used_locations.append(d_loc)
@@ -2157,172 +2163,6 @@ class InstanceMaker:
         raise InstanceGenerationError(
             f"{n} stations or depots do not fit into {len(full_grid)} blocks"
         )
-
-    def _plot_cluster_diagnostic(
-        self,
-        type: ScenarioType = ScenarioType.CLUSTERED,
-        nr_requests: int = 15,
-        nr_depots: int = 1,
-        nr_samples: int = 6,
-        nr_draws: int = 300,
-        base_seed: int | None = None,
-        show: bool = True,
-        outfile: str = "",
-    ) -> None:
-        """
-        Plot the depots, the clusters (circles at one sigma and at the truncation), and
-        sampled locations for several seeds. This checks changes to the sampling much
-        faster than generating instances.
-
-        Args:
-            type: CLUSTERED or MIXED.
-            nr_requests: Number of requests, which sets the number of clusters.
-            nr_depots: Number of depots.
-            nr_samples: Number of seeds, i.e., of panels.
-            nr_draws: Number of sampled locations per panel.
-            base_seed: Seed of the first panel. The others follow. Defaults to that of
-                the maker.
-            show: Whether to open a window.
-            outfile: If given, save the figure to this path.
-
-        Raises:
-            ValueError: If type is RANDOM, or there is no seed.
-        """
-        if type not in (ScenarioType.CLUSTERED, ScenarioType.MIXED):
-            raise ValueError(
-                "_plot_cluster_diagnostic only applies to CLUSTERED/MIXED types"
-            )
-        base_seed = self.seed if base_seed is None else base_seed
-        if base_seed is None:
-            raise ValueError("A seed must be provided (or set on InstanceMaker).")
-
-        import matplotlib.pyplot as plt
-        from matplotlib.lines import Line2D
-
-        ncols = min(3, nr_samples)
-        nrows = math.ceil(nr_samples / ncols)
-        fig, axes = plt.subplots(
-            nrows, ncols, figsize=(5 * ncols, 5 * nrows), squeeze=False
-        )
-        for i in range(nr_samples):
-            ax = axes[i // ncols][i % ncols]
-            self._rng = random.Random(base_seed + i)
-            self._used_locations = []
-            self._streets = None
-            self._type = type
-
-            depots = self.sample_depots(nr_depots)
-            self._setup_clusters(type, nr_requests)
-
-            for depot in depots.values():
-                ax.scatter(
-                    *depot.location,
-                    marker="o",
-                    s=110,
-                    c="tab:gray",
-                    edgecolor="k",
-                    linewidth=0.6,
-                    zorder=5,
-                )
-            for cluster in self._clusters or []:
-                cx, cy = cluster["center"]
-                sigma = cluster["sigma_m"]
-                ax.scatter([cx], [cy], marker="x", s=60, c="k", zorder=4)
-                for n_sigma, ls in ((1.0, "-."), (self.CLUSTER_TRUNCATION_SIGMAS, "-")):
-                    ax.add_patch(
-                        plt.Circle(
-                            (cx, cy),
-                            n_sigma * sigma,
-                            fill=False,
-                            ls=ls,
-                            color="tab:red",
-                            linewidth=1.2,
-                            alpha=0.7,
-                        )
-                    )
-            draws = [self._random_location() for _ in range(nr_draws)]
-            if draws:
-                xs, ys = zip(*draws)
-                ax.scatter(xs, ys, s=8, c="tab:blue", alpha=0.8, zorder=2)
-
-            # set limits for better visuals
-            edge_pad = 200
-            area_min = self._grid_min
-            area_max = self._grid_min + self._nr_blocks * self.BLOCK_SIZE
-            ax.set_xlim(area_min - edge_pad, area_max + edge_pad)
-            ax.set_ylim(area_min - edge_pad, area_max + edge_pad)
-            # draw a bounding square around the sampling area
-            area_bounds = [
-                [area_min, area_max, area_max, area_min, area_min],
-                [area_min, area_min, area_max, area_max, area_min],
-            ]
-            ax.plot(
-                area_bounds[0],
-                area_bounds[1],
-                color="k",
-                linewidth=1.0,
-                linestyle="--",
-                alpha=0.5,
-                zorder=-1,
-            )
-            ax.set_aspect("equal")
-            ax.set_title(f"seed={base_seed + i}")
-        for i in range(nr_samples, nrows * ncols):
-            axes[i // ncols][i % ncols].axis("off")
-
-        fig.suptitle(
-            f"Cluster diagnostic: {type.value}, "
-            f"nr_requests={nr_requests}, nr_depots={nr_depots}"
-        )
-        handles = [
-            Line2D(
-                [0],
-                [0],
-                marker="o",
-                color="w",
-                markerfacecolor="tab:gray",
-                markersize=9,
-                label="depot",
-            ),
-            Line2D(
-                [0],
-                [0],
-                marker="x",
-                color="k",
-                linestyle="",
-                markersize=8,
-                label="cluster center",
-            ),
-            Line2D([0], [0], color="tab:red", linestyle="-.", label="1-sigma"),
-            Line2D(
-                [0],
-                [0],
-                color="tab:red",
-                linestyle="-",
-                label=f"{self.CLUSTER_TRUNCATION_SIGMAS:g}-sigma (truncation)",
-            ),
-            Line2D(
-                [0],
-                [0],
-                marker="o",
-                color="w",
-                markerfacecolor="tab:blue",
-                alpha=0.8,
-                markersize=6,
-                label="demand draw",
-            ),
-            Line2D([0], [0], color="k", linestyle="--", label="sampling area"),
-        ]
-        fig.legend(
-            handles=handles, loc="lower center", ncol=6, bbox_to_anchor=(0.5, -0.02)
-        )
-        fig.tight_layout()
-        if outfile:
-            fig.savefig(outfile, bbox_inches="tight")
-        if show:
-            plt.show()
-        else:
-            plt.close(fig)
 
     @staticmethod
     def _write_manifest(manifest: list[dict[str, Any]], outdir: Path) -> None:
