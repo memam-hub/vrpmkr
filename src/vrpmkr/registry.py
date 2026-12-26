@@ -1,23 +1,10 @@
 """
-Registries mapping AGENT_TYPE/STATION_TYPE strings to concrete classes, used to
-resolve which class to instantiate when deserializing an agent/station from a
-dict. Two tiers:
+Finds the class of a saved agent or station from its AGENT_TYPE or STATION_TYPE.
 
-  - A small built-in registry (this module), auto-populated with the classes
-    this package ships (PassengerAgent, FreightAgent, ChargingStation,
-    BatterySwapStation, RefuelStation) -- always available, used as the
-    fallback when no more specific registry has an entry.
-  - Instance-scoped registries on InstanceMaker (see generator.py), which
-    users populate with their own custom classes via
-    InstanceMaker.register_agent_class()/register_station_class(). These are
-    checked first when resolving a class, so a user's own registration for a
-    given type always takes priority over (or extends) the built-ins.
-
-This module intentionally has no dependency on generator.py (only on core.py),
-so the standalone (maker-less) deserialization path -- e.g.
-ProblemInstance.from_json() with no InstanceMaker involved -- can resolve
-built-in classes without importing generator.py at all (avoiding an import
-cycle, since generator.py already imports from scenario.py).
+The classes of this package are always known. Custom classes are registered per
+InstanceMaker (register_agent_class() and register_station_class()) and are looked up
+first, so they can also replace a built-in class. This module does not import
+generator.py, so that instances can be loaded without an InstanceMaker.
 """
 
 from __future__ import annotations

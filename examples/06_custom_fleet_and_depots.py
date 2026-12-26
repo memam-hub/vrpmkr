@@ -1,24 +1,14 @@
 """
-Example 06: heterogeneous fleet -- custom depots, driving cycles, and
-station-kind linking, together.
+Example 06: a fleet of different vehicles.
 
-By default, InstanceMaker samples one default-preset agent per generated
-depot, every agent tracks the same nominal driving cycle, and every agent
-can use every station. This example builds a genuinely heterogeneous fleet
-that overrides all three, independently, per agent:
+By default, every depot has the same kind of agent, all agents drive by the same cycle,
+and they can use every station. This example passes its own agent_pool with:
 
-  - A city van, dispatched from "depot_1", left at its defaults (the
-    driving cycle of the instance, DrivingCycle.wltc(); no station-kind
-    restriction -- can use any station in the pool).
-  - A long-haul truck, dispatched from "depot_2", LINKED to its own custom
-    driving cycle (a faster, more highway-like profile than the urban-ish
-    default -- appropriate for the longer legs a bigger vehicle typically
-    covers) AND linked to fast chargers only (a long-haul truck wouldn't
-    stop for a slow overnight charger mid-route).
+  - A city van at depot_1 with the default settings.
+  - A long-haul truck at depot_2 with its own, faster driving cycle, which can only use
+    fast chargers.
 
-As the fleet grows during generation, agents are drawn round-robin from
-this pool; each agent keeps its own overrides regardless of how many
-copies get dispatched.
+As the fleet grows, copies of both are added in turn.
 
 Run: python examples/06_custom_fleet_and_depots.py
 """
@@ -38,16 +28,14 @@ from vrpmkr import (
 
 
 def main() -> None:
-    # location/node_idx are placeholders here: InstanceMaker overwrites them
-    # with the assigned depot's actual location during generation.
+    # location and node_idx are placeholders: the maker replaces them by those of the depot
     van = FreightAgent(
         location=(0.0, 0.0),
         node_idx=0,
         cost_dispatch=50.0,
         cost_per_km_opr=1.1,
         load_model_in=LoadCapacityModel(min_load=0.0, max_load=400.0),
-        # driving_cycle left unset: the van uses the cycle of the instance,
-        # see examples/07_driving_cycles.py.
+        # without its own driving_cycle, the van uses the one of the instance
     )
 
     truck = FreightAgent(
@@ -58,24 +46,17 @@ def main() -> None:
         cost_dispatch=120.0,
         cost_per_km_opr=1.9,
         load_model_in=LoadCapacityModel(min_load=0.0, max_load=2_000.0),
-        # a real per-agent override: this one truck drives faster/more
-        # highway-like than the fleet's nominal cycle.
+        # the truck has its own, faster cycle
         driving_cycle=DrivingCycle.constant(22.0),
     )
 
     agent_pool = [(van, "depot_1"), (truck, "depot_2")]
 
-    # A maker must be bound to a context to use link_agent_stations (a
-    # link only makes sense once the expected agent/request shape is fixed).
     maker = InstanceMaker(seed=5, context=ProblemContext.VRPB)
 
-    # link_agent_stations validates against each *registered class's*
-    # default kind (e.g., ChargingStation's own "charging") -- it cannot know
-    # about "fast"/"slow" here, since those are just custom kind= values on
-    # otherwise-ordinary ChargingStation instances, not a distinct
-    # registered class. For a kind you've customized per instance like
-    # this, set compatible_station_kinds directly instead -- equally valid,
-    # just without the registered-kind validation as a safety net.
+    # "fast" and "slow" are our own kinds of the built-in ChargingStation, so they are set
+    # directly. For the kinds of registered classes, link_agent_stations also checks the
+    # names (see 11_pluggable_agents.py).
     truck.compatible_station_kinds = ["fast"]
 
     station_pool = [

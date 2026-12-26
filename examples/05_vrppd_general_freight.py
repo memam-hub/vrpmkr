@@ -1,9 +1,7 @@
 """
-Example 05: VRPPD (general freight pickup-and-delivery).
+Example 05: general pickup and delivery (VRPPD).
 
-The unconstrained freight context: each stop independently may be pickup-only,
-delivery-only, or mixed. This example generates one instance and reports how
-many stops fall into each category, to make the "any" stop-policy concrete.
+Every stop delivers, picks up, or does both. The example counts how many stops do which.
 
 Run: python examples/05_vrppd_general_freight.py
 """

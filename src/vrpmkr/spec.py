@@ -51,22 +51,15 @@ class ScenarioTiming(StrEnum):
 
 class ProblemContext(StrEnum):
     """
-    Supported problem contexts (VRP/DARP family). Each context fixes the request
-    class (PassengerRequest vs FreightRequest), the agent class (PassengerAgent vs
-    FreightAgent), and the agent load state (empty/full) when leaving/returning to
-    its depot -- see PROBLEM_CONTEXT_CONFIG. Problems are exclusive: a single scenario
-    uses exactly one context, and therefore exactly one request/agent kind.
+    Kind of problem. Each one fixes the class of the requests and agents, and the load
+    with which agents leave and return to their depot (see PROBLEM_CONTEXT_CONFIG). A
+    scenario has exactly one context.
 
-    DARP: Dial-a-Ride Problem, passenger pickup+delivery, agents start/end empty.
-    VRPPD: General freight pickup-and-delivery. Each stop may deliver, pickup, or
-        both, in any combination. Agents are dispatched pre-loaded with exactly enough
-        to make their first assigned stop's delivery feasible (see "as_needed" below).
-    VRPB: Pure backhaul. Every stop only picks up load; agents start empty and end full.
-    VRPL: Pure delivery/linehaul. Every stop only delivers load; agents start full and
-        end empty.
-    VRPMDP: Mixed delivery-then-pickup. Every stop both delivers and picks up load.
-        Agents are dispatched pre-loaded with exactly enough to make their first
-        assigned stop's delivery feasible (see "as_needed" below).
+    DARP: Dial-a-ride: passengers with a pickup and a delivery.
+    VRPPD: General pickup and delivery: every stop delivers, picks up, or does both.
+    VRPB: Backhaul: every stop only picks up.
+    VRPL: Linehaul: every stop only delivers.
+    VRPMDP: Mixed delivery and pickup: every stop first delivers, then picks up.
     """
 
     DARP = "DARP"
@@ -79,31 +72,19 @@ class ProblemContext(StrEnum):
 @dataclass(frozen=True)
 class ProblemContextConfig:
     """
-    Fixed generation-policy configuration for a given ProblemContext.
+    What a problem context fixes.
 
     Attributes:
-        request_cls: Concrete request class used by this context.
-        agent_cls: Concrete agent class used by this context.
-        start_load: Agent load state when leaving its depot: "empty", "full", or
-            "as_needed". "as_needed" defers the decision until an otherwise-idle
-            agent's first stop is actually assigned (see
-            solvers.ConstructiveHeuristic): the agent is dispatched
-            pre-loaded with exactly that stop's load_delivery (0 for a pickup-only
-            first stop), which is the only choice that's feasible regardless of
-            which stop ends up being assigned first to which agent -- a fixed
-            "empty" is infeasible for any first stop requiring a delivery (you
-            cannot deliver what you do not carry), and a fixed "full" can overflow
-            on the first stop's pickup instead. Needed by contexts whose stops combine
-            delivery and pickup (VRPMDP, VRPPD): a fixed empty/full start works
-            for VRPB/VRPL because every stop there is one-directional only.
-        end_load: Agent load state ("empty" or "full") when returning to its depot.
-            Not itself enforced as a hard postcondition due to the integer-nature (see
-            solvers.ConstructiveHeuristic), just the natural tendency that
-            the request generation policy produces.
-        stop_policy: For freight contexts, which FreightRequest fields generated
-            requests are restricted to use: "pickup_only", "delivery_only", "mixed",
-            or "any" (an unconstrained mix of all three). "na" for contexts that do not
-            use FreightRequest, i.e., DARP.
+        request_cls: Class of the requests.
+        agent_cls: Class that all agents must have.
+        start_load: Load when an agent leaves its depot: "empty", "full", or
+            "as_needed", i.e., exactly what its first stop needs delivered. The latter
+            is for stops that both deliver and pick up: an empty agent could not
+            deliver, and a full one could not pick up.
+        end_load: Load when an agent returns, "empty" or "full". It follows from the
+            requests, and is not enforced.
+        stop_policy: What a freight stop does: "pickup_only", "delivery_only", "mixed"
+            (both), or "any". "na" for passengers.
     """
 
     request_cls: type[PassengerRequest | FreightRequest]
@@ -166,14 +147,11 @@ class RequestDistanceClass(StrEnum):
 
 class RequestTimingClass(StrEnum):
     """
-    DARP-like (PASSENGER) only. Per-request routing timing class: Exact,
-    Detour, Late. Scales the direct pickup-to-delivery travel time to
-    determine the (earliest) time window at the delivery node:
-        - EXACT: 1.0x direct travel time (tightest -- delivery window opens
-        instantly when the direct trip would finish).
-        - DETOUR: 1.2-1.5x, uniformly sampled (some slack, e.g. sharing the
-        ride with another passenger's stop in between).
-        - LATE: 1.8-2.5x, uniformly sampled (loosest -- most schedule slack).
+    When the delivery window of a passenger request opens, as a multiple of the direct
+    trip after the pickup:
+        - EXACT: 1.0, i.e., as soon as a direct trip can arrive.
+        - DETOUR: 1.2-1.5, which leaves time to serve another passenger on the way.
+        - LATE: 1.8-2.5.
     """
 
     EXACT = "E"
@@ -183,15 +161,10 @@ class RequestTimingClass(StrEnum):
 
 class RequestTimeWindowClass(StrEnum):
     """
-    Per-request time-window width class: Tight, Loose. Width is uniformly
-    sampled within the class's range (see InstanceMaker._sample_tw_width),
-    and the range itself is RequestKind-specific -- freight windows are
-    wider than passenger's, since freight service commitments are naturally
-    looser than a DARP pickup:
-        - DARP-like (PASSENGER): TIGHT 10-15 min, LOOSE 15-30 min.
-        - VRP-like (FREIGHT): TIGHT 30-60 min, LOOSE 60-240 min, cf.
-            Solomon (1987). Some stops have no window at all (see
-            InstanceMaker.freight_window_share).
+    Width of the time windows (see InstanceMaker.TW_WIDTH_MIN_BY_CLASS):
+        - Passengers: TIGHT 10-15 min, LOOSE 15-30 min.
+        - Freight: TIGHT 30-60 min, LOOSE 60-240 min. Some stops have no window at all
+          (see InstanceMaker.freight_window_share).
     """
 
     TIGHT = "T"
@@ -201,21 +174,18 @@ class RequestTimeWindowClass(StrEnum):
 @dataclass
 class ScenarioSpec:
     """
-    Identifies a scenario and configures its generation. An imported scenario (e.g., from
-    a benchmark file) has only a label, size=CUSTOM, and a context; the generation
-    settings are None.
+    Name and settings of a scenario. An imported scenario (e.g., from a benchmark file)
+    has only a label, size=CUSTOM, and a context; the generation settings are None.
 
     Attributes:
-        context: Problem context (DARP, VRPPD, VRPB, VRPL, VRPMDP), fixing which
-            request/agent classes and depot load policy the scenario uses.
-        size: Scenario size (requests/stations/duplicates count ranges, plus a
-            fleet-growth safety cap). Every scenario has one or more VRP/DARP-like
-            depots; the fleet size itself is grown dynamically rather than sampled.
-        type: Random, Clustered, or Mixed spatial layout.
-        timing: Tight or Loose request time windows.
-        arrival: Increasing or Overlapping request arrival time windows.
-        index: Scenario index within its (size, type, load, timing) group.
-        seed: Random seed, for reproducible generation.
+        context: Problem context.
+        size: Size class: the ranges for the number of requests, stations, and station
+            copies, and the largest fleet.
+        type: Spatial layout: random, clustered, or mixed.
+        timing: Tight or loose schedule and time windows.
+        arrival: Increasing or overlapping opening times of the requests.
+        index: Number of the scenario within its (size, type, arrival, timing) group.
+        seed: Random seed.
         label: Name of an imported scenario. None for generated ones, whose name is made
             from their settings.
     """

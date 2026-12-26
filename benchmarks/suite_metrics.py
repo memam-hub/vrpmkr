@@ -1,24 +1,11 @@
 """
-Suite-level generation-efficiency and fleet-growth metrics script.
+Measure how many attempts and agents the instances of each size need.
 
-Generated figures here are aggregate, suite-level analyses, so they are built
-from a single generate_suite() run per size tier -- not a hand-rolled loop over
-over generate_one() -- covering every scenario size from XS through XXL. Also,
-per_size is tiered (smaller for the more expensive L/XL/XXL sizes, whose dynamic
-fleet-growth construction can require many constructive-heuristic retries)
-to keep total runtime bounded while still exercising every size and, with the
-generate_suite's shuffled combination order, we achieve a representative spread of
-type/load/timing even when per_size < 12 (number of possible combinations).
-
-Since this runs generate_suite() across every scenario size (XS through XXL),
-it is genuinely expensive. Run manually, when you want to regenerate the
-figures/tables for different settings/suite sizes.
-
-Produces:
-  output/figures/generation_efficiency.png
-  output/figures/fleet_growth.png
-  output/data/suite_manifest.json  -- the full merged manifest (all sizes)
-  output/suite/<size>/             -- per-scenario JSON + plots, from generate_suite
+Generates one suite per size, from XS to XXL, with fewer instances for the larger sizes.
+This is slow. Saves to output/:
+  - figures/generation_efficiency.png and figures/fleet_growth.png
+  - data/suite_manifest.json: one row per instance
+  - suite/<size>/: all instances
 
 Run: python benchmarks/suite_metrics.py
 """
@@ -40,10 +27,8 @@ from vrpmkr import (
 _FAST = os.environ.get("VRPMKR_BENCHMARK_FAST") == "1"
 
 
-# per_size tiers: XS/S/M are cheap (each of the 12 combinations twice); L/XL/XXL are more
-# expensive under dynamic fleet growth, so per_size is reduced (the shuffled
-# combo order in generate_suite still gives representative coverage).
-# Also, simplify the suite when running the CI tests.
+# Each of the 12 combinations twice for small sizes, fewer for large ones, and only a few
+# instances in the tests
 PER_SIZE = {
     ScenarioSize.XS: 4 if _FAST else 24,
     ScenarioSize.S: 4 if _FAST else 24,
@@ -65,11 +50,6 @@ LABELS = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Suite generation: ALL sizes XS..XXL, via generate_suite (not generate_one
-# in a loop). Every generated instance is validated by generate_suite itself
-# (validate=True, the default).
-# ---------------------------------------------------------------------------
 def run_full_suite() -> list[dict]:
     base_seed = 3_407
     maker = InstanceMaker(seed=base_seed)
@@ -97,10 +77,6 @@ def run_full_suite() -> list[dict]:
     return manifest
 
 
-# ---------------------------------------------------------------------------
-# Generation efficiency (mean attempts-to-accept), marginalized over
-# size/load, by spatial family and timing regime.
-# ---------------------------------------------------------------------------
 def make_generation_efficiency_figure(manifest: list[dict]) -> dict:
     results = {}
     for stype in ScenarioType:
@@ -149,10 +125,6 @@ def make_generation_efficiency_figure(manifest: list[dict]) -> dict:
     return results
 
 
-# ---------------------------------------------------------------------------
-# Emergent fleet size vs. request count, by timing regime, marginalized
-# over type/load, across ALL sizes XS..XXL.
-# ---------------------------------------------------------------------------
 def make_fleet_growth_figure(manifest: list[dict]) -> dict:
     results = {}
     fig, ax = plt.subplots(figsize=(8, 4))

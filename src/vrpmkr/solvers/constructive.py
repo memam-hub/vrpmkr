@@ -37,34 +37,22 @@ class ConstructiveHeuristic(SolutionAlgorithm):
 
     def solve(self, scenario: ProblemScenario) -> ProblemSolution:
         """
-        Generate a constructive capacity- and SoC-feasible solution.
+        Build a feasible solution by inserting one request after the other.
 
-        Each journey is initialized with a direct (initial position-to-hub) connection.
-        If the direct connection is SoC infeasible, one charging-station visit is
-        inserted before the hub first. Afterwards, requests are inserted as follows:
-
-        Requests are processed in ascending order of their earliest (pickup, or
-        single-stop) time. For each request, compatible agents are ranked by their
-        expected arrival time from the last (service) node of their current journey.
-        The following is tried in order, for every agent, until the route is feasible:
-          1. Serve the request; a (charging-station) CS copy is reachable afterwards.
-          2. Recharge at a CS copy first, then serve the request. All reachable stations
-             are tried, the one with the smallest detour first.
+        Every journey starts as a direct trip to the depot, with a stop at a station if
+        the charge does not suffice. The requests are served in the order in which they
+        open. For each one, the agents that could arrive first are tried first. An agent
+        tries the following until its route is feasible:
+          1. Serve the request. A station must be reachable afterwards.
+          2. Recharge first, then serve the request. All reachable stations are tried,
+             the one with the smallest detour first.
           3. Recharge after the request, and also before it if necessary. This serves
-             requests from which the hub cannot be reached directly.
-          4. Serve the request and reach the hub directly afterwards. This supports
-             scenarios without any (available) charging stations.
-        If no current agent can serve a request, the caller
-        (InstanceMaker._build_candidate) grows the fleet by one agent and retries
-        from scratch.
+             requests from which the depot cannot be reached directly.
+          4. Serve the request and return to the depot directly. This covers scenarios
+             without stations.
 
-        For PassengerRequests (DARP), each request inserts a pickup+delivery node
-        pair right before the journey's hub visit. For FreightRequests (VRPPD-family
-        contexts), each request inserts a single delivery-then-pickup node right
-        before the hub visit; the resulting per-agent load trajectory naturally
-        trends toward "full"/"empty" for pure-backhaul/pure-delivery contexts, since
-        stop generation is restricted accordingly (see PROBLEM_CONTEXT_CONFIG), but
-        is not itself guaranteed/enforced as a hard end-of-route postcondition here.
+        A passenger request adds a pickup and a delivery right before the return to the
+        depot, and a freight request one stop.
 
         Args:
             scenario: The problem scenario.
@@ -708,13 +696,9 @@ class _RouteBuilder:
 
     def _effective_load_beg(self, a_name: str, r_name: str) -> float:
         """
-        Return the load an agent effectively carries before visiting r_name, for
-        precheck purposes: the same as its journey's current load_dep, except for
-        an "as_needed" start_load context (see PROBLEM_CONTEXT_CONFIG) where the
-        agent is still unused -- there, _delay_start_if_unused will dispatch it
-        pre-loaded with exactly r_name's delivery amount once actually inserted,
-        so the precheck must anticipate that instead of using the agent's
-        (still-default, e.g., 0) current load_dep.
+        Return the load that an agent would carry before visiting r_name. It is the
+        current load, except for unused agents in a context with start_load="as_needed":
+        they leave the depot with exactly what r_name needs delivered.
         """
         journey = self.agent_journeys[a_name]
         last = journey.node(-2)

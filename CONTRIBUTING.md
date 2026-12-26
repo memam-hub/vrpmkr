@@ -1,76 +1,50 @@
 # Contributing
 
-This is an open-source project; issues and pull requests are highly encouraged.
+Issues and pull requests are welcome.
 
 ## Setup
 
 ```bash
+git clone https://github.com/memam-hub/vrpmkr.git
+cd vrpmkr
 pip install -e ".[dev]"
 ```
 
-## Before submitting a PR
+## Checks
+
+Run these before you open a pull request. CI runs the same ones:
 
 ```bash
 ruff check .
 ruff format --check .
 mypy
 python scripts/update_architecture.py --check   # without --check: update ARCHITECTURE.md
-pytest -m "not slow"   # fast subset (~30s), run this at minimum
-pytest                 # everything, including slow tests (~2-4 min) -- run this too if you touched generation/heuristic code
+pytest -m "not slow"
 ```
 
-See [`TESTING_PLAN.md`](TESTING_PLAN.md) for the full test strategy (unit /
-integration / regression categories, fixtures, DoD) and
-[`tests/README.md`](tests/README.md) for layout. In particular:
+If you change how instances or solutions are made, also run the slow tests with
+`pytest -m slow`. Which tests a change needs is in
+[`TESTING_PLAN.md`](TESTING_PLAN.md#what-a-change-needs).
 
-- **Bug fixes** should add a named regression test to
-  `tests/regression/test_known_bugs_stay_fixed.py`, reconstructing the exact
-  failure condition, not just a passing case.
-- **New public methods/attributes** should be exercised by an example in
-  `examples/` if they are meant to be user-facing, or covered by a unit test
-  otherwise -- `TESTING_PLAN.md`'s _"Definition of Done"_ (Sec.7) is the
-  checklist to go by.
+## Names of functions
 
-## Naming convention
+- **`make_*`** builds something without randomness, such as a name or a map from a seed.
+- **`sample_*`** draws random numbers from `InstanceMaker._rng`.
+- **`generate_*`** returns whole instances. Only `generate_one` and `generate_suite` use it.
+- Everything else gets the verb that says best what it does, such as `_build_*`, `_grow_*`,
+  `register_*`, or `link_*`.
 
-Method/function names follow one rule per verb, not a case-by-case choice:
+## Public or protected
 
-- **`make_*`** -- deterministic, no randomness: formats a canonical name
-  string from an index (e.g., `BaseAgent.make_name`, `NodeName.make_pickup_name`).
-  Never used for anything that constructs or computes a data structure.
-- **`sample_*`** -- anything that draws from `InstanceMaker._rng`, such as
-  `sample_agents`, `sample_requests`, `sample_stations`, `sample_depots`.
-- **`generate_*`** -- reserved for `InstanceMaker`'s two top-level public
-  entry points (`generate_one`, `generate_suite`).
-  Do not reuse this verb for anything else, even something that _"generates"_
-  a smaller piece of state internally (that's `_build_*`/`_sample_*`/
-  `_setup_*`, whichever actually describes what it does) -- a reader should
-  be able to assume _"generate"_ means _"produce a whole new `ProblemInstance`
-  from parameters"_.
-- **Everything else** gets a verb naming its actual distinct operation
-  (`_build_*` assembles components into one whole; `_grow_*` names a
-  specific search/growth algorithm; `_setup_*` configures persistent state
-  as a side effect, no meaningful return value; `resolve_*`/`register_*`/
-  `link_*` for the registry patterns). Do not force something into
-  `make`/`sample`/`generate` just because it's the closest of the three --
-  a new, precise verb is better than an approximate reuse of an existing one.
+- A function or attribute is public only if users should call or read it themselves. If in
+  doubt, start its name with `_`: making it public later breaks nothing.
+- Settings that need checks, such as `InstanceMaker.size_ranges`, are properties. The getter
+  returns a copy, and the setter validates.
+- Registries of custom classes belong to one `InstanceMaker` and need a context.
 
-## Public vs. protected
+## Documentation
 
-A method/attribute is public only if it's meant to be called/read directly
-by someone using the library -- reachable only through another public
-method's internals doesn't count. When in doubt, default to protected
-(`_name`); it's much cheaper to make something public later (additive, no
-break) than to walk back a public method once people depend on it.
-
-Two specific patterns worth following if you add something similar:
-
-- **Validated mutable config** (like `InstanceMaker.size_ranges`): store as
-  a protected attribute, expose a `@property` getter (returning a defensive
-  copy so mutating the returned value in place cannot silently bypass
-  validation) and a `@<name>.setter` that validates before committing.
-- **Registries** (like `InstanceMaker.register_agent_class`/
-  `register_station_class`): instance-scoped, not global -- a maker only
-  exposes registry features once bound to a context (`InstanceMaker(seed=...,
-  context=...)`), since a registry entry only makes sense once the expected
-  shape (agent/request kind) is fixed.
+- Describe the current state in short sentences. History belongs in `CHANGELOG.md`, and
+  reasons for a design in `ARCHITECTURE.md`.
+- A docstring says what a function does, with units. Do not repeat it in other documents.
+- A new feature that users should know gets a line in `GUIDE.md` and an example.

@@ -342,7 +342,7 @@ def plot_load(
     outfile: str = "",
 ) -> None:
     """
-    Plot passenger and equipment loads for all agents over time.
+    Plot the load of all agents over time.
 
     Args:
         legend: Optional. Whether to create a legend for the plot. Default is False.

@@ -148,7 +148,7 @@ def agents_block() -> str:
                 f"{agent.max_shift_h:g} h",
             )
         )
-    header = ("Agent", "Max load", "Battery", "Minimum SoC", "Max drive time")
+    header = ("Agent", "Max load", "Battery", "Minimum SoC", "Longest shift")
     return _table(header, rows)
 
 

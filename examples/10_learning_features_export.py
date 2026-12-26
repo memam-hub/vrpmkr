@@ -1,13 +1,9 @@
 """
-Example 10: learning-features export.
+Example 10: features for learning-based solvers.
 
-to_learning_features() exports a flat, normalized (roughly [0, 1]) feature
-representation of a scenario -- coordinates, demands, and time windows --
-intended as a starting point for learning-based (e.g., graph/attention-based
-neural) VRP/DARP solvers, alongside the full to_dict()/JSON dump. This example
-runs it for both a passenger (DARP) and a freight (VRPB) scenario, since the
-per-request feature shape differs by request kind, and exports the result to
-JSON file(s).
+to_learning_features() returns the locations, loads, and time windows of a scenario,
+normalized to [0, 1], and the distances and travel times between them. The example saves
+them for a passenger and a freight scenario, whose requests have different features.
 
 Run: python examples/10_learning_features_export.py
 """

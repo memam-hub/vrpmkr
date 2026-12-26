@@ -754,17 +754,12 @@ class Network:
         cls, data: dict, agents: dict[str, BaseAgent] | None = None
     ) -> Network:
         """
-        Reconstruct a Network from a serialized Dict without regenerating
-        distances or times. Per-agent driving-cycle overrides (see __init__) are
-        *not* serialized (nothing new to store -- each agent's own driving_cycle
-        is already part of its own serialized data), so they are rebuilt fresh
-        from agents, if given.
+        Load a network from the dict of to_dict().
 
         Args:
-            data: Serialized network dict (from to_dict()).
-            agents: Optional, already-deserialized scenario agents -- needed
-                only to rebuild per-agent driving-cycle overrides; omit if
-                none of the agents have one (or you Do not need it recomputed).
+            data: The dict.
+            agents: Optional. The loaded agents. Needed if any of them has its own
+                driving cycle or top speed, as their trips are not saved.
         """
         nodes = [NetworkNode.from_dict(n) for n in data["nodes"]]
         distances_m = times_min = driving_cycle = streets = None

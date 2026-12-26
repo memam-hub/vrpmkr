@@ -125,16 +125,10 @@ class InstanceMaker:
     ) -> None:
         """
         Args:
-            seed: Default random seed for generate_one/generate_suite calls
-                that Do not override it.
-            context: Optional. A context binding this maker for its entire lifetime.
-                If given, generate_one/generate_suite cannot be invoked with a
-                *different* context. This unlocks the custom-class registry features
-                (register_agent_class/register_station_class/link_agent_stations);
-                they are only meaningful once a context is fixed.
-                If omitted (default), context= is a normal, freely overridable
-                per-call argument for generate_xx, and the registry features are
-                unavailable for this maker.
+            seed: Seed for all calls that do not pass their own.
+            context: Optional. Problem context of all instances of this maker. Needed
+                for custom classes (register_agent_class, register_station_class,
+                link_agent_stations). By default, every call can choose its context.
         """
         self.seed = seed
         self.context: ProblemContext | None = (
@@ -489,45 +483,30 @@ class InstanceMaker:
         traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> ProblemInstance:
         """
-        Generate one reproducible instance; a scenario and its heuristic solution.
+        Generate one instance: a scenario and the solution of the built-in heuristic.
 
         Args:
-            size: Scenario size (requests/stations/duplicates count ranges, plus a
-                max_agents fleet-growth safety cap). The fleet itself is grown
-                dynamically (see _build_candidate) rather than sampled to an exact
-                count.
-            type: Random, clustered, or mixed (partially clustered) spatial layout.
-            arrival: Distribution of earliest pickup time windows for requests.
-            timing: Tight or loose request time windows.
-            index: Scenario index within its (size, type, arrival, timing) group.
-            seed: Random seed, for reproducible generation. Falls back to <self.seed>.
-            max_attempts: Maximum number of retries before giving up.
-            custom_counts: Exact counts for a custom-size scenario. Required when
-                size=ScenarioSize.CUSTOM. Expected keys are max_agents (fleet-growth
-                cap), requests, stations, and duplicates.
-            context: Problem context (DARP, VRPPD, VRPB, VRPL, VRPMDP). Fixes which
-                request/agent classes are sampled and the agents' depot load policy.
-                If this maker is bound to a context (see __init__), context= may be
-                omitted (the bound context is used); passing a *different* one
-                raises. If this maker is unbound, defaults to ProblemContext.DARP.
-            nr_depots: Number of depots to place on the grid. Every agent is
-                dispatched from, and returns to, exactly one of them.
-            agent_pool: Optional. List of (agent_template, depot_name) pairs to
-                randomly sample from as the fleet grows, so the caller can mix
-                agent models/capacities and control dispatching depots. Every
-                agent_template must be an instance of the context's agent class
-                (see PROBLEM_CONTEXT_CONFIG) and every depot_name must be one of
-                the nr_depots generated depot names ("depot_1", "depot_2", ...).
-                Defaults to one default-preset agent per generated depot (cycled
-                round-robin as the fleet grows).
-            station_pool: Optional. List of station templates (any BaseStation
-                subclass -- ChargingStation, BatterySwapStation, RefuelStation,
-                or a custom one) to randomly sample from as stations are placed
-                (cycled round-robin), so that different replenishment kinds can
-                coexist in one instance. Defaults to one default-preset
-                ChargingStation kind. Use InstanceMaker.link_agent_stations (or
-                set agent.compatible_station_kinds directly) to restrict which
-                agents can use which station kinds.
+            size: Size class. The fleet grows until the heuristic finds a feasible
+                solution.
+            type: Random, clustered, or mixed spatial layout.
+            arrival: Increasing or overlapping opening times of the requests.
+            timing: Tight or loose schedule and time windows.
+            index: Number of the scenario within its (size, type, arrival, timing)
+                group.
+            seed: Random seed. Defaults to the seed of the maker.
+            max_attempts: How often to try again if a sampled scenario is infeasible.
+            custom_counts: Exact counts for size=ScenarioSize.CUSTOM, with the keys
+                max_agents (largest fleet), requests, stations, and duplicates.
+            context: Problem context. Defaults to the one of the maker, or to DARP.
+            nr_depots: Number of depots. Every agent starts at one of them and returns
+                to it.
+            agent_pool: Optional. List of (agent, depot name) pairs. As the fleet grows,
+                copies of these agents are added in turn. The agents must have the class
+                of the context, and the depots are "depot_1", "depot_2", etc. Defaults
+                to one built-in agent per depot.
+            station_pool: Optional. List of stations, copies of which are placed in
+                turn. Defaults to one built-in ChargingStation. To restrict which agents
+                can use which kinds, see InstanceMaker.link_agent_stations.
             driving_cycle: Optional. Driving cycle of all agents that do not have their
                 own (see BaseAgent.driving_cycle). Defaults to DrivingCycle.wltc().
             limits: Optional. Hard limits on delay and ride time. Defaults to
@@ -537,19 +516,18 @@ class InstanceMaker:
             streets: Optional. Street map, or the style of a town, e.g.,
                 TownStyle.old_town(), for which a map is generated from the seed. All
                 locations are then on the streets, and every agent takes its fastest
-                route. Requests follow the demand of the streets; stations and depots are
-                on main roads. By default, agents travel in straight lines.
+                route. Requests follow the demand of the streets; stations and depots
+                are on main roads. By default, agents travel in straight lines.
             traffic: Optional. Traffic level. In light traffic, agents use the next
                 faster phase of their driving cycle.
 
         Returns:
-            ProblemInstance: The generated instance (scenario and heuristic solution).
+            ProblemInstance: The scenario and its solution.
 
         Raises:
-            ValueError: If no seed is available, or context= disagrees with this
-                maker's bound context (see __init__).
-            InstanceGenerationError: If no feasible scenario could be built within
-                max_attempts.
+            ValueError: If there is no seed, or the context differs from that of the
+                maker.
+            InstanceGenerationError: If no attempt gave a feasible scenario.
         """
         context = self._resolve_context(context)
         size, type, arrival, timing = (
@@ -653,39 +631,33 @@ class InstanceMaker:
         traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> list[dict[str, Any]]:
         """
-        Generate a balanced scenario suite for a single problem context.
+        Generate a balanced set of instances for one problem context.
 
-        Balanced coverage is applied over scenario type, arrival, and timing for
-        each size. With the default per_size=48, each of the 12 combinations is
-        generated four times per size. Combination order is shuffled (deterministically,
-        from base_seed) before being cycled through, so a per_size smaller than the
-        number of combinations still samples diversely across type/arrival/timing
-        instead of only the first few combinations.
+        Each size covers the 12 combinations of type, arrival, and timing equally often:
+        four times each with the default per_size=48. Their order is random (from
+        base_seed), so that a smaller per_size covers all settings, too.
 
         Args:
-            outdir: Directory to save the generated scenario/solution JSON files to.
-            base_seed: Base random seed; combined with a per-size offset and a stable
-                hash of (combination, repetition) for reproducible, non-overlapping,
-                well-decorrelated seeds across the whole suite.
-            per_size: Number of scenarios to generate per size.
-            sizes: Scenario sizes to generate. Defaults to all defined sizes.
-            plots: Whether to generate plots using the default plot settings.
-            custom_counts: Exact entity counts when sizes contains ScenarioSize.CUSTOM.
-            validate: Whether to run validate_solution_feasibility() on every
-                generated instance and record the outcome in the manifest.
-            context: Problem context (DARP, VRPPD, VRPB, VRPL, VRPMDP) used for every
-                scenario in the suite.
-            nr_depots: Number of depots per generated scenario.
-            agent_pool: Optional list of (agent_template, depot_name) pairs to sample
-                agents from; see generate_one.
-            driving_cycle: Optional driving cycle; see generate_one.
-            limits: Optional hard limits on delay and ride time; see generate_one.
+            outdir: Folder for the instances, recipes, and the manifest.
+            base_seed: Seed from which the seeds of all instances are derived.
+            per_size: Number of instances per size.
+            sizes: Sizes to generate. Defaults to all of them.
+            plots: Whether to save all plots of every instance.
+            custom_counts: Exact counts if sizes contains ScenarioSize.CUSTOM.
+            validate: Whether to validate every solution, and record the result in the
+                manifest.
+            context: Problem context of all instances.
+            nr_depots: Number of depots per instance.
+            agent_pool: Optional; see generate_one.
+            driving_cycle: Optional; see generate_one.
+            limits: Optional; see generate_one.
             streets: Optional street map for all instances, or the style of a town, for
                 which every instance gets its own map; see generate_one.
-            traffic: Optional traffic level; see generate_one.
+            station_pool: Optional; see generate_one.
+            traffic: Optional; see generate_one.
 
         Returns:
-            list[dict[str, Any]]: Manifest rows, one per generated scenario.
+            list[dict[str, Any]]: Rows of the manifest, one per instance.
         """
         outdir = Path(outdir)
         outdir.mkdir(parents=True, exist_ok=True)
@@ -968,17 +940,8 @@ class InstanceMaker:
         traffic: TrafficLevel,
     ) -> ProblemInstance:
         """
-        Build one instance (scenario) candidate with its constructive solution.
-
-        Fleet size is not sampled up front: depots are placed first, then a small
-        fleet size (starting from a single capability-appropriate agent), for
-        which the existing constructive heuristic succeeds is found, via
-        exponential probing + binary search (see _grow_fleet), up to a per-size
-        safety cap (max_agents). In other words, this follows `"start with one
-        agent, after exhausting all available CS visits/insertions, add agents
-        until it works"`, while reusing the constructive heuristic's own feasibility
-        outcome as the growth signal, avoiding an expensive rebuild-from-scratch
-        at every fleet size in-between.
+        Build one candidate with its solution: sample everything but the fleet, then
+        find a small fleet for which the heuristic succeeds (see _grow_fleet).
         """
         cfg = PROBLEM_CONTEXT_CONFIG[spec.context]
         if spec.type is None or spec.arrival is None or spec.timing is None:
@@ -1089,44 +1052,31 @@ class InstanceMaker:
         try_build: Callable[[int], tuple[ProblemInstance | None, str]],
     ) -> ProblemInstance:
         """
-        Find a small feasible fleet size (1..max_agents), via exponential probing
-        followed by binary search, rather than trying every size 1, 2, 3, ... in
-        turn -- each build is a full network + constructive-heuristic pass, so for
-        instances that end up needing a large fleet (more likely at bigger sizes,
-        since the greedy heuristic's per-agent utilization degrades somewhat as
-        request counts grow), a linear scan means O(needed) expensive builds
-        where O(log(needed)) suffices.
+        Find a small feasible fleet by doubling its size, then bisecting. Every step
+        builds the network and runs the heuristic, so trying 1, 2, 3, etc. would take
+        much longer.
 
-        This assumes feasibility is (mostly) monotonic in fleet size -- more
-        agents can only help, since the greedy heuristic could always leave an
-        extra one unused -- which holds in practice but is not *strictly*
-        guaranteed by a greedy constructive heuristic (a different fleet size
-        can make different greedy choices upstream). In the rare case that
-        assumption doesn't hold locally, this may return a slightly larger fleet
-        than the true minimum, but it will still return a feasible instance:
-        binary search only narrows within an already-confirmed-feasible upper
-        bound, it never discards that bound.
+        This assumes that more agents never hurt. The heuristic does not guarantee that,
+        so the result can be slightly larger than the smallest feasible fleet, but it is
+        always feasible.
 
         Args:
-            max_agents: Upper bound (safety cap) on fleet size to try.
-            try_build: Callable(nr_agents) -> (instance, error); instance is None
-                and error is a message on failure.
+            max_agents: Largest fleet to try.
+            try_build: Function of the fleet size that returns (instance, error). If it
+                fails, the instance is None and error is a message.
 
         Returns:
-            ProblemInstance: The instance built with a small feasible fleet.
+            ProblemInstance: The instance with the fleet found.
 
         Raises:
-            InstanceGenerationError: If no fleet size up to max_agents works.
+            InstanceGenerationError: If no fleet up to max_agents works.
         """
         best_n: int | None = None
         best_instance: ProblemInstance | None = None
         last_error = ""
 
         def probe(n: int) -> bool:
-            # Only the smallest successful build found so far is kept in memory
-            # (not every probed success): each ProblemInstance holds full trip
-            # matrices, so retaining several at once (one per probe) would multiply
-            # explode memory usage (with no benefit); only keep the current best
+            # keep only the smallest feasible instance, as each one holds large matrices
             nonlocal last_error, best_n, best_instance
             instance, error = try_build(n)
             if instance is not None:
@@ -1146,11 +1096,7 @@ class InstanceMaker:
             lo_fail = n
             n *= 2
         else:
-            # Doubling overshot past max_agents without ever landing exactly on
-            # it (e.g., lo_fail=2, next would be 4 > max_agents=3) and max_agents
-            # itself was never tried. So, try it explicitly as a last resort
-            # before giving up -- otherwise a fleet size that would have worked
-            # was silently skipped
+            # doubling can skip max_agents (e.g., 1, 2, 4 with max_agents=3): try it, too
             if lo_fail < max_agents and probe(max_agents):
                 hi_success = max_agents
         if hi_success is None or best_instance is None:
@@ -1250,20 +1196,16 @@ class InstanceMaker:
         agent_pool: list[tuple[BaseAgent, str]] | None = None,
     ) -> dict[str, BaseAgent]:
         """
-        Generate a fleet of <nr_gen> agents, each dispatched from (and returning to)
-        one of the given depots.
+        Create a fleet. Every agent starts at one of the depots and returns to it.
 
         Default agents start with a random charge (see initial_charge). Agents from an
         agent_pool keep the soc_beg of their template.
 
         Args:
-            nr_gen: Number of agents to generate.
-            depots: Generated depots; every agent is assigned exactly one, by name.
-            context: Problem context, fixing the agent class (and its default
-                preset) used when agent_pool is not given.
-            agent_pool: Optional list of (agent_template, depot_name) pairs to
-                randomly sample from (cycled round-robin); every depot_name must be
-                a key of <depots>. Defaults to one default-preset agent per depot.
+            nr_gen: Number of agents.
+            depots: The depots by name.
+            context: Problem context, which fixes the class of the agents.
+            agent_pool: Optional; see generate_one.
         """
         Validator.is_positive("nr_gen", nr_gen)
         cfg = PROBLEM_CONTEXT_CONFIG[context]
@@ -1300,20 +1242,15 @@ class InstanceMaker:
         traffic: TrafficLevel = TrafficLevel.DENSE,
     ) -> Mapping[str, AnyRequest]:
         """
-        Generate a group of requests for the given context, balanced-cycling over
-        distance/timing/time-window classes (passenger contexts) or load/time-window
-        classes (freight contexts) while keeping random choices inside each class.
-        Every request's earliest-service time follows the same arrival-time
-        scheduling (increasing or overlapping sections) regardless of context, and
-        every request fits into the working day (see WORKDAY_MIN).
+        Sample requests for the given context. The classes of distance, timing, load,
+        and time window occur equally often, with random values inside each class. All
+        requests fit into the working day (see WORKDAY_MIN).
 
         Args:
-            reference_max_load: Reference capacity (in the context's agent
-                class's native load unit) that light/medium/heavy load classes
-                are sampled as a percentage of (10-30/30-50/50-90%, rounded
-                up) -- typically the largest agent in the fleet's agent_pool,
-                or the context's default agent preset's max_load if no pool is
-                given. Defaults to a fresh default-preset agent's max_load.
+            reference_max_load: Capacity (in the unit of the agents) of which the loads
+                are a share (see LOAD_CLASS_CAPACITY_FRACTIONS), rounded up. Usually
+                that of the largest agent in the pool. Defaults to that of the built-in
+                agent.
             agent_pool: Optional. The time windows leave enough time for the slowest
                 agent of the pool on each trip. Defaults to the built-in agent.
             depots: The depots. Only needed on a street map.
@@ -1614,22 +1551,12 @@ class InstanceMaker:
         service_end: float,
     ) -> dict[str, FreightRequest]:
         """
-        Generate FreightRequests (single-node, delivery-then-pickup), restricted per
-        stop_policy: "pickup_only" (VRPB), "delivery_only" (VRPL), "mixed" (VRPMDP),
-        or "any" (VRPPD: an unconstrained per-stop mix of the previous three).
+        Sample freight stops that follow a stop_policy (see ProblemContextConfig).
 
-        For "any", agents start empty (see PROBLEM_CONTEXT_CONFIG), so a
-        delivery-only or mixed stop can only be genuinely servable if sufficient
-        load been picked up earlier in the schedule. Capping every request's delivery
-        to a single earliest-stop check is not enough: a later stop can still demand
-        more than what was accumulated so far. Instead, a running pool (pickup
-        volume minus delivery volume scheduled so far, in temporal order) caps each
-        delivery-only/mixed stop's delivery amount to what the pool can support,
-        falling back to a pickup-only stop if the pool cannot support any
-        delivery at all yet. This is a generation-time heuristic (not a proof of
-        per-agent feasibility, since agents accumulate load independently), but
-        it eliminates the class of stop that's unservable by construction,
-        regardless of fleet size.
+        With "any", a stop can only deliver what was picked up before. So the pickups
+        minus the deliveries of all earlier stops limit each delivery, and a stop
+        without anything to deliver becomes a pickup. This does not guarantee that a
+        single agent has enough on board, but it avoids stops that no fleet could serve.
         """
         req_loads = list(RequestLoadClass)
         stop_kinds = ("pickup_only", "delivery_only", "mixed")
@@ -1698,24 +1625,13 @@ class InstanceMaker:
         self, nr_gen: int, station_pool: list[BaseStation] | None = None
     ) -> dict[str, BaseStation]:
         """
-        Generate physical charging/replenishment stations, mutually separated
-        on the grid. Always placed on the full grid, independent of the
-        request spatial family (see _sample_separated_blocks) -- a coverage-
-        oriented siting choice, since real replenishment infrastructure is not
-        sited to follow wherever customer demand happens to cluster.
-
-        nr_gen=0 is valid and natively supported: a scenario with no stations
-        at all, where agents can must return to depot after depletion (see
-        ConstructiveHeuristic's hub-reachability
-        fallback).
+        Place stations with some distance between them. They cover the whole map,
+        whatever the layout of the requests.
 
         Args:
-            nr_gen: Number of stations to generate.
-            station_pool: Optional list of station templates (any BaseStation
-                subclass, built-in or custom ChargingStation, BatterySwapStation,
-                RefuelStation, or user-defined, to randomly sample from (cycled
-                round-robin), so different replenishment kinds can coexist in
-                one instance. Defaults to one default-preset ChargingStation kind.
+            nr_gen: Number of stations. With 0, agents have to return to the depot
+                before their battery is empty.
+            station_pool: Optional; see generate_one.
         """
         Validator.is_non_negative("nr_gen", nr_gen)
         if nr_gen == 0:
@@ -2252,30 +2168,23 @@ class InstanceMaker:
         outfile: str = "",
     ) -> None:
         """
-        Diagnostic visualization of the Clustered/Mixed spatial-family cluster
-        geometry: for <nr_samples> independent seeds, plots the sampled depots,
-        cluster centers (with 1-sigma and truncation-sigma circles), and
-        <nr_draws> example demand-location draws, one panel per seed. Does not
-        generate a full scenario (no requests/stations/agents); useful for
-        visually sanity-checking cluster count/size/separation/weighting after
-        changing the sampling logic, much faster than a full generate_one call.
+        Plot the depots, the clusters (circles at one sigma and at the truncation), and
+        sampled locations for several seeds. This checks changes to the sampling much
+        faster than generating instances.
 
         Args:
-            type: Spatial family to diagnose (CLUSTERED or MIXED; RANDOM has no
-                clusters to visualize).
-            nr_requests: Request count to scale cluster count against (see
-                _setup_clusters); no requests are actually generated.
-            nr_depots: Number of depots to sample per panel.
-            nr_samples: Number of independent seeds (panels) to show.
-            nr_draws: Number of example demand-location draws to scatter per
-                panel.
-            base_seed: Base seed; panel i uses base_seed + i. Falls back to
-                <self.seed>.
-            show: Whether to display the figure.
+            type: CLUSTERED or MIXED.
+            nr_requests: Number of requests, which sets the number of clusters.
+            nr_depots: Number of depots.
+            nr_samples: Number of seeds, i.e., of panels.
+            nr_draws: Number of sampled locations per panel.
+            base_seed: Seed of the first panel. The others follow. Defaults to that of
+                the maker.
+            show: Whether to open a window.
             outfile: If given, save the figure to this path.
 
         Raises:
-            ValueError: If type is RANDOM, or no seed is available.
+            ValueError: If type is RANDOM, or there is no seed.
         """
         if type not in (ScenarioType.CLUSTERED, ScenarioType.MIXED):
             raise ValueError(

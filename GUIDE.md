@@ -1,139 +1,135 @@
-# vrpmkr — Guide
+# Guide
 
-The detailed reference for vrpmkr: the full feature list, the instance
-sizing and demand model, reproducibility notes, and the
-literature used in the development of this project.
-See the root [README](README.md) for a quick overview, installation, and a
-runnable quickstart.
+How to use each feature of vrpmkr, how instances are sized, and the literature behind it.
+For installation and a first example, see the [README](README.md).
 
-## Full Feature List
+## Problem contexts
 
-- **Five problem contexts, one engine.** `DARP`, `VRPPD`, `VRPB`, `VRPL`, and
-  `VRPMDP` share the same constructive heuristic, feasibility validator, and
-  plotting/reporting stack -- pick a context and the request/agent classes,
-  and depot load policy, follow automatically.
-- **Multi-depot dispatch.** Any number of depots per instance; each agent is
-  assigned to (and returns to) exactly one, at generation time or via a
-  user-supplied fleet.
-- **Pluggable agents and stations.** `BaseAgent`/`BaseStation` are abstract
-  interfaces (`can_carry`/`max_load`/`energy_per_trip` for agents;
-  `replenish_time`/`replenish_value` for stations) -- internal code never
-  reaches into a concrete class's internals, so you can supply your own agent
-  or station implementations, including non-electric vehicles (see
-  `examples/11_pluggable_agents.py`). Two default agent presets ship
-  built-in (`PassengerAgent`, a VW ID Buzz-like shuttle bus; `FreightAgent`,
-  a VW E-Crafter-like delivery truck), or supply your own pool of
-  `(agent_template, depot_name)` pairs to mix vehicle models/capacities and
-  control dispatching depots.
-- **Pluggable solution algorithms.** Subclass `SolutionAlgorithm`, implement
-  `solve(scenario)`, and run it with `ProblemInstance.solve_with(algorithm)`. The result
-  is validated, and the objective is computed the same way for every algorithm. See
-  `examples/13_custom_algorithm.py`, and `examples/12_pyvrp_roundtrip.py` for an
-  external solver.
-- **Multiple replenishment kinds.** Beyond SoC-curve `ChargingStation`,
-  built-in `BatterySwapStation` (near-fixed swap duration, resets to full)
-  and `RefuelStation` (near-instant, proportional) cover other
-  resource-replenishment patterns; supply your own `station_pool` to mix
-  kinds in one instance. Agent<->station compatibility is explicit
-  (`compatible_station_kinds`, or the validated `link_agent_stations`
-  helper) rather than assuming every agent can use every station.
-- **Custom classes round-trip through JSON.** `InstanceMaker(seed=...,
-  context=...)` can bind a maker to one context for its lifetime, which
-  unlocks `register_agent_class`/`register_station_class`: your custom
-  classes are then resolvable when reloading a saved instance, via a
-  registry that falls back to the built-ins.
-- **Physics-based energy modeling** (for the built-in electric presets). A
-  linearized, load-aware battery discharge model (aerodynamic drag, rolling
-  resistance, drivetrain efficiency, regenerative braking) and configurable
-  charging model.
-- **Realistic driving speeds.** All agents drive by the WLTC (`DrivingCycle.wltc()`), the
-  test cycle for cars and vans, including the time they stand still. Its four phases range
-  from slow side streets (19 km/h on average) to highways (92 km/h). Straight-line trips
-  count as city trips: the longer, the more on main roads. Set another cycle for an
-  instance (`generate_one(driving_cycle=...)`) or an agent (`agent.driving_cycle`), a top
-  speed per agent (`max_speed_km_h`, 80 km/h for `FreightAgent`), and dense or light
-  traffic (`generate_one(traffic=...)`). See `examples/07_driving_cycles.py`. With an
-  `agent_pool`, the time windows of the requests suit its slowest agent.
-- **Street maps.** By default, agents travel in straight lines. With
-  `generate_one(..., streets=StreetMap(...))`, all locations are on the streets of the
-  map, and every agent takes its own fastest route, respecting one-way streets. The kind
-  of road selects the phase of the driving cycle, and the speed limit caps it. Distances,
-  travel times, energy use, costs, and plots follow these routes. See
-  `examples/15_street_routes.py`.
-- **Generated towns.** With `streets=TownStyle.grid_city()`, `old_town()`, or
-  `small_town()`, every instance gets its own map, from its seed. See
+A context fixes what requests look like and how agents leave and return to their depot.
+
+| Context | Requests | Agents start / end | Typical use |
+|---|---|---|---|
+| `DARP` | Passengers, with a pickup and a delivery location | empty / empty | Ride-sharing, dial-a-ride shuttles |
+| `VRPPD` | Freight stops with any mix of delivery and pickup | as needed / empty | General pickup and delivery |
+| `VRPB` | Freight stops with pickup only | empty / full | Collection |
+| `VRPL` | Freight stops with delivery only | full / empty | Distribution |
+| `VRPMDP` | Freight stops with delivery, then pickup | as needed / empty | Milk runs |
+
+"As needed" means that an agent leaves the depot with the load that its first stop needs.
+
+## Features
+
+**Fleet and depots**
+- The fleet grows until the built-in heuristic finds a feasible solution, up to a limit per
+  size.
+- `nr_depots` sets the number of depots. Every agent starts at one of them and returns to it.
+- Default agents are similar to a VW ID. Buzz (`PassengerAgent`) and a VW e-Crafter
+  (`FreightAgent`). For your own mix of vehicles and depots, pass `agent_pool`, a list of
+  agents with the names of their depots
+  ([example 6](examples/06_custom_fleet_and_depots.py)).
+
+**Energy and charging**
+- Energy use depends on speed, load, air and rolling resistance, and recuperation. Charging
+  follows a piecewise linear curve.
+- Besides `ChargingStation`, there are `BatterySwapStation` (fixed time) and
+  `RefuelStation` (time proportional to the amount). Pass a mix as `station_pool`.
+- An agent can be limited to some kinds of stations (`compatible_station_kinds`, or
+  `InstanceMaker.link_agent_stations()`).
+- Default agents start with 80-100% charge and rarely recharge. To make charging common,
+  lower `InstanceMaker.initial_charge`, e.g., to `(0.3, 0.35)`. Agents from an `agent_pool`
+  keep their own `soc_beg`.
+
+**Speeds** ([example 7](examples/07_driving_cycles.py))
+- All agents drive by the WLTC, the test cycle for cars and vans, including the time they
+  stand still. Its four phases range from side streets (19 km/h on average) to highways
+  (92 km/h). Straight-line trips count as city trips: the longer, the more on main roads.
+- Change the cycle for an instance (`driving_cycle=`) or an agent
+  (`agent.driving_cycle`), the top speed of an agent (`max_speed_km_h`, 80 km/h for
+  `FreightAgent`), or the traffic (`traffic=TrafficLevel.LIGHT`).
+- The time windows of the requests suit the slowest agent of the `agent_pool`.
+
+**Streets**
+- By default, agents travel in straight lines. With `streets=StreetMap(...)`, all locations
+  are on the streets of your map, and every agent takes its own fastest route, also with
+  one-way streets. The kind of road selects the phase of the driving cycle, and the speed
+  limit caps it. Distances, times, energy, costs, and plots follow the routes
+  ([example 15](examples/15_street_routes.py)).
+- With `streets=TownStyle.old_town()`, every instance gets its own generated map. See
   [Generated towns](#generated-towns).
-- **Hard limits per agent.** `max_shift_h` (default: 8h for passenger and 10h for
-  freight agents) limits the total elapsed time after leaving the depot, including
-  waiting and charging. Agents can leave later to start their shift just in time.
-  `max_cost` (default: no limit) limits the cost of dispatch, operation, and charging.
-- **Hard limits per scenario.** `ScenarioLimits` sets the maximum delay and passenger
-  ride time, e.g., `generate_one(..., limits=ScenarioLimits(max_delay_min=0.0))` for
-  hard time windows. See [Limits](#limits).
-- **Dynamic fleet-size growth.** Fleet size is not sampled up front: instances
-  start from a minimal fleet and grow it (via exponential-probe + binary
-  search over the constructive heuristic's own feasibility outcome) until it
-  succeeds, up to a safety cap to prevent instance explosion.
-- **Balanced suite generation.** For given problem size(s), a balanced suite
-  of request parameters can be generated with `InstanceMaker.generate_suite()`,
-  sweeping ranges of spatial layout, arrival pattern, and time-window tightness --
-  all with reproducible seeding.
-- **Initial charge.** Default agents start with 80-100% charge and rarely need to
-  recharge. Lower `InstanceMaker.initial_charge`, e.g., to `(0.3, 0.35)`, to make
-  charging common. Agents from an `agent_pool` keep their own `soc_beg`.
-- **Full (de)serialization.** Scenarios and solutions round-trip through JSON;
-  a flat, normalized `to_learning_features()` export is also available for
-  neural/learning-based solvers.
-- **E-VRPTW benchmark files.** `load_evrptw()` and `save_evrptw()` read and write the text
-  format of Schneider et al. (2014), which SynthCharge uses as well. For 12 instances
-  with five customers, the exact optima of the imported scenarios match the published
-  distances. See [E-VRPTW files](#e-vrptw-files).
-- **Built-in plotting.** Network layout, agent routes, timing diagrams, SoC,
-  and load-over-time, all working uniformly across every problem context.
 
-## Instance Sizing and Demand Specifications
+**Your own code**
+- `BaseAgent` and `BaseStation` are interfaces, so vehicles do not have to be electric
+  ([example 11](examples/11_pluggable_agents.py)). To load saved instances with your own
+  classes, bind the maker to a context, `InstanceMaker(seed=..., context=...)`, and
+  register them with `register_agent_class()` and `register_station_class()`.
+- Any algorithm can solve an instance: subclass `SolutionAlgorithm` and call
+  `ProblemInstance.solve_with(algorithm)`. The result is validated, and the objective is
+  computed in the same way for all algorithms
+  ([example 13](examples/13_custom_algorithm.py), and
+  [example 12](examples/12_pyvrp_roundtrip.py) with PyVRP).
 
-`InstanceMaker.size_ranges` (a validated property; assign to it to customize)
-is nested by `RequestKind`, not one shared table: a DARP-like (`PASSENGER`)
-request creates 2 network nodes (pickup + delivery), a VRP-like (`FREIGHT`)
-request creates 1, so at the same nominal request count a DARP instance would
-have roughly double the graph complexity of a freight one. Freight's
-`"requests"` bounds are set to double the passenger table's at every size to
-compensate. `"max_agents"` is only an upper limit for fleet growth.
+**Output**
+- `to_json()` saves a scenario with its solution, and `recipe()` a small file that recreates
+  it. See [Reproducibility](#reproducibility).
+- `generate_suite()` generates a balanced set of instances with all spatial types, arrival
+  patterns, and time windows ([example 8](examples/08_suite_generation.py)).
+- `to_learning_features()` returns normalized features for learning-based solvers
+  ([example 10](examples/10_learning_features_export.py)).
+- Plots show the network, routes, timing, charge, and load.
 
-Request load (light/medium/heavy) is sampled (rounded-up) as a percentage of a
-reference agent capacity, and that percentage range is also `RequestKind`-specific:
+## Limits
+
+These limits hold for every algorithm. A journey that violates one is infeasible, and the
+validator rejects it. The fleet grows until all limits hold.
+
+| `ScenarioLimits` | DARP default | Freight default | Meaning |
+|---|---|---|---|
+| `max_delay_min` | 15 | None | How late service may start after its window has closed. None: delays are only penalized (soft windows). 0: hard windows. |
+| `max_ride_factor` | 2.5 | 2.5 (no effect) | Longest time on board, as a multiple of the direct trip. |
+
+| Agent | Default | Meaning |
+|---|---|---|
+| `max_shift_h` | 8 h passenger, 10 h freight | Time from leaving the depot until returning, including waiting and charging. Agents leave just in time for their first request. |
+| `max_cost` | None | Cost of dispatch, operation, and charging in euros. |
+
+Ride time counts from leaving the pickup until service starts at the delivery. It exceeds
+the direct trip if passengers share the vehicle, or if they wait on board until their
+delivery window opens. In the second case, the agent picks the passenger up later, within
+the pickup window. Every generated request can be served within 2.5 times the direct trip.
+
+## Size and demand
+
+**Size.** The number of requests, stations, and agents per size is listed in
+[`ARCHITECTURE.md`](ARCHITECTURE.md#default-values). Assign to
+`InstanceMaker.size_ranges` to change it. Freight sizes have twice as many requests as
+passenger sizes, since a freight request is one node of the network and a ride is two.
+
+**Load.** Loads are a share of the capacity of the largest agent, rounded up:
 
 | | Light | Medium | Heavy |
 |---|---|---|---|
-| `PASSENGER` (DARP-like) | 10-30% | 30-50% | 50-90% |
-| `FREIGHT` (VRP-like) | 2-8% | 8-12% | 12-16% |
+| Passengers | 10-30% | 30-50% | 50-90% |
+| Freight | 2-8% | 8-12% | 12-16% |
 
-Freight's bands are deliberately much smaller than passenger's, and were
-checked directly against a real Solomon (1987) instance's exact demand
-figures (not just the general "small share of capacity" convention) --
-R101's demand/capacity ratios span 1-14.5%, closely matching the 2-16% range
-above.
+The freight shares follow Solomon (1987), where they are 1-14.5% in instance R101.
 
-**Working day.** Every request fits into a fixed working day: 8 h for passenger and
-10 h for freight contexts, including the way back to the depot. More requests therefore
-make an instance denser, not longer. The arrival pattern sets the gaps between requests;
-if they run past the end of the day, all of them are moved closer together. Small
-instances can end earlier.
+**Working day.** Every request fits into a fixed working day: 8 h for passengers and 10 h
+for freight, including the way back to the depot. More requests make an instance denser,
+not longer. The arrival pattern sets the gaps between requests. If they run past the end of
+the day, all of them are moved closer together. Small instances can end earlier.
 
-**Time windows.** Passenger windows are 10-15 min (TIGHT) or 15-30 min (LOOSE) wide,
-around the 15 min of the Cordeau (2006) instances. Freight windows are 30-60 min (TIGHT)
-or 60-240 min (LOOSE) wide, i.e., 5-10% or 10-40% of the working day. In the type-1
-instances of Solomon (1987), 80% of the windows cover 4-47% of the horizon. About 75% of
-the freight stops have a window, and the others can be served all day; in Solomon's
-instances, it is 78%. Set `InstanceMaker.freight_window_share` to change this.
+**Time windows.** Passenger windows are 10-15 min (TIGHT) or 15-30 min (LOOSE) wide, around
+the 15 min of Cordeau (2006). Freight windows are 30-60 min (TIGHT) or 60-240 min (LOOSE)
+wide, i.e., 5-10% or 10-40% of the working day. In the type-1 instances of Solomon (1987),
+80% of the windows cover 4-47% of the horizon. About 75% of the freight stops have a window,
+and the others can be served all day (78% in Solomon's instances). Set
+`InstanceMaker.freight_window_share` to change this.
 
-**Service time.** Passenger service takes 1 min per passenger, like set b of Cordeau
-(2006). Freight service is flat per load class (light 2-5, medium 5-10, heavy 10-20
-min per operation). That suits freight deliveries; parcel deliveries are much shorter,
-at about 2.5 min per stop.
+**Service time.** Passengers take 1 min each, as in set b of Cordeau (2006). Freight takes
+2-5 min (light), 5-10 min (medium), or 10-20 min (heavy) per operation. That suits freight
+deliveries. Parcel deliveries are much shorter, at about 2.5 min per stop.
 
-### Generated towns
+## Generated towns
 
 | `TownStyle` | Map | Streets | Collector streets | Main roads | Others |
 |---|---|---|---|---|---|
@@ -160,9 +156,8 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
   fields were between them (`quarter_m`). This makes trips about as long as in real towns.
 - **Collector streets** gather the traffic of side streets and lead to a main road. They
   make up 15% of the length of the streets in the grid city, and 10% in the old town
-  (`collector_share`). With the same limit, they
-  are as slow as side streets. Try `collector_limit_km_h=40.0` for collectors with few
-  driveways.
+  (`collector_share`). With the same limit, they are as slow as side streets. Try
+  `collector_limit_km_h=40.0` for collectors with few driveways.
 - **One-way streets.** In the old town, about 60% of the side streets and a third of the
   main roads and collectors are one-way, as in real cities. Every place can be reached and
   left again. All roads for both directions are single lines: divided roads are left out,
@@ -170,8 +165,8 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
 - **Highway.** With `has_highway=True`, a highway passes the small town. It has one or two
   junctions, each with four one-way ramps, and passes over or under all other roads.
 - **Locations** are on streets. The density of requests falls from the center outwards.
-  Almost none are outside of towns and villages, and none on highways or ramps. `RANDOM` uses the
-  whole map, `CLUSTERED` a few neighborhoods or villages, and `MIXED` both.
+  Almost none are outside of towns and villages, and none on highways or ramps. `RANDOM`
+  uses the whole map, `CLUSTERED` a few neighborhoods or villages, and `MIXED` both.
 
   | Location | Where |
   |---|---|
@@ -186,33 +181,19 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
 - **Rides** cover 10-30%, 30-60%, or more than 60% of the side of the map.
 - **Recipes** contain the style and the seed instead of the map. A saved instance contains
   the whole map (up to 1.2 MB). Generating a map takes a few seconds.
-- **Realism.** Roads follow a field of directions (Chen et al. 2008, *Interactive procedural
-  street modeling*, [doi:10.1145/1360612.1360702](https://doi.org/10.1145/1360612.1360702)).
-  Connectivity, dead ends, street lengths, and orientation are compared with real cities
-  (Boeing 2019, *Urban spatial order*,
-  [doi:10.1007/s41109-019-0189-1](https://doi.org/10.1007/s41109-019-0189-1)). The number
-  of crossings per km² is compared with squares of the same size in real cities, measured
-  with OpenStreetMap data by `scripts/measure_reference_cities.py`. Known differences: see
-  the limitations in [ARCHITECTURE.md](ARCHITECTURE.md#known-limitations).
+- **Realism.** Roads follow a field of directions (Chen et al., 2008). Their connectivity,
+  lengths, directions, one-way streets, and trips are compared with real places, measured
+  in OpenStreetMap by `scripts/measure_streets.py`, and with Boeing (2019). For known
+  differences, see the [limitations](ARCHITECTURE.md#known-limitations).
 
 See `examples/16_generated_towns.py`.
 
-### Limits
+## E-VRPTW files
 
-| | DARP default | Freight default | Meaning |
-|---|---|---|---|
-| `max_delay_min` | 15 | None | How late service may start after its window has closed. None: delays are only penalized (soft windows). 0: hard windows. |
-| `max_ride_factor` | 2.5 | 2.5 (no effect) | Longest time on board, as a multiple of the direct trip. |
-
-The limits hold for every algorithm: journeys report a violation as infeasible, and the
-validator rejects it. The fleet grows until they hold.
-
-Ride time counts from leaving the pickup until service starts at the delivery. It exceeds
-the direct trip if passengers share the vehicle, or if they wait on board until their
-delivery window opens. In the second case, the agent picks the passenger up later, within
-the pickup window. Every generated request can be served within 2.5 times the direct trip.
-
-## E-VRPTW Files
+`load_evrptw()` and `save_evrptw()` read and write the text format of Schneider et al. (2014),
+which SynthCharge uses as well ([example 14](examples/14_evrptw_files.py)). For 12 instances
+with five customers, the exact optima of the imported scenarios match the published
+distances.
 
 `load_evrptw(path)` returns a `ProblemInstance` in the `VRPL` context with hard time
 windows. One unit of distance becomes 1 km and one unit of time 1 min, and the objective
@@ -228,18 +209,11 @@ assumes a constant speed, linear energy use, and linear charging. Generated scen
 more detailed, so they can only be saved with `approximate=True`, which replaces these
 features by averages. The result is a similar, but different problem.
 
-## Project Structure
-
-See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the modules, the generation pipeline, and
-the design rules.
-
 ## Reproducibility
 
-Every instance is generated from an explicit integer seed
-(`InstanceMaker(seed=...)`, or a per-call `seed=` override). The same seed and
-parameters always produce the same scenario and the same heuristic solution.
-`generate_suite()` derives per-scenario seeds deterministically from a
-`base_seed`, so a full suite is reproducible end to end.
+The same seed and parameters always give the same scenario and the same heuristic solution.
+Set the seed with `InstanceMaker(seed=...)` or for a single call with `seed=`.
+`generate_suite()` derives all its seeds from `base_seed`.
 
 To share an instance, save its recipe, a small file with the seed, all arguments, and the
 settings of the maker:
@@ -262,54 +236,38 @@ macOS. Three limits apply:
 
 ## Benchmarks
 
-Generated by
-[`benchmarks/spatial_families.py`](benchmarks/spatial_families.py)
-and [`benchmarks/suite_metrics.py`](benchmarks/suite_metrics.py)
-(see [`benchmarks/README.md`](benchmarks/README.md) for how to reproduce or
-extend this). All DARP, all sizes XS through XXL.
+All of them are DARP instances with one depot. The scripts are in
+[`benchmarks/`](benchmarks/README.md).
 
-**Spatial families.** The same instance parameters (`size=L`, single depot),
-generated under each of the three spatial-family settings -- `RANDOM`
-requests are uniform across the grid; `CLUSTERED` concentrates them around a
-handful of sampled centers; `MIXED` blends the two:
+**Spatial types.** The same settings with requests spread over the whole map (`RANDOM`),
+around a few centers (`CLUSTERED`), or both (`MIXED`):
 
 <p align="center">
-  <img src="assets/spatial_families.png"
-  width="90%"
-  alt="Random vs Clustered vs Mixed spatial demand families">
+  <img src="assets/spatial_families.png" width="90%"
+  alt="Three instances with random, clustered, and mixed requests">
 </p>
 
-**Cluster diagnostic.** A 2x3 grid (6 independent seeds): depots, cluster
-centers with their 1-sigma and 3-sigma (truncation) circles, and sample
-demand-location draws, for a `CLUSTERED` scenario --
-the fast way to sanity-check cluster count, size, separation, and weighting
-without paying for a full scenario build.
+**Clusters.** Depots, cluster centers with circles at one and three standard deviations, and
+sampled locations, for six seeds:
 
 <p align="center">
-  <img src="assets/cluster_diagnostic.png"
-  width="90%"
-  alt="Cluster geometry diagnostic across six seeds">
+  <img src="assets/cluster_diagnostic.png" width="90%"
+  alt="Clusters of six seeds">
 </p>
 
-**Generation efficiency.** Mean number of constructive-heuristic attempts
-before a scenario is accepted as feasible, by spatial family and timing
-regime (marginalized over load class). An attempt fails if the largest
-allowed fleet (`max_agents`) cannot serve all requests within the limits:
+**Attempts.** Mean number of attempts until a scenario is feasible. An attempt fails if the
+largest allowed fleet cannot serve all requests within the limits:
 
 <p align="center">
-  <img src="assets/generation_efficiency.png"
-  width="90%"
-  alt="Generation efficiency by spatial family and timing regime">
+  <img src="assets/generation_efficiency.png" width="90%"
+  alt="Mean number of attempts by spatial type and width of the time windows">
 </p>
 
-**Emergent fleet size vs. scale.** Fleet size is never sampled up front (see
-"Dynamic fleet-size growth" above) -- this shows what it converges to in
-practice, single-depot, across the full size range:
+**Fleet size.** The fleet that the built-in heuristic needs:
 
 <p align="center">
-  <img src="assets/fleet_growth.png"
-  width="90%"
-  alt="Emergent fleet size vs instance scale">
+  <img src="assets/fleet_growth.png" width="90%"
+  alt="Fleet size by instance size">
 </p>
 
 | Size | Mean requests (N) | Mean fleet, TIGHT | Mean fleet, LOOSE |
@@ -325,47 +283,32 @@ Fleet size grows a little more slowly than the number of requests, since all of 
 into the same working day, and a denser day has fewer gaps. These are DARP instances,
 where the maximum delay of 15 min decides the fleet size.
 
+## Related work
 
-## Examples
-
-The package features and API usage are explained in the illustrative examples found
-in [`examples/`](examples). Check  **[`examples/README.md`](examples/README.md)**
-for the full index.
-
-
-## Related Work
-
-This project's demand-generation and energy/charging conventions build
-directly on the following:
+The demand, energy, and street models build on the following:
 
 - Solomon, M. M. (1987). Algorithms for the vehicle routing and scheduling
   problems with time window constraints. *Operations Research*, *35*(2),
-  254--265. https://doi.org/10.1287/opre.35.2.254 -- the foundational
-  VRPTW benchmark family (customer distribution, time-window structure);
-  this project's load-percentage bands and freight time windows were
-  checked directly against real Solomon instance data, not just the general
-  convention (see "Instance Sizing and Demand Specifications" above).
+  254--265. https://doi.org/10.1287/opre.35.2.254 -- the
+  classic VRPTW instances. The loads and freight time windows follow them.
 - Schneider, M., Stenger, A., & Goeke, D. (2014). The electric
   vehicle-routing problem with time windows and recharging stations.
   *Transportation Science*, *48*(4), 500--520.
-  https://doi.org/10.1287/trsc.2013.0490 -- extended Solomon's instances
-  with charging stations and battery constraints, establishing the
-  short-horizon/long-horizon (narrow/wide time-window) instance-family
-  convention this project's TIGHT/LOOSE timing classes echo.
+  https://doi.org/10.1287/trsc.2013.0490 -- Solomon's instances
+  with charging stations and batteries.
 - Montoya, A., Guéret, C., Mendoza, J. E., & Villegas, J. G. (2017). The
   electric vehicle routing problem with nonlinear charging function.
   *Transportation Research Part B: Methodological*, *103*, 87--110.
-  https://doi.org/10.1016/j.trb.2017.02.004 -- the piecewise charging-curve
-  approach this project's `EnergyChargingModel` follows.
+  https://doi.org/10.1016/j.trb.2017.02.004 -- the piecewise linear
+  charging curve of `EnergyChargingModel`.
 - United Nations Economic Commission for Europe (2014). *Global technical regulation No.
   15: Worldwide harmonized Light vehicles Test Procedure*. -- the speeds of the WLTC,
   class 3b, taken from the package [`wltp`](https://pypi.org/project/wltp/).
 - Xu, W., Zhang, C., Cheng, M., & Huang, Y. (2022). Electric vehicle routing
   problem with simultaneous pickup and delivery: Mathematical modeling and
   adaptive large neighborhood search heuristic method. *Energies*, *15(23)*,
-  9222. https://doi.org/10.3390/en15239222 -- physics-based agent energy
-  modeling; the parameters of the default agent models were verified against
-  their reported values.
+  9222. https://doi.org/10.3390/en15239222 -- the energy model of the
+  agents. The parameters of the default agents were verified against its values.
 - Daysalilar, M., Uyguroglu, F., Nicolosi, G., & Meyers, A. (2026).
   SynthCharge: An electric vehicle routing instance generator with
   feasibility screening to enable learning-based optimization and
@@ -379,21 +322,18 @@ directly on the following:
   2026-08-27.
 - Cordeau, J.-F. (2006). A branch-and-cut algorithm for the dial-a-ride problem.
   *Operations Research*, *54*(3), 573--586. https://doi.org/10.1287/opre.1060.0283 --
-  the standard DARP benchmark instances; our passenger time windows and service times
-  follow them.
+  the standard DARP instances. The passenger time windows and service times follow them.
 - Akbay, M. A., & Blum, C. (2025). EVRPGen: A web-based instance generator
   for the electric vehicle routing problem with road junctions and road types.
-  Software Impacts, 25, 100778. https://doi.org/10.1016/j.simpa.2025.100778 --
-  we recently discovered this package with a similar name, which prompted us
-  to rename our repo to `vrpmkr`. It did not influence our development, but
-  it is added here for completeness.
+  *Software Impacts*, *25*, 100778. https://doi.org/10.1016/j.simpa.2025.100778 --
+  an independent generator with road junctions and road types.
+- Chen, G., Esch, G., Wonka, P., Müller, P., & Zhang, E. (2008). Interactive procedural
+  street modeling. *ACM Transactions on Graphics*, *27*(3).
+  https://doi.org/10.1145/1360612.1360702 -- the method behind the generated towns.
+- Boeing, G. (2019). Urban spatial order: Street network orientation, configuration, and
+  entropy. *Applied Network Science*, *4*, 67. https://doi.org/10.1007/s41109-019-0189-1 --
+  measures of real cities with which the generated towns are compared.
 
-And, for solving (not generating) instances:
-
-- **[PyVRP](https://github.com/PyVRP/PyVRP)** is a state-of-the-art VRP
-  *solver* -- complementary rather than overlapping. A natural pipeline is
-  generating a benchmark suite here, then solving each instance with PyVRP
-  (or any other solver) and comparing against this package's constructive
-  baseline. See `examples/12_pyvrp_roundtrip.py` for a worked round trip
-  (generate -> solve with PyVRP -> import the solution back -> plot with
-  our own methods).
+To solve instances with another solver, see [PyVRP](https://github.com/PyVRP/PyVRP), a
+state-of-the-art solver for vehicle routing problems, and
+[example 12](examples/12_pyvrp_roundtrip.py).

@@ -1,11 +1,8 @@
 """
-Example 02: VRPB (pure backhaul) with multiple depots.
+Example 02: freight pickups with two depots (VRPB).
 
-VRPB requests are single-node freight stops that only pick up load (kg): every
-agent starts empty at its depot and accumulates load as it visits stops,
-returning to that same depot at the end. This example places 2 depots and
-prints each agent's start/end carried load to show the backhaul accumulation
-directly.
+Every stop only picks up load. Each agent starts empty and returns with its load to the
+depot where it started. The example prints the load of each agent at the start and end.
 
 Run: python examples/02_vrpb_backhaul_multidepot.py
 """

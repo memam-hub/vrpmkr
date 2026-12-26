@@ -71,7 +71,7 @@ _Generated._
 | `network.py` | Road-network utilities for VRP/DARP scenario generation. | `NodeType`, `NodeName`, `NetworkNode`, `Network` |
 | `plotting.py` | Solution plots: routes, timing, SoC, and load, for every problem context. |  |
 | `recipe.py` | Recipes: small files from which InstanceMaker recreates a generated instance. | `RecipeError`, `InstanceRecipe` |
-| `registry.py` | Registries mapping AGENT_TYPE/STATION_TYPE strings to concrete classes, used to resolve which class to instantiate when deserializing an agent/station from a dict. | `UnknownAgentTypeError`, `UnknownStationTypeError` |
+| `registry.py` | Finds the class of a saved agent or station from its AGENT_TYPE or STATION_TYPE. | `UnknownAgentTypeError`, `UnknownStationTypeError` |
 | `scenario.py` | The problem to solve: agents, requests, stations, depots, and network, with the travel and objective functions, and the learning-feature export. | `ScenarioFeasibilityError`, `ObjectiveComponents`, `ObjectiveCostParameters`, `ScenarioLimits`, `ProblemScenario` |
 | `solution.py` | The solution to a scenario: one journey per agent, plus solver information. | `SolutionStatus`, `SolutionInfo`, `SolutionGenerationError`, `ProblemSolution` |
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
@@ -198,7 +198,7 @@ growth, not a target.
 Built-in agents, _generated_.
 
 <!-- generated:agents -->
-| Agent | Max load | Battery | Minimum SoC | Max drive time |
+| Agent | Max load | Battery | Minimum SoC | Longest shift |
 |---|---|---|---|---|
 | `PassengerAgent` | 6 passengers | 77 kWh | 0.25 | 8 h |
 | `FreightAgent` | 1200 kg | 120 kWh | 0.25 | 10 h |
@@ -229,7 +229,7 @@ Built-in agents, _generated_.
 | No passenger is on board for longer than allowed. The pickup is postponed instead of waiting on board. | `tests/unit/test_limits.py::test_passenger_boards_later_instead_of_waiting_on_board` |
 | No agent exceeds its maximum cost or shift. | `tests/unit/test_limits.py::test_maximum_cost_covers_dispatch_operation_and_charging` |
 | A visit is late only if its service starts after the window closes. | `tests/regression/test_known_bugs_stay_fixed.py::test_delay_counts_from_service_start_not_service_end` |
-| An agent's drive time counts from its departure, not from `t = 0`. | `tests/regression/test_known_bugs_stay_fixed.py::test_agent_delays_departure_instead_of_clocking_in_at_zero` |
+| An agent's shift counts from its departure, not from `t = 0`. | `tests/regression/test_known_bugs_stay_fixed.py::test_agent_delays_departure_instead_of_clocking_in_at_zero` |
 | `solve_with()` never changes the scenario, and the same routes get the same objective whichever algorithm returns them. | `tests/integration/test_pluggable_algorithms.py::test_routes_alone_reproduce_the_built_in_solution` |
 | An infeasible result is rejected, and the previous solution is kept. | `tests/integration/test_pluggable_algorithms.py::test_infeasible_result_is_rejected_and_the_old_solution_kept` |
 | The validator does not trust the algorithm: it checks every rule itself. | `tests/unit/test_validation_rejects_malformed_solutions.py::test_broken_rule_is_rejected` |
@@ -242,13 +242,12 @@ Built-in agents, _generated_.
 
 - **Fleet size is an outcome, not an input.** The heuristic's success decides how many
   agents a scenario gets. Only the built-in algorithm does this, so that a seed gives the
-  same scenario for every algorithm. It is a deliberately simple baseline: other
+  same scenario for every algorithm. It is a simple baseline: other
   algorithms may leave agents unused.
 - **Energy use is computed on demand.** Agents are pluggable and may use any consumption
   formula, so only distances and times are precomputed.
 - **Agents and stations are interfaces.** Other modules use only the `BaseAgent` and
   `BaseStation` methods, which is what allows non-electric vehicles.
-
 - **The road decides the phase, not the speed limit.** A side street and a main road with
   the same limit have different speeds: about 19 and 37 km/h at 50 km/h. Speed limits and
   top speeds only cap the phase; the time at a standstill stays.
