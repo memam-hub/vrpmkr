@@ -42,6 +42,7 @@ from .network import Network
 from .recipe import (
     InstanceRecipe,
     RecipeError,
+    SuiteRecipe,
     generator_versions,
     scenario_checksum,
 )
@@ -55,6 +56,7 @@ from .solution import (
 )
 from .spec import (
     PROBLEM_CONTEXT_CONFIG,
+    ClusteredEnds,
     ProblemContext,
     ProblemContextConfig,
     RequestDistanceClass,
@@ -82,6 +84,12 @@ class _Purpose(StrEnum):
     ACTIVITY = "activity"  # work, shopping, school, or a visit to a doctor
     DELIVERY = "delivery"  # freight, also if something is picked up as well
     PICKUP = "pickup"
+
+
+def _serialized(data: dict[str, Any]) -> dict[str, Any]:
+    """An independent copy, with lists instead of tuples as after loading a file."""
+    copied: dict[str, Any] = json.loads(json.dumps(data))
+    return copied
 
 
 class InstanceMaker:
@@ -246,6 +254,7 @@ class InstanceMaker:
         self._grid_max = self.GRID_MAX
         self._nr_blocks = self.NR_BLOCKS
         self._streets: StreetMap | None = None
+        self._clustered_ends = ClusteredEnds.PICKUPS
         self._demand_areas: list[np.ndarray] = []
         self._demand_samplers: dict[tuple[int, _Purpose], Callable[[float], Point]] = {}
 
@@ -484,6 +493,8 @@ class InstanceMaker:
         limits: ScenarioLimits | None = None,
         streets: StreetMap | TownStyle | None = None,
         traffic: TrafficLevel = TrafficLevel.DENSE,
+        clustered_ends: ClusteredEnds = ClusteredEnds.PICKUPS,
+        index_digits: int = 2,
     ) -> ProblemInstance:
         """
         Generate one instance: a scenario and the solution of the built-in heuristic.
@@ -524,6 +535,9 @@ class InstanceMaker:
                 are on main roads. By default, agents travel in straight lines.
             traffic: Optional. Traffic level. In light traffic, agents use the next
                 faster phase of their driving cycle.
+            clustered_ends: Whether the pickups or the deliveries of rides are in the
+                clusters. No effect on freight or on type=ScenarioType.RANDOM.
+            index_digits: Smallest number of digits of the index in the name.
 
         Returns:
             ProblemInstance: The scenario and its solution.
@@ -551,6 +565,7 @@ class InstanceMaker:
             streets = streets.make_map(self._rng.getrandbits(32))
         traffic = TrafficLevel(traffic)
         self._streets = streets
+        self._clustered_ends = ClusteredEnds(clustered_ends)
         spec = ScenarioSpec(
             size=size,
             type=type,
@@ -559,19 +574,37 @@ class InstanceMaker:
             index=index,
             seed=seed,
             context=context,
+            index_digits=index_digits,
         )
         limits = limits or ScenarioLimits.default(context)
-        inputs = self._recipe_inputs(
-            spec,
-            max_attempts,
-            custom_counts,
-            nr_depots,
-            agent_pool,
-            station_pool,
-            driving_cycle,
-            limits,
-            streets,
-            traffic,
+        inputs = _serialized(
+            self._shared_inputs(
+                context,
+                nr_depots,
+                agent_pool,
+                station_pool,
+                driving_cycle,
+                limits,
+                streets,
+                traffic,
+            )
+            | {
+                "size": size,
+                "type": type,
+                "arrival": arrival,
+                "timing": timing,
+                "index": index,
+                "index_digits": index_digits,
+                "seed": seed,
+                "max_attempts": max_attempts,
+                "custom_counts": custom_counts,
+                "clustered_ends": self._clustered_ends,
+                "size_ranges": {
+                    size: ranges
+                    for size, ranges in self._size_ranges_of(context).items()
+                    if size == spec.size
+                },
+            }
         )
         last_error = ""
         for attempt in range(max_attempts):
@@ -633,6 +666,8 @@ class InstanceMaker:
         limits: ScenarioLimits | None = None,
         streets: StreetMap | TownStyle | None = None,
         traffic: TrafficLevel = TrafficLevel.DENSE,
+        clustered_ends: ClusteredEnds | None = None,
+        map_per_size: bool = False,
     ) -> list[dict[str, Any]]:
         """
         Generate a balanced set of instances for one problem context.
@@ -641,11 +676,19 @@ class InstanceMaker:
         four times each with the default per_size=48. Their order is random (from
         base_seed), so that a smaller per_size covers all settings, too.
 
+        All instances share one street map, if there is one, but each draws its own
+        depots, stations, and requests. The folder then contains:
+          - a file per instance, see ProblemInstance.from_json,
+          - map.json, or a map per size: the instances refer to it, so keep them together,
+          - manifest.json and manifest.csv: a row per instance,
+          - suite.recipe.json: a small file from which suite_from_recipe() generates the
+            whole folder again.
+
         Args:
-            outdir: Folder for the instances, recipes, and the manifest.
+            outdir: Folder for all files.
             base_seed: Seed from which the seeds of all instances are derived.
             per_size: Number of instances per size.
-            sizes: Sizes to generate. Defaults to all of them.
+            sizes: Sizes to generate. Defaults to all of them, without CUSTOM.
             plots: Whether to save all plots of every instance.
             custom_counts: Exact counts if sizes contains ScenarioSize.CUSTOM.
             validate: Whether to validate every solution, and record the result in the
@@ -655,10 +698,14 @@ class InstanceMaker:
             agent_pool: Optional; see generate_one.
             driving_cycle: Optional; see generate_one.
             limits: Optional; see generate_one.
-            streets: Optional street map for all instances, or the style of a town, for
-                which every instance gets its own map; see generate_one.
+            streets: Optional street map, or the style of a town, for which a map is
+                generated from base_seed; see generate_one.
             station_pool: Optional; see generate_one.
             traffic: Optional; see generate_one.
+            clustered_ends: Optional; see generate_one. By default, half of the clustered
+                and mixed instances of each size have clustered pickups, and the others
+                clustered deliveries.
+            map_per_size: Whether each size gets its own generated map.
 
         Returns:
             list[dict[str, Any]]: Rows of the manifest, one per instance.
@@ -666,7 +713,8 @@ class InstanceMaker:
         outdir = Path(outdir)
         outdir.mkdir(parents=True, exist_ok=True)
         context = self._resolve_context(context)
-        manifest: list[dict[str, Any]] = []
+        if map_per_size and not isinstance(streets, TownStyle):
+            raise ValueError("map_per_size needs the style of a town as streets")
         combos = [
             (i, j, k)
             for i in ScenarioType
@@ -674,33 +722,77 @@ class InstanceMaker:
             for k in ScenarioTiming
         ]
         random.Random(base_seed).shuffle(combos)
-        selected_sizes = [ScenarioSize(s) for s in (sizes or list(ScenarioSize))]
-        if ScenarioSize.CUSTOM in selected_sizes:
-            selected_sizes.remove(ScenarioSize.CUSTOM)  # forcibly remove it
-        idx_total = 0
-        nr_total = per_size * len(selected_sizes)
+        selected_sizes = (
+            [size for size in ScenarioSize if size != ScenarioSize.CUSTOM]
+            if sizes is None
+            else [ScenarioSize(size) for size in sizes]
+        )
+        limits = limits or ScenarioLimits.default(context)
+        inputs = _serialized(
+            self._shared_inputs(
+                context,
+                nr_depots,
+                agent_pool,
+                station_pool,
+                driving_cycle,
+                limits,
+                streets,
+                traffic,
+            )
+            | {
+                "base_seed": base_seed,
+                "per_size": per_size,
+                "sizes": selected_sizes,
+                "custom_counts": custom_counts,
+                "clustered_ends": clustered_ends,
+                "map_per_size": map_per_size,
+                "size_ranges": self._size_ranges_of(context),
+                "seed_step_by_size": self._seed_step_by_size,
+            }
+        )
+        manifest: list[dict[str, Any]] = []
+        checksums: dict[str, str] = {}
+        street_map = streets if isinstance(streets, StreetMap) else None
+        map_file = outdir / "map.json"
+        if street_map is not None:
+            street_map.to_json(map_file)
         for size in selected_sizes:
             print(f"------Generating scenarios of size {size}------")
-            seed_step = self._seed_step_by_size[size]
+            if isinstance(streets, TownStyle) and (map_per_size or street_map is None):
+                part = str(size) if map_per_size else "suite"
+                street_map = streets.make_map(
+                    zlib.crc32(f"{base_seed}|map|{part}".encode())
+                )
+                if map_per_size:
+                    map_file = outdir / f"map_{size}.json"
+                street_map.to_json(map_file)
+            nr_clustered = 0
             for idx in range(per_size):
                 s_type, s_arrival, s_timing = combos[idx % len(combos)]
-                repetition = idx // len(combos)
-                s_idx = idx + 1
-                s_seed = (
-                    base_seed
-                    + seed_step
-                    + self._suite_seed_offset(
-                        size, s_type, s_arrival, s_timing, repetition
-                    )
-                )
+                ends = clustered_ends or ClusteredEnds.PICKUPS
+                if s_type != ScenarioType.RANDOM:
+                    # every other one, starting with the other end in each repetition, so
+                    # that every combination gets both
+                    if clustered_ends is None:
+                        ends = list(ClusteredEnds)[
+                            (nr_clustered + idx // len(combos)) % 2
+                        ]
+                    nr_clustered += 1
                 t0 = time.perf_counter()
                 instance = self.generate_one(
                     size=size,
                     type=s_type,
                     arrival=s_arrival,
                     timing=s_timing,
-                    index=s_idx,
-                    seed=s_seed,
+                    index=idx + 1,
+                    index_digits=max(2, len(str(per_size))),
+                    seed=(
+                        base_seed
+                        + self._seed_step_by_size[size]
+                        + self._suite_seed_offset(
+                            size, s_type, s_arrival, s_timing, idx // len(combos)
+                        )
+                    ),
                     custom_counts=(
                         custom_counts if size == ScenarioSize.CUSTOM else None
                     ),
@@ -709,35 +801,38 @@ class InstanceMaker:
                     agent_pool=agent_pool,
                     station_pool=station_pool,
                     driving_cycle=driving_cycle,
-                    streets=streets,
+                    streets=street_map,
                     traffic=traffic,
                     limits=limits,
+                    clustered_ends=ends,
                 )
                 generation_time_s = time.perf_counter() - t0
-
-                paths = {}
-                outfile = str(outdir / instance.scenario.spec.name) + ".json"
-                paths["instance_file"] = instance.to_json(outfile)
-                paths["recipe_file"] = instance.recipe().save(
-                    outdir / f"{instance.scenario.spec.name}.recipe.json"
+                name = instance.scenario.spec.name
+                recipe = instance.scenario.generation_data["recipe"]
+                checksums[name] = recipe["checksum"]
+                instance.to_json(
+                    outdir / f"{name}.json", None if street_map is None else map_file
                 )
+                files = {"instance_file": f"{name}.json"}
+                if street_map is not None:
+                    files["map_file"] = map_file.name
                 if plots:
-                    paths.update(instance.plot(outdir))
-
+                    files |= {
+                        kind: Path(path).name
+                        for kind, path in instance.plot(outdir).items()
+                    }
                 feasible = True
                 if validate:
                     try:
                         instance.solution.validate_solution_feasibility()
                     except Exception as excp:  # noqa: BLE001 -- do not abort the batch
                         feasible = False
-                        print(
-                            f"  VALIDATION FAILED for {instance.scenario.spec.name}: {excp}"
-                        )
+                        print(f"  VALIDATION FAILED for {name}: {excp}")
 
                 g = instance.scenario.generation_data
                 manifest.append(
                     instance.scenario.spec.to_dict()
-                    | paths
+                    | files
                     | {
                         "feasible": feasible,
                         "generation_time_s": generation_time_s,
@@ -746,13 +841,20 @@ class InstanceMaker:
                         "max_agents": g.get("max_agents"),
                         "fleet_growth_steps": g.get("fleet_growth_steps"),
                         "nr_requests": g.get("nr_requests"),
+                        "nr_stations": g.get("nr_physical_cs"),
+                        "clustered_ends": g.get("clustered_ends"),
                     }
                 )
-                idx_total += 1
-                print(f"Generated scenario: {instance.scenario.spec.name}")
-                print(f"Progress: {idx + 1}/{per_size}, total: {idx_total}/{nr_total}")
-            print("------------------------------------")
+                print(f"Generated scenario: {name} ({idx + 1}/{per_size})")
         self._write_manifest(manifest, outdir)
+        SuiteRecipe(
+            inputs=inputs,
+            checksums=checksums,
+            generators=generator_versions(
+                has_generated_map=isinstance(streets, TownStyle)
+                or (streets is not None and streets.origin is not None)
+            ),
+        ).save(outdir / "suite.recipe.json")
         return manifest
 
     @staticmethod
@@ -800,92 +902,135 @@ class InstanceMaker:
         if not isinstance(recipe, InstanceRecipe):
             recipe = InstanceRecipe.load(recipe)
         recipe.check_versions()
-        inputs = copy.deepcopy(recipe.inputs)
-        context = ProblemContext(inputs.pop("context"))
-        size = ScenarioSize(inputs.pop("size"))
-        agent_pool = inputs.pop("agent_pool")
-        station_pool = inputs.pop("station_pool")
-        driving_cycle = inputs.pop("driving_cycle")
-        streets = inputs.pop("streets")
-        if streets is None:
-            street_map = None
-        elif "style" in streets:
-            street_map = TownStyle.from_dict(streets["style"]).make_map(streets["seed"])
-        else:
-            street_map = StreetMap.from_dict(streets)
+        maker, inputs = cls._maker_and_arguments(
+            recipe.inputs, agent_registry, station_registry
+        )
+        instance = maker.generate_one(**inputs)
+        if instance.recipe().checksum != recipe.checksum:
+            raise cls._other_result(instance.scenario.spec.name, recipe.vrpmkr_version)
+        return instance
 
+    @classmethod
+    def suite_from_recipe(
+        cls,
+        recipe: SuiteRecipe | str | Path,
+        outdir: str | Path,
+        plots: bool = False,
+        agent_registry: dict[str, type[BaseAgent]] | None = None,
+        station_registry: dict[str, type[BaseStation]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Generate all files of a suite again from its recipe, see generate_suite. Only the
+        generation times in the manifest differ.
+
+        Args:
+            recipe: The recipe, or the path of its JSON file.
+            outdir: Folder for all files.
+            plots: Whether to save all plots of every instance.
+            agent_registry: Optional. Custom agent classes in the recipe, by agent_type.
+            station_registry: Optional. Custom station classes, by station_type.
+
+        Returns:
+            list[dict[str, Any]]: Rows of the manifest, one per instance.
+
+        Raises:
+            RecipeError: If the recipe was made by another version of the generators, or
+                if an instance differs from the original.
+        """
+        if not isinstance(recipe, SuiteRecipe):
+            recipe = SuiteRecipe.load(recipe)
+        recipe.check_versions()
+        maker, inputs = cls._maker_and_arguments(
+            recipe.inputs, agent_registry, station_registry
+        )
+        maker.seed_step_by_size = {
+            ScenarioSize(size): step
+            for size, step in inputs.pop("seed_step_by_size").items()
+        }
+        manifest = maker.generate_suite(outdir, plots=plots, **inputs)
+        found = SuiteRecipe.load(Path(outdir) / "suite.recipe.json").checksums
+        for name in recipe.checksums.keys() | found.keys():
+            if recipe.checksums.get(name) != found.get(name):
+                raise cls._other_result(name, recipe.vrpmkr_version)
+        return manifest
+
+    @staticmethod
+    def _other_result(name: str, version: str) -> RecipeError:
+        """The error for a recipe that gives another scenario than the original."""
+        return RecipeError(
+            f"{name} differs from the original, which was made with vrpmkr {version} "
+            f"(this is {__version__}). Check that the recipe was not edited, and that "
+            "custom classes are the same."
+        )
+
+    @classmethod
+    def _maker_and_arguments(
+        cls,
+        inputs: dict[str, Any],
+        agent_registry: dict[str, type[BaseAgent]] | None,
+        station_registry: dict[str, type[BaseStation]] | None,
+    ) -> tuple[InstanceMaker, dict[str, Any]]:
+        """
+        Turn the inputs of a recipe back into a maker with the same settings, and the
+        arguments of generate_one or generate_suite.
+        """
+        inputs = copy.deepcopy(inputs)
+        context = ProblemContext(inputs["context"])
         maker = cls(context=context)
         maker.freight_window_share = inputs.pop("freight_window_share")
         maker.initial_charge = inputs.pop("initial_charge")
-        count_ranges = inputs.pop("count_ranges")
-        if count_ranges is not None:
-            size_ranges = maker.size_ranges
-            size_ranges[PROBLEM_CONTEXT_CONFIG[context].request_cls.KIND][size] = {
-                key: (low, high) for key, (low, high) in count_ranges.items()
-            }
-            maker.size_ranges = size_ranges
-        instance = maker.generate_one(
-            size=size,
-            agent_pool=(
-                None
-                if agent_pool is None
-                else [
-                    (registry.agent_from_dict(agent, agent_registry), depot_name)
-                    for agent, depot_name in agent_pool
-                ]
-            ),
-            station_pool=(
-                None
-                if station_pool is None
-                else [
-                    registry.station_from_dict(station, station_registry)
-                    for station in station_pool
-                ]
-            ),
-            driving_cycle=(
-                None if driving_cycle is None else DrivingCycle.from_dict(driving_cycle)
-            ),
-            streets=street_map,
-            limits=ScenarioLimits.from_dict(inputs.pop("limits")),
-            **inputs,
-        )
-        if instance.recipe().checksum != recipe.checksum:
-            raise RecipeError(
-                f"{instance.scenario.spec.name} differs from the original, which was "
-                f"made with vrpmkr {recipe.vrpmkr_version} (this is {__version__}). "
-                "Check that the recipe was not edited, and that custom classes are the "
-                "same."
-            )
-        return instance
+        size_ranges = maker.size_ranges
+        for size, ranges in inputs.pop("size_ranges").items():
+            size_ranges[PROBLEM_CONTEXT_CONFIG[context].request_cls.KIND][
+                ScenarioSize(size)
+            ] = {key: (low, high) for key, (low, high) in ranges.items()}
+        maker.size_ranges = size_ranges
+        if (agents := inputs["agent_pool"]) is not None:
+            inputs["agent_pool"] = [
+                (registry.agent_from_dict(agent, agent_registry), depot_name)
+                for agent, depot_name in agents
+            ]
+        if (stations := inputs["station_pool"]) is not None:
+            inputs["station_pool"] = [
+                registry.station_from_dict(station, station_registry)
+                for station in stations
+            ]
+        if (cycle := inputs["driving_cycle"]) is not None:
+            inputs["driving_cycle"] = DrivingCycle.from_dict(cycle)
+        inputs["limits"] = ScenarioLimits.from_dict(inputs["limits"])
+        if (streets := inputs["streets"]) is not None:
+            if "style" not in streets:
+                inputs["streets"] = StreetMap.from_dict(streets)
+            else:
+                style = TownStyle.from_dict(streets["style"])
+                inputs["streets"] = (
+                    style.make_map(streets["seed"]) if "seed" in streets else style
+                )
+        return maker, inputs
 
-    def _recipe_inputs(
+    def _size_ranges_of(
+        self, context: ProblemContext
+    ) -> dict[ScenarioSize, dict[str, tuple[int, int]]]:
+        """The size ranges that apply to a problem context."""
+        return self._size_ranges[PROBLEM_CONTEXT_CONFIG[context].request_cls.KIND]
+
+    def _shared_inputs(
         self,
-        spec: ScenarioSpec,
-        max_attempts: int,
-        custom_counts: dict[str, int] | None,
+        context: ProblemContext,
         nr_depots: int,
         agent_pool: list[tuple[BaseAgent, str]] | None,
         station_pool: list[BaseStation] | None,
         driving_cycle: DrivingCycle | None,
         limits: ScenarioLimits,
-        streets: StreetMap | None,
+        streets: StreetMap | TownStyle | None,
         traffic: TrafficLevel,
     ) -> dict[str, Any]:
         """
-        Collect what the result of generate_one depends on: its arguments, and the
-        settings of this maker. None stands for a built-in default.
+        Collect what the results of both generate_one and generate_suite depend on:
+        arguments, and settings of this maker. None stands for a built-in default.
         """
-        request_kind = PROBLEM_CONTEXT_CONFIG[spec.context].request_cls.KIND
-        inputs = {
-            "context": spec.context,
-            "size": spec.size,
-            "type": spec.type,
-            "arrival": spec.arrival,
-            "timing": spec.timing,
-            "index": spec.index,
-            "seed": spec.seed,
-            "max_attempts": max_attempts,
-            "custom_counts": custom_counts,
+        return {
+            "context": context,
             "nr_depots": nr_depots,
             "agent_pool": (
                 None
@@ -901,21 +1046,17 @@ class InstanceMaker:
                 None if driving_cycle is None else driving_cycle.to_dict()
             ),
             "streets": (
-                None if streets is None else streets.origin or streets.to_dict()
+                {"style": streets.to_dict()}
+                if isinstance(streets, TownStyle)
+                else None
+                if streets is None
+                else streets.origin or streets.to_dict()
             ),
             "traffic": traffic,
             "limits": limits.to_dict(),
-            "count_ranges": (
-                None
-                if spec.size == ScenarioSize.CUSTOM
-                else self._size_ranges[request_kind][spec.size]
-            ),
             "freight_window_share": self._freight_window_share,
             "initial_charge": self._initial_charge,
         }
-        # an independent copy, with lists instead of tuples as after loading a file
-        copied: dict[str, Any] = json.loads(json.dumps(inputs))
-        return copied
 
     def load_from_json(self, file_json: str | Path) -> ProblemInstance:
         """
@@ -1030,6 +1171,11 @@ class InstanceMaker:
                 ),
                 "workday_min": self.WORKDAY_MIN[cfg.request_cls.KIND],
                 "clusters": self._clusters,
+                "clustered_ends": (
+                    str(self._clustered_ends)
+                    if self._clusters and cfg.request_cls is PassengerRequest
+                    else None
+                ),
                 "mix_ratio": (
                     self._mix_ratio if spec.type == ScenarioType.MIXED else None
                 ),
@@ -2043,13 +2189,20 @@ class InstanceMaker:
         """
         Sample a (pickup, delivery) location pair at a Euclidean distance within
         <dist_class>'s range, honoring the current cluster/random spatial family
-        for the pickup location (the delivery is then placed at a random
+        for one end (see ClusteredEnds). The other end is then placed at a random
         direction and distance from it, so it may land inside the same cluster,
-        a different one, or the open background, depending on distance class).
+        a different one, or the open background, depending on distance class.
         """
         if self._streets is not None:
             return self._sample_street_trip(self._streets, dist_class)
-        p_loc = self._random_location()
+        first = self._random_location()
+
+        def _pair(second: Point) -> tuple[Point, Point]:
+            self._used_locations.append(second)
+            if self._clustered_ends == ClusteredEnds.DELIVERIES:
+                return second, first
+            return first, second
+
         lo, hi = self._DIST_CLASS_RANGES_M[dist_class]
         if hi is None:
             hi = self._nr_blocks * self.BLOCK_SIZE
@@ -2060,29 +2213,28 @@ class InstanceMaker:
             angle = self._rng.uniform(0.0, 2 * math.pi)
             dist = self._rng.uniform(lo, hi)
             return (
-                p_loc[0] + dist * math.cos(angle),
-                p_loc[1] + dist * math.sin(angle),
+                first[0] + dist * math.cos(angle),
+                first[1] + dist * math.sin(angle),
             )
 
         for _ in range(2000):
             x, y = _candidate()
             if not (grid_lo <= x <= grid_hi and grid_lo <= y <= grid_hi):
                 continue
-            d_loc = self._round_location(x, y)
+            second = self._round_location(x, y)
             if all(
-                math.dist(d_loc, used) >= self._location_buffer_m
+                math.dist(second, used) >= self._location_buffer_m
                 for used in self._used_locations
             ):
-                self._used_locations.append(d_loc)
-                return p_loc, d_loc
+                return _pair(second)
         # fallback: relax the separation buffer but keep the distance range and
         # grid bounds (clip if needed)
         x, y = _candidate()
-        d_loc = self._round_location(
-            min(max(x, grid_lo), grid_hi), min(max(y, grid_lo), grid_hi)
+        return _pair(
+            self._round_location(
+                min(max(x, grid_lo), grid_hi), min(max(y, grid_lo), grid_hi)
+            )
         )
-        self._used_locations.append(d_loc)
-        return p_loc, d_loc
 
     # Straight-line trip lengths on a street map, as a share of its longer side. The same
     # as _DIST_CLASS_RANGES_M on a side of 10 km.
@@ -2097,8 +2249,8 @@ class InstanceMaker:
     ) -> tuple[Point, Point]:
         """
         Sample a pickup and a delivery location on a street map, with a trip length of
-        the given class. Most rides start or end at home. The pickup honors the spatial
-        family, the delivery follows the demand of the whole map.
+        the given class. Most rides start or end at home. One end honors the spatial
+        family (see ClusteredEnds), the other follows the demand of the whole map.
 
         Raises:
             ValueError: If the map has no such trip.
@@ -2122,8 +2274,11 @@ class InstanceMaker:
             if i == 10_000:  # e.g., only homes in the villages that are far enough
                 beg = end = _Purpose.DELIVERY  # any place but a park
             # no cluster may be far enough from all other places
-            pickup = self._street_location(beg) if i < 5_000 else _anywhere(beg)
-            delivery = _anywhere(end)
+            draw = self._street_location if i < 5_000 else _anywhere
+            if self._clustered_ends == ClusteredEnds.DELIVERIES:
+                pickup, delivery = _anywhere(beg), draw(end)
+            else:
+                pickup, delivery = draw(beg), _anywhere(end)
             if not lo <= math.dist(pickup, delivery) <= hi:
                 continue
             # keep a distance from other locations, unless the map is too crowded

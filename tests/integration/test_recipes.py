@@ -194,12 +194,3 @@ def test_instance_file_is_not_a_recipe(tmp_path) -> None:
     path = _generate().to_json(tmp_path / "instance.json")
     with pytest.raises(RecipeError, match="no schema version"):
         InstanceMaker.from_recipe(path)
-
-
-def test_suite_saves_a_recipe_for_each_instance(tmp_path) -> None:
-    rows = InstanceMaker(seed=1).generate_suite(
-        tmp_path, per_size=3, sizes=[ScenarioSize.XS], context=ProblemContext.VRPB
-    )
-    for row in rows:
-        loaded = ProblemInstance.from_json(row["instance_file"])
-        _assert_same(InstanceMaker.from_recipe(row["recipe_file"]), loaded)

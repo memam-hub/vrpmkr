@@ -84,15 +84,21 @@ class TestScenarioSpecName:
         defaults.update(overrides)
         return ScenarioSpec(**defaults)
 
-    def test_name_contains_every_discriminating_field(self) -> None:
-        spec = self._spec()
-        name = spec.name
-        assert str(spec.context) in name
-        assert str(spec.size) in name
-        assert str(spec.type) in name
-        assert str(spec.arrival) in name
-        assert str(spec.timing) in name
-        assert f"{spec.index:03d}" in name
+    @pytest.mark.parametrize(
+        ("overrides", "name"),
+        [
+            ({}, "RRP_S_01_RIL"),
+            ({"context": ProblemContext.VRPL, "index": 12}, "FRP-D_S_12_RIL"),
+            ({"context": ProblemContext.VRPB}, "FRP-P_S_01_RIL"),
+            ({"context": ProblemContext.VRPMDP}, "FRP-DP_S_01_RIL"),
+            ({"context": ProblemContext.VRPPD}, "FRP-X_S_01_RIL"),
+            ({"index": 7, "index_digits": 3}, "RRP_S_007_RIL"),
+            ({"index": 107}, "RRP_S_107_RIL"),
+            ({"size": ScenarioSize.CUSTOM}, "RRP_CTM_01_RIL"),
+        ],
+    )
+    def test_name_is_short_and_complete(self, overrides, name) -> None:
+        assert self._spec(**overrides).name == name
 
     @pytest.mark.parametrize(
         "field,value",

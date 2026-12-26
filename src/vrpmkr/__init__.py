@@ -82,7 +82,7 @@ from .journey import (
 from .network import Network, NetworkNode, NodeName, NodeType
 
 # --- recipe: recreating a generated instance ---------------------------------
-from .recipe import InstanceRecipe, RecipeError
+from .recipe import InstanceRecipe, RecipeError, SuiteRecipe
 
 # --- scenario: the problem to solve ------------------------------------------
 from .scenario import (
@@ -107,6 +107,7 @@ from .solvers import ConstructiveHeuristic, SolutionAlgorithm
 # --- spec: scenario vocabulary, contexts, and specification ------------------
 from .spec import (
     PROBLEM_CONTEXT_CONFIG,
+    ClusteredEnds,
     ProblemContext,
     ProblemContextConfig,
     ScenarioArrival,
@@ -189,6 +190,7 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "PROBLEM_CONTEXT_CONFIG",
     "ProblemContext",
     "ProblemContextConfig",
+    "ClusteredEnds",
     "ScenarioArrival",
     "ScenarioSize",
     "ScenarioSpec",
@@ -229,6 +231,7 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "save_evrptw",
     # recipe
     "InstanceRecipe",
+    "SuiteRecipe",
     "RecipeError",
     # generator
     "InstanceGenerationError",

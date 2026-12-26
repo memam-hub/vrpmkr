@@ -220,14 +220,3 @@ def test_impossible_rides_fail_with_a_reason() -> None:
     )
     with pytest.raises(ValueError, match="no trips with a length of"):
         _generate(RIDES, town)
-
-
-def test_suite_uses_a_new_town_for_each_instance(tmp_path) -> None:
-    rows = InstanceMaker(seed=1).generate_suite(
-        tmp_path, per_size=2, sizes=[ScenarioSize.XS], context=FREIGHT, streets=SMALL
-    )
-    towns = [
-        ProblemInstance.from_json(row["instance_file"]).scenario.network.streets
-        for row in rows
-    ]
-    assert towns[0] != towns[1]

@@ -79,7 +79,7 @@ returns to the depot (`h_1`). The same seed always gives the same instance.
 - **Your own solver:** run any algorithm on an instance, and compare it with the built-in
   heuristic.
 - **Reproducible sets:** balanced suites of instances, and small recipe files that recreate
-  an instance.
+  an instance or a whole suite.
 - **Exchange:** JSON, benchmark files of Schneider et al. (2014), and features for
   learning-based solvers.
 - **Plots:** map, routes, timing, charge, and load.
@@ -87,7 +87,7 @@ returns to the depot (`h_1`). The same seed always gives the same instance.
 ## Learn more
 
 - [Guide](GUIDE.md): all features, how instances are sized, and the literature behind them.
-- [Examples](examples/README.md): 16 short scripts, from a first instance to your own solver.
+- [Examples](examples/README.md): 17 short scripts, from a first instance to your own solver.
 - [Architecture](ARCHITECTURE.md): how the package is built, and its known limitations.
 - [Contributing](CONTRIBUTING.md): issues and pull requests are welcome.
 
