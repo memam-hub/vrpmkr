@@ -15,7 +15,7 @@ pytest tests/unit         # one level only
 | `unit/` | One class or function at a time, one file per topic |
 | `integration/` | Whole instances through the public functions, and all examples and benchmarks |
 | `regression/` | Recorded results, fixed bugs, and limits on time and memory |
-| `data/` | Measures of real cities, made by `scripts/measure_streets.py` |
+| `data/` | Measures of real cities, made by `scripts/measure_streets.py` and `scripts/measure_reference_cities.py` |
 
 `conftest.py` contains fixtures and helpers for all files: scenarios built by hand
 (`make_scenario`), generated instances (`generate`), and maps that all tests share
