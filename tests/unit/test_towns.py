@@ -31,7 +31,11 @@ DATA = Path(__file__).parents[1] / "data"
 # Real places to compare with: their file, names (None = those of the style), and the side
 # (m) of the square in which they were measured
 REAL_PLACES = {
-    "grid_city": ("reference_cities.csv", None, 12_000.0),
+    "grid_city": (
+        "street_measures.csv",
+        {"Calgary", "Chicago (west side)", "Denver", "Detroit", "Edmonton"},
+        9_000.0,
+    ),
     "old_town": ("reference_cities.csv", None, 10_000.0),
     "small_town": (
         "street_measures.csv",
@@ -46,12 +50,13 @@ REAL_PLACES = {
 # reality (1.01).
 TARGETS = {
     "grid_city": {
-        "streets_per_node": (3.3, 3.5),
-        "dead_ends": (0.03, 0.07),
-        "four_way": (0.47, 0.57),
-        "median_length": (82.0, 108.0),
-        "grid_order": (0.58, 0.90),
-        "circuity": (1.0, 1.02),
+        "streets_per_node": (3.21, 3.55),
+        "dead_ends": (0.048, 0.108),
+        "four_way": (0.33, 0.57),
+        # both are known to be too small, see the limitations in ARCHITECTURE.md
+        "median_length": (90.0, 118.0),
+        "circuity": (1.0, 1.05),
+        "grid_order": (0.53, 0.96),
     },
     "old_town": {
         "streets_per_node": (2.8, 3.25),
@@ -90,7 +95,7 @@ def reference_densities(name: str) -> tuple[float, float]:
             if float(row["side_m"]) == side_m
             and (row["name"] in places if places else row["style"] == name)
         ]
-    assert len(found) == {"grid_city": 2, "old_town": 4, "small_town": 7}[name]
+    assert len(found) == {"grid_city": 5, "old_town": 4, "small_town": 7}[name]
     return min(found), max(found)
 
 
