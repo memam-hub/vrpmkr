@@ -127,7 +127,11 @@ def sizes_block() -> str:
     """List the default sampling ranges of each request kind and size."""
     keys = ("requests", "stations", "duplicates", "max_agents")
     rows = [
-        (str(kind), str(size), *(f"{lo}-{hi}" for lo, hi in (r[k] for k in keys)))
+        (
+            str(kind),
+            str(size),
+            *(str(lo) if lo == hi else f"{lo}-{hi}" for lo, hi in (r[k] for k in keys)),
+        )
         for kind, by_size in InstanceMaker(seed=0).size_ranges.items()
         for size, r in by_size.items()
     ]

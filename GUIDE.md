@@ -38,6 +38,10 @@ A context fixes what requests look like and how agents leave and return to their
 - Default agents start with 80-100% charge and rarely recharge. To make charging common,
   lower `InstanceMaker.initial_charge`, e.g., to `(0.3, 0.35)`. Agents from an `agent_pool`
   keep their own `soc_beg`.
+- For problems without energy, give the agents `EnergyConsumptionModel.none()` and pass
+  `station_pool=[]`. With a constant speed and without time windows, the result is the
+  basic capacitated vehicle routing problem, at any size
+  ([example 17](examples/17_basic_problems.py)).
 
 **Speeds** ([example 7](examples/07_driving_cycles.py))
 - All agents drive by the WLTC, the test cycle for cars and vans, including the time they
@@ -107,8 +111,10 @@ all of them. Your own algorithm can build them with `BaseJourney.insert_request(
 
 **Size.** The number of requests, stations, and agents per size is listed in
 [`ARCHITECTURE.md`](ARCHITECTURE.md#default-values). Assign to
-`InstanceMaker.size_ranges` to change it. Freight sizes have twice as many requests as
-passenger sizes, since a freight request is one node of the network and a ride is two.
+`InstanceMaker.size_ranges` to change it, or pass exact numbers with `ScenarioSize.CUSTOM`.
+XS and S have 5-15 requests, like the small instances of Schneider et al. (2014), L has up
+to 100, like those of Solomon (1987), and XL and XXL are for heuristics. A ride has two
+locations, so the largest passenger sizes have fewer requests than the freight ones.
 
 **Load.** Loads are a share of the capacity of the largest agent, rounded up:
 

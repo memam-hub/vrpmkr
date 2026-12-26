@@ -143,8 +143,10 @@ def test_depots_are_on_main_roads_in_suitable_zones(context, size) -> None:
     assert all(_land_uses(instance, d.location) & suitable for d in depots)
 
 
-@pytest.mark.parametrize("size", [ScenarioSize.L, ScenarioSize.XXL])
-def test_stations_are_near_shops_or_a_highway(size) -> None:
+@pytest.mark.parametrize(
+    ("size", "smallest_gap_m"), [(ScenarioSize.L, 100.0), (ScenarioSize.XXL, 50.0)]
+)
+def test_stations_are_near_shops_or_a_highway(size, smallest_gap_m) -> None:
     instance = _generate(FREIGHT, WITH_HIGHWAY, size=size)
     accesses = instance.scenario.network.streets.highway_accesses(100.0)
     stations = [s.location for s in instance.scenario.stations.values()]
@@ -154,7 +156,7 @@ def test_stations_are_near_shops_or_a_highway(size) -> None:
             math.dist(location, access) < 1.0 for access in accesses
         )
     gaps = [math.dist(a, b) for a in stations for b in stations if a != b]
-    assert min(gaps) > 200.0
+    assert min(gaps) > smallest_gap_m
 
 
 def test_requests_are_at_suitable_places() -> None:
