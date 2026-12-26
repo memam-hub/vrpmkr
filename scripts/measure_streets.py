@@ -227,6 +227,18 @@ def kind_of_road(highway: str | list[str]) -> str:
     return next((kind for kind in KINDS if kind in kinds), "local")
 
 
+def one_way_share(edges: Any, chosen: np.ndarray) -> float:
+    """Return the share of one-way streets in the length of local streets."""
+    is_local = np.array(
+        [kind_of_road(highway) == "local" for highway in edges["highway"]]
+    )
+    is_one_way = np.array([value is True for value in edges["oneway"]])
+    # a street for both directions has two edges
+    length = edges.geometry.length.to_numpy() * np.where(is_one_way, 1.0, 0.5)
+    chosen = chosen & is_local
+    return float(length[chosen & is_one_way].sum() / length[chosen].sum())
+
+
 def _pieces(
     edges: Any,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -499,6 +511,10 @@ def measure(
         for i, name in enumerate([*KINDS, "local"])
     }
     edges = ox.convert.graph_to_gdfs(m.graph, nodes=False)
+    halfway = shapely.get_coordinates(
+        shapely.line_interpolate_point(edges.geometry.to_numpy(), 0.5, normalized=True)
+    )
+    one_way = one_way_share(edges, _in_square(halfway, m.center, side_m))
     for tag in ("tertiary", "unclassified"):
         length = 0.0
         for group in feeding_streets(edges, tag):
@@ -534,6 +550,7 @@ def measure(
         "km_per_built_km2": float(km[on_built].sum() / built_km2),
         **orientation(headings),
         **{f"share_{name}": value for name, value in share.items()},
+        "one_way_local": one_way,
         "main_road_gap_m": statistics.median(gaps) if gaps else None,
         "main_road_gaps": len(gaps),
         "gap_with_tertiary_m": (

@@ -67,7 +67,8 @@ class TownStyle:
         quarter_m: Size (m) of the quarters. Between two quarters, most side streets are left
             out, as if a wall, a railway, or fields were there. All places can still be
             reached, and main roads still connect the quarters. None = no quarters.
-        one_way_share: Share of side streets that are one-way.
+        one_way_share: Share of side streets that are one-way. Some are opened again in both
+            directions, so that all places can be reached.
         collector_share: Share of collector streets in the length of all streets in towns
             and villages. They gather the traffic of side streets and lead to a main road.
         center_radius_m: Radius of the center. Demand falls with the distance from the
@@ -178,7 +179,7 @@ class TownStyle:
             winding=0.2,
             four_way_share=0.265,
             dead_end_share=0.075,
-            one_way_share=0.4,
+            one_way_share=0.7,
             collector_share=0.15,
             center_radius_m=1_800.0,
             has_lanes=True,
@@ -1366,11 +1367,8 @@ class _Town:
                 return RoadClass.COLLECTOR, style.collector_limit_km_h, False
             is_one_way = one_way.get(piece.line, False)
             in_center = math.dist(middle, self.center) < style.center_radius_m
-            if not style.has_lanes:
-                return RoadClass.STREET, style.street_limit_km_h, is_one_way
-            if in_center:
-                return RoadClass.LANE, style.street_limit_km_h, is_one_way
-            return RoadClass.STREET, style.street_limit_km_h, False
+            road = RoadClass.LANE if style.has_lanes and in_center else RoadClass.STREET
+            return road, style.street_limit_km_h, is_one_way
 
         roads = {edge: _road(edge) for edge in edges}
         chains = [
