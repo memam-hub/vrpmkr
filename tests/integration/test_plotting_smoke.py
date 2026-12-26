@@ -43,15 +43,15 @@ def test_all_plots_run_for_every_context(maker, tmp_path, context) -> None:
 @pytest.mark.parametrize(
     ("context", "expected"),
     [
-        (ProblemContext.DARP, {"Pickup TW", "Delivery TW"}),
-        (ProblemContext.VRPMDP, {"Freight-stop TW"}),
+        (ProblemContext.DARP, {"Pickup: time window", "Delivery: time window"}),
+        (ProblemContext.VRPMDP, {"Stop: time window"}),
     ],
 )
 def test_legend_names_the_time_windows(maker, axes, context, expected) -> None:
     solution = generate(maker, context=context).solution
     legend = axes(solution.plot_timing).get_legend()
     labels = {text.get_text() for text in legend.get_texts()}
-    assert {label for label in labels if label.endswith("TW")} == expected
+    assert {label for label in labels if label.endswith("time window")} == expected
 
 
 def test_loads_in_kg_do_not_get_one_tick_each(maker, axes) -> None:

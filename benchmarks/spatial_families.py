@@ -12,7 +12,6 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
-from matplotlib.lines import Line2D
 
 from vrpmkr import (
     FreightRequest,
@@ -25,17 +24,10 @@ from vrpmkr import (
     ScenarioTiming,
     ScenarioType,
     TownStyle,
+    style,
 )
 
 OUTDIR = Path(__file__).parent / "output" / "figures"
-BLUE, ORANGE = "#1f5fbf", "#e65100"
-MARKS = {
-    "Stop": {"marker": "o", "color": BLUE, "markersize": 6},
-    "Pickup": {"marker": "o", "color": BLUE, "markersize": 6},
-    "Delivery": {"marker": "^", "color": "tab:green", "markersize": 7},
-    "Charging station": {"marker": "P", "color": ORANGE, "markersize": 11},
-    "Depot": {"marker": "s", "color": "black", "markersize": 10},
-}
 TITLES = {
     ScenarioType.RANDOM: "Random",
     ScenarioType.CLUSTERED: "Clustered",
@@ -45,24 +37,22 @@ TITLES = {
 
 def draw(ax: Axes, scenario: ProblemScenario) -> None:
     """Draw all locations of a scenario, on its map if it has one."""
-    places: dict[str, list[tuple[float, float]]] = {name: [] for name in MARKS}
+    places = {
+        style.STATION: [s.location for s in scenario.stations.values()],
+        style.DEPOT: [d.location for d in scenario.depots.values()],
+        style.STOP: [],
+        style.PICKUP: [],
+        style.DELIVERY: [],
+    }
     for request in scenario.requests.values():
         if isinstance(request, FreightRequest):
-            places["Stop"].append(request.location)
+            places[style.STOP].append(request.location)
         elif isinstance(request, PassengerRequest):
-            places["Pickup"].append(request.pickup_location)
-            places["Delivery"].append(request.delivery_location)
-    places["Charging station"] = [s.location for s in scenario.stations.values()]
-    places["Depot"] = [d.location for d in scenario.depots.values()]
-    for name, points in places.items():
+            places[style.PICKUP].append(request.pickup_location)
+            places[style.DELIVERY].append(request.delivery_location)
+    for mark, points in places.items():
         if points:
-            ax.plot(
-                *zip(*points),
-                linestyle="",
-                markeredgecolor="white",
-                zorder=5,
-                **MARKS[name],
-            )
+            ax.plot(*zip(*points), zorder=4 + mark.scale, **mark.line_style(7.0))
     corner, side = InstanceMaker.GRID_MIN, InstanceMaker.GRID_MAX
     if (town := scenario.network.streets) is not None:
         town.plot(ax)
@@ -99,11 +89,9 @@ def make_figure(context: ProblemContext, nr_requests: int, path: Path) -> None:
     for ax, title in zip(axes[0], TITLES.values()):
         ax.set_title(title, fontsize=15)
     is_rides = context == ProblemContext.DARP
-    names = ["Pickup", "Delivery"] if is_rides else ["Stop"]
-    handles = [
-        Line2D([], [], linestyle="", label=name, **MARKS[name])
-        for name in [*names, "Charging station", "Depot"]
-    ]
+    requests = [style.PICKUP, style.DELIVERY] if is_rides else [style.STOP]
+    marks = [*requests, style.STATION, style.DEPOT]
+    handles = [mark.legend_entry() for mark in marks]
     fig.legend(
         handles=handles,
         loc="outside lower center",

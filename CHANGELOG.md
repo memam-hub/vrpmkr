@@ -87,6 +87,10 @@ longer load.
 - Requests with equal opening times are served in the order in which they were generated.
 - `SolutionInfo.solver_name` is empty by default.
 
+**Plots**
+- All plots use the same colors and markers, which are set in one place (`vrpmkr.style`).
+  Markers shrink with many locations.
+
 **Names**
 - **BREAKING:** `max_shift_h` replaces `max_drive_time_h`, as it includes waiting and
   charging.

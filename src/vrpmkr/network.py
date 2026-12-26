@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -24,6 +23,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
+from . import style
 from .core import (
     AnyRequest,
     BaseAgent,
@@ -34,15 +34,6 @@ from .core import (
 )
 from .driving_cycles import DrivingCycle, DrivingProfile, TrafficLevel
 from .streets import Point, StreetMap
-
-
-@contextmanager
-def plot_style() -> Iterator[None]:
-    """Use the font of all plots while a plot is drawn, and restore it afterwards."""
-    with plt.rc_context():
-        plt.rc("text", usetex=False)
-        plt.rc("font", family="serif", size=24)
-        yield
 
 
 class NodeType(StrEnum):
@@ -57,6 +48,16 @@ class NodeType(StrEnum):
     station = "f"  # charging station node
     final = "h"  # final depot/hub node
     freight = "s"  # single-node freight stop (delivery-then-pickup)
+
+
+_MARKS = {
+    NodeType.final: style.DEPOT,
+    NodeType.station: style.STATION,
+    NodeType.freight: style.STOP,
+    NodeType.pickup: style.PICKUP,
+    NodeType.delivery: style.DELIVERY,
+}
+_MIN_SIZE_WITH_NUMBER = 13.0  # below this marker size, numbers are unreadable
 
 
 class NodeName:
@@ -824,27 +825,11 @@ class Network:
             data_dict["times_min"] = self.times_min.tolist()
         return data_dict
 
-    def _agent_colors(self) -> list[str]:
-        """A list of colors for plotting agent data."""
-        return [
-            "k",
-            "tab:orange",
-            "darkblue",
-            "darkgreen",
-            "tab:red",
-            "tab:brown",
-            "tab:olive",
-            "darkblue",
-            "darkred",
-            "tab:gray",
-        ]
-
     def _legend_style(self) -> dict[str, Any]:
         """Settings of a legend: next to a street map, or where there is space."""
-        style: dict[str, Any] = {"framealpha": 0.7, "edgecolor": "k", "facecolor": "w"}
         if self.streets is None:
-            return style | {"loc": "best"}
-        return style | {"loc": "center left", "bbox_to_anchor": (1.02, 0.5)}
+            return style.LEGEND_BOX | {"loc": "best"}
+        return style.LEGEND_BOX | {"loc": "center left", "bbox_to_anchor": (1.02, 0.5)}
 
     def _plot_base(
         self,
@@ -861,14 +846,6 @@ class Network:
         Returns:
             tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]: Plotting objects.
         """
-        # deliberately ignore initial nodes to raise if not skipped
-        node_plot_params = {
-            NodeType.final: ("tab:gray", "o", "Hub"),
-            NodeType.pickup: ("tab:blue", "s", "Pickup"),
-            NodeType.delivery: ("tab:purple", "s", "Delivery"),
-            NodeType.freight: ("tab:green", "D", "Freight"),  # can be p/d/d-p/m
-            NodeType.station: ("tab:red", "p", "Station"),
-        }
         # prepare figure and axis
         fig, ax = plt.subplots()
         fig.set_size_inches(18.5, 10.5, forward=True)
@@ -886,67 +863,39 @@ class Network:
         else:
             self.streets.plot(ax)
             ax.set_aspect("equal")
-        # plot all nodes
-        for node in self.nodes:
-            # skip writing initial nodes (already covered by hubs)
-            if node.type == NodeType.initial:
+        # initial nodes are at the same place as the final ones
+        nodes = [node for node in self.nodes if node.type != NodeType.initial]
+        size = 19.0 * min(1.0, (60 / max(1, len(nodes))) ** 0.5)
+        for node in nodes:
+            mark = _MARKS[node.type]
+            ax.plot(*node.location, **mark.line_style(size), zorder=2 + mark.scale)
+            if size < _MIN_SIZE_WITH_NUMBER:
                 continue
-            color, marker, _ = node_plot_params[node.type]
-            ax.scatter(
-                node.location[0],
-                node.location[1],
-                s=360,
-                alpha=1.0,
-                edgecolors="k",
-                c=color,
-                marker=marker,
-            )
-            fig_txt = ax.text(
-                node.location[0],
-                node.location[1],
+            number = ax.text(
+                *node.location,
                 str(NodeName.index(node.name)),
-                bbox={"facecolor": "none", "alpha": 0},
                 ha="center",
                 va="center",
                 color="w",
-                fontweight="normal",
+                fontsize=size,
+                zorder=5,
             )
-            fig_txt.set_path_effects(
-                [
-                    path_effects.Stroke(linewidth=3, foreground="black"),
-                    path_effects.Normal(),
-                ]
-            )
+            outline = path_effects.Stroke(linewidth=3, foreground="black")
+            number.set_path_effects([outline, path_effects.Normal()])
 
-        # add legend
-        present_types = {n.type for n in self.nodes if n.type != NodeType.initial}
         if legend:
-            legend_elements: list[Artist] = []
-            for n_type, (color, marker, name) in node_plot_params.items():
-                if n_type in present_types:
-                    legend_elements.append(
-                        Line2D(
-                            [0],
-                            [1],
-                            color="w",
-                            markersize=16,
-                            markeredgecolor="k",
-                            alpha=1.0,
-                            label=name,
-                            marker=marker,
-                            markerfacecolor=color,
-                        )
-                    )
+            present = {node.type for node in nodes}
+            handles: list[Artist] = [
+                mark.legend_entry(16) for t, mark in _MARKS.items() if t in present
+            ]
             if self.streets is not None:
                 for use, color in self.streets.land_use_colors().items():
                     name = use.replace("_", " ").capitalize()
-                    patch = Patch(facecolor=color, edgecolor="k", label=name)
-                    legend_elements.append(patch)
-            # legend_elements is never completely empty, this is fine
-            ax.legend(handles=legend_elements, **self._legend_style())
+                    handles.append(Patch(facecolor=color, edgecolor="k", label=name))
+            ax.legend(handles=handles, **self._legend_style())
         return fig, ax
 
-    @plot_style()
+    @style.plot_style()
     def plot_network(
         self,
         title: str = "",
@@ -970,7 +919,7 @@ class Network:
             plt.show()
         plt.close()
 
-    @plot_style()
+    @style.plot_style()
     def plot_route(
         self,
         routes: dict[str, list[str]],
@@ -992,13 +941,12 @@ class Network:
         """
         _, ax = self._plot_base(title=title, legend=False)  # always disable
         # plot route as lines between nodes
-        a_colors = self._agent_colors()
         a_handles = []
         for i, (a_name, r) in enumerate(routes.items()):
             # ignore dummy routes
             if len(r) < 2:
                 continue
-            a_color = a_colors[(i % len(a_colors))]
+            a_color = style.route_color(i)
             a_handles.append(Line2D([0], [0], color=a_color, lw=2.0, label=a_name))
 
             for j in range(len(r) - 1):

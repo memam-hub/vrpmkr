@@ -152,7 +152,7 @@ class TestTowns:
 
 
 def test_plots_leave_the_font_settings_alone(two_blocks, tmp_path) -> None:
-    from vrpmkr.network import plot_style
+    from vrpmkr.style import plot_style
 
     before = plt.rcParams["font.size"], plt.rcParams["font.family"]
     with plot_style():
