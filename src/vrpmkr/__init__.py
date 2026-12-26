@@ -1,14 +1,12 @@
 """
-vrpmkr: a generator for VRP/DARP benchmark instances.
+vrpmkr: a generator of benchmark instances for vehicle routing (VRP) and dial-a-ride
+(DARP) problems with electric or other vehicles.
 
-vrpmkr produces reproducible, capacity- and energy-feasible benchmark instances
-(and constructive-heuristic reference solutions) for a family of electric-vehicle
-routing problems -- Dial-a-Ride (DARP), general pickup-and-delivery (VRPPD), pure
-backhaul (VRPB), pure linehaul/delivery (VRPL), and mixed delivery-pickup (VRPMDP)
--- with multi-depot dispatch, mixed/custom/non-electric vehicle fleets, configurable
-driving cycles, and physics-based battery energy consumption.
+Every instance is reproducible and comes with a feasible reference solution. See
+README.md for an overview, GUIDE.md for all features, and examples/ for one script per
+feature.
 
-Quickstart:
+Example:
 
     from vrpmkr import InstanceMaker, ProblemContext, ScenarioSize, ScenarioType, \\
         ScenarioArrival, ScenarioTiming
@@ -20,9 +18,6 @@ Quickstart:
     )
     instance.solution.validate_solution_feasibility()
     instance.scenario.plot_network()
-
-See the examples/ directory (in the project repository) for a runnable script per
-problem context and per major package feature, and README.md for an overview.
 """
 
 __version__ = "0.3.0"

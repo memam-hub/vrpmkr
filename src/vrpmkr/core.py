@@ -297,14 +297,9 @@ class RequestKind(StrEnum):
 
 class BaseRequest:
     """
-    Shared (non-dataclass) mixin for PassengerRequest and FreightRequest. Provides
-    common naming/serialization-dispatch helpers. Each concrete request class remains
-    an independent dataclass (their field sets differ structurally: passenger requests
-    are two-node with two time windows, freight requests are single-node with one time
-    window), but both expose a `.service_time` (total dwell/service time contribution)
-    and a `.peak_load` (the largest load an agent must be able to carry to serve this
-    request, regardless of kind) so downstream code can treat them uniformly where
-    needed.
+    Common part of PassengerRequest and FreightRequest: names, saving, and loading. Both
+    have a `.service_time` (total time at their stops, in min) and a `.peak_load` (load
+    that an agent must be able to carry to serve them).
     """
 
     KIND: ClassVar[RequestKind]
@@ -339,26 +334,20 @@ class BaseRequest:
 @dataclass
 class PassengerRequest(BaseRequest):
     """
-    Represents a passenger (DARP-like) request with its data: a distinct pickup and
-    delivery location, each with its own time window.
+    A trip of one or more passengers from a pickup to a delivery location, each with its
+    own time window.
 
     Attributes:
-        pickup_location: (x,y) tuple. pickup location coordinates in meters.
-        delivery_location: (x,y) tuple. delivery location coordinates in meters.
-        pickup_node_idx: Index (0, 1, 2, ...) of the pickup node in the network
-            (time/distance) matrices.
-        delivery_node_idx: Index (0, 1, 2, ...) of the delivery node in the network
-            (time/distance) matrices.
-        load_psg: number of passengers to be transported.
-        service_time: request service time in minutes.
-        tw_pickup_early: Time window lower bound, start of service (earliest arrival) at
-            pickup.
-        tw_pickup_late: Time window upper bound (>= tw_pickup_early), latest start of
-            service at pickup.
-        tw_delivery_early: Time window lower bound, start of service (earliest arrival)
-            at delivery.
-        tw_delivery_late: Time window upper bound (>= tw_delivery_early), latest start
-            of service at delivery.
+        pickup_location: Pickup location (x, y) in meters.
+        delivery_location: Delivery location (x, y) in meters.
+        pickup_node_idx: Index of the pickup node in the matrices of the network.
+        delivery_node_idx: Index of the delivery node in the matrices of the network.
+        load_psg: Number of passengers.
+        service_time: Service time in minutes.
+        tw_pickup_early: Earliest start of service at the pickup (min).
+        tw_pickup_late: Latest start of service at the pickup (min).
+        tw_delivery_early: Earliest start of service at the delivery (min).
+        tw_delivery_late: Latest start of service at the delivery (min).
     """
 
     KIND: ClassVar[RequestKind] = RequestKind.PASSENGER
@@ -409,38 +398,26 @@ class PassengerRequest(BaseRequest):
 
     @property
     def peak_load(self) -> float:
-        """The largest load an agent must be able to carry to serve this
-        request -- for a passenger request, simply the passenger count."""
+        """Load that an agent must be able to carry: the number of passengers."""
         return float(self.load_psg)
 
 
 @dataclass
 class FreightRequest(BaseRequest):
     """
-    Represents a freight request with its data: a single node visited once, at which
-    the agent may deliver load (decreasing its carried load) and/or pick up load
-    (increasing its carried load), within a single time window. Delivery and pickup
-    are checked independently and sequentially (delivery is always performed before
-    pickup at the same stop), and the request's total service time is the sum of both
-    operations' individual service times.
-
-    Used to model VRP-with-backhaul (pickup only), pure-delivery/linehaul (delivery
-    only), and mixed delivery-then-pickup (VRPMDP/general VRPPD) problems, depending on
-    which of load_pickup/load_delivery is non-zero.
+    A freight stop, visited once, where an agent delivers, picks up, or does both within
+    one time window. Delivery comes first, and its service time is added to that of the
+    pickup.
 
     Attributes:
-        location: (x,y) tuple. Node location coordinates in meters.
-        node_idx: Index (0, 1, 2, ...) of the node in the network (time/distance)
-            matrices.
-        load_pickup: Load (kg) picked up at this node (increases the agent's carried
-            load). Zero for a pure-delivery stop.
-        load_delivery: Load (kg) delivered at this node (decreases the agent's carried
-            load). Zero for a pure-pickup (backhaul) stop.
-        service_time_delivery: Service time (min) for the delivery operation, if any.
-        service_time_pickup: Service time (min) for the pickup operation, if any.
-        tw_early: Time window lower bound, start of service (earliest arrival).
-        tw_late: Time window upper bound (>= tw_early), latest start of service.
-            Service itself may end later.
+        location: Location (x, y) in meters.
+        node_idx: Index of the node in the matrices of the network.
+        load_pickup: Load to pick up (kg). 0 for a pure delivery.
+        load_delivery: Load to deliver (kg). 0 for a pure pickup.
+        service_time_delivery: Service time of the delivery (min).
+        service_time_pickup: Service time of the pickup (min).
+        tw_early: Earliest start of service (min).
+        tw_late: Latest start of service (min). Service itself may end later.
     """
 
     KIND: ClassVar[RequestKind] = RequestKind.FREIGHT
@@ -483,9 +460,10 @@ class FreightRequest(BaseRequest):
 
     @property
     def peak_load(self) -> float:
-        """The largest load an agent must be able to carry to serve this request;
-        the larger of the pickup/delivery amounts, since delivery happens *first*
-        and the agent must already be carrying at least that much."""
+        """
+        Load that an agent must be able to carry: the larger of delivery and pickup, as
+        the delivery leaves the vehicle before the pickup enters it.
+        """
         return max(self.load_pickup, self.load_delivery)
 
     @property
@@ -524,12 +502,11 @@ AnyRequest = PassengerRequest | FreightRequest
 @dataclass
 class EnergyConsumptionModel:
     """
-    Energy consumption model for the electric mobility shuttle.
+    Energy use of an electric vehicle, from its speed and load.
 
     Attributes:
         mass_no_load: Mass of the agent without load, only driver (kg).
         mass_per_passenger: Mass per passenger unit (kg).
-        mass_per_equipment: Mass per equipment unit (kg).
         gravitational_acceleration: Gravitational acceleration (m/s^2).
         coeff_rolling_resistance: Coefficient of rolling resistance (dimensionless).
         coeff_aerodynamic_drag: Coefficient of aerodynamic drag (dimensionless).
@@ -614,7 +591,7 @@ class EnergyConsumptionModel:
 
     def _mass_total(self, nr_psg: float) -> float:
         """
-        Total mass of the agent, including passenger and equipment loads.
+        Total mass of the agent with its passengers (kg).
 
         Args:
             nr_psg: Number of current passengers.
@@ -948,42 +925,31 @@ class AgentKind(StrEnum):
 @dataclass
 class BaseAgent(ABC):
     """
-    Abstract base for transport agents. Concrete agents (built-in
-    PassengerAgent/FreightAgent, or user-supplied custom classes) must
-    implement can_carry, max_load, energy_per_trip, to_dict, and from_dict --
-    internal code (the constructive heuristic, feasibility validators,
-    plotting) only ever calls this public interface, never a concrete
-    class's internals directly.
+    Interface of all vehicles. A concrete agent implements can_carry, max_load,
+    energy_per_trip, to_dict, and from_dict. The rest of the package only uses these.
 
     Attributes:
-        location: Tuple representing the initial (x, y) coordinates of the agent,
-            matching its dispatching depot's location.
-        node_idx: Index of the initial node in the network (time/distance) matrices,
-            matching its dispatching depot's node_idx.
-        depot_name: Name of the depot this agent is dispatched from (and returns to).
-        soc_beg: Initial SoC (or other normalized resource level in [0,1] --
-            fuel fraction, etc.) at the starting location.
-        soc_min: Minimum operational SoC/resource level during travel.
-        service_time: Service time at charging/replenishment stations.
-        cost_dispatch: Cost for dispatching the agent in euros.
-        cost_per_km_opr: Cost in euros per driven meter of operation, including labor,
-            insurance, and maintenance.
-        max_shift_h: Maximum total elapsed time (hours) from the instant the
-            agent leaves its initial depot until it returns to it. Covers the whole
-            duty/working period, including waiting and charging time (not just moving
-            time). Agents may idle at the initial depot to delay departure.
-        max_cost: Maximum cost in euros that the agent may cause: dispatch, operation,
-            and charging, without penalties for waiting or delays. None (default) =
-            no limit.
-        compatible_station_kinds: Which station kinds (see BaseStation.kind) this
-            agent can be replenished at. None (default) = every kind is
-            compatible. An empty list = no station
-            is compatible at all (e.g., a short-range agent that must always
-            return to its depot). A populated list = exactly those kinds.
-        driving_cycle: This agent's own driving cycle. None (default) = the cycle of the
-            instance (see InstanceMaker.generate_one).
+        location: Location (x, y) in meters where the agent starts, i.e., its depot.
+        node_idx: Index of the start node in the matrices of the network.
+        depot_name: Name of the depot where the agent starts and ends.
+        soc_beg: State of charge at the start (0 to 1). For other vehicles, the level of
+            their own resource, such as fuel.
+        soc_min: Lowest state of charge allowed on the way.
+        service_time: Extra time at each station (min).
+        cost_dispatch: Cost of using the agent at all (euros).
+        cost_per_km_opr: Cost per driven km (euros), including labor, insurance, and
+            maintenance.
+        max_shift_h: Maximum time (h) from leaving the depot until returning to it,
+            including waiting and charging. The agent may leave late.
+        max_cost: Maximum cost of dispatch, operation, and charging (euros), without
+            penalties for waiting or delays. None = no limit.
+        compatible_station_kinds: Kinds of stations (see BaseStation.kind) that the
+            agent can use. None = all kinds. An empty list = none, so that the agent has
+            to return to its depot in time.
+        driving_cycle: Driving cycle of this agent. None = the cycle of the instance
+            (see InstanceMaker.generate_one).
         max_speed_km_h: Top speed of this agent. It caps the driving cycle and, on a
-            street map, decides which route is the fastest. None (default) = no limit.
+            street map, decides which route is the fastest. None = no limit.
     """
 
     KIND: ClassVar[AgentKind]
@@ -1034,8 +1000,10 @@ class BaseAgent(ABC):
 
     @abstractmethod
     def can_carry(self, load: float) -> bool:
-        """Whether this agent can carry the given load (in its own native
-        load unit -- passenger count, kg, ...; see LOAD_UNIT_LABEL)."""
+        """
+        Whether this agent can carry the given load, in its own unit (see
+        LOAD_UNIT_LABEL).
+        """
 
     @property
     @abstractmethod
@@ -1047,20 +1015,14 @@ class BaseAgent(ABC):
         self, segments: list[tuple[float, float]], load: float
     ) -> float:
         """
-        Return the fraction of this agent's resource (SoC-like, in [0,1]:
-        battery charge, fuel fraction, ...) consumed traveling a trip, given
-        its raw speed/duration segment breakdown and the load carried.
+        Return the share of the battery (or of the fuel tank, etc.) used on a trip.
 
         Args:
-            segments: List of (speed_m_s, time_min) segments describing the
-                trip (agent-independent geometry/driving-cycle data, already
-                computed once per node pair and shared across every agent --
-                see Network.segments).
-            load: Load carried during the trip, in this agent's own native
-                load unit (passenger count, kg, ...).
+            segments: Parts of the trip as (speed_m_s, time_min); see Network.segments.
+            load: Load on board, in the unit of this agent (passengers, kg, etc.).
 
         Returns:
-            float: Resource fraction consumed by this trip (>= 0.0).
+            float: Share of the full resource (0 = nothing, 1 = all of it).
         """
 
     @staticmethod
@@ -1074,12 +1036,7 @@ class BaseAgent(ABC):
         return f"agent_{idx}"
 
     def _base_to_dict(self) -> dict:
-        """
-        Common field dict shared by every concrete agent's to_dict()
-        implementation -- not a substitute for it (to_dict/from_dict are
-        still abstract, and every concrete class owns its own), just a
-        documented helper to avoid retyping the shared fields.
-        """
+        """Return the fields that all agents share, for use in their to_dict()."""
         return {
             "agent_type": self.AGENT_TYPE,
             "kind": str(self.KIND),
@@ -1109,27 +1066,23 @@ class BaseAgent(ABC):
     @classmethod
     @abstractmethod
     def from_dict(cls, data: dict) -> BaseAgent:
-        """Create this concrete agent class from a Dict produced by
-        to_dict(). Dispatch across concrete classes (by "agent_type") happens
-        one level up, via the registry -- this from_dict only ever needs to
-        handle its own class's data shape."""
+        """
+        Create an agent of this class from the dict of to_dict(). The registry selects
+        the class.
+        """
 
 
 @dataclass
 class _ElectricAgent(BaseAgent):
     """
-    Shared implementation for the built-in electric agent presets
-    (PassengerAgent, FreightAgent): LoadCapacityModel + EnergyConsumptionModel
-    composition, exposed through BaseAgent's abstract public API. This is an
-    internal implementation-sharing detail, not part of the public API --
-    still abstract itself (energy_per_trip is left to PassengerAgent/
-    FreightAgent, since passenger-count vs. kg load semantics differ).
+    Common part of the built-in electric agents: a LoadCapacityModel and an
+    EnergyConsumptionModel.
 
     Attributes:
-        mass_no_load: Mass of the agent when not carrying any load.
-            Ignored if discharge_model is given.
-        battery_capacity_kWh: Agent battery capacity in kWh.
-            Ignored if discharge_model is given.
+        mass_no_load: Mass of the empty vehicle (kg). Ignored if discharge_model is
+            given.
+        battery_capacity_kWh: Battery capacity (kWh). Ignored if discharge_model is
+            given.
     """
 
     load_model_in: InitVar[LoadCapacityModel | None] = None
@@ -1343,26 +1296,19 @@ AnyAgent = PassengerAgent | FreightAgent | LinearFreightAgent
 @dataclass
 class BaseStation(ABC):
     """
-    Abstract base for replenishment stations (charging, battery swap,
-    refueling, ...). Concrete stations (built-in or user-supplied) must
-    implement replenish_time, replenish_value, to_dict, and from_dict --
-    internal code only ever calls this public interface.
+    Interface of all stations for charging, battery swapping, refueling, etc. A concrete
+    station implements replenish_time, replenish_value, to_dict, and from_dict. The rest
+    of the package only uses these.
 
     Attributes:
-        location: Tuple representing the (x, y) coordinates of the station.
-        node_idx: Index of the station node in the network (time/distance)
-            matrices.
-        cost_per_min: Levelized cost of a visit in euros per minute.
-        kind: Compatibility tag matched against an agent's
-            compatible_station_kinds (see BaseAgent). Defaults to this
-            class's DEFAULT_KIND, but is an instance field (not a ClassVar)
-            so individual stations can be tagged more finely -- e.g., two
-            ChargingStation instances distinguishing "CCS_150kW" vs
-            "CCS_50kW" while both still being ChargingStation
-            (STATION_TYPE="charging") for (de)serialization purposes. kind
-            and STATION_TYPE are deliberately separate: STATION_TYPE says
-            which class to instantiate on reload; kind says which agents may
-            use this particular instance.
+        location: Location (x, y) in meters.
+        node_idx: Index of the station node in the matrices of the network.
+        cost_per_min: Cost of a visit in euros per minute.
+        kind: Decides which agents can use the station (see
+            BaseAgent.compatible_station_kinds). Every station can have its own, e.g.,
+            "CCS_150kW" and "CCS_50kW" for two instances of ChargingStation. In
+            contrast, STATION_TYPE stands for the class, and selects it when a file is
+            loaded.
     """
 
     STATION_TYPE: ClassVar[str]
@@ -1407,8 +1353,7 @@ class BaseStation(ABC):
         return f"station_{idx}"
 
     def _base_to_dict(self) -> dict:
-        """Common field dict shared by every concrete station's to_dict()
-        implementation -- see BaseAgent._base_to_dict for the same pattern."""
+        """Return the fields that all stations share, for use in their to_dict()."""
         return {
             "station_type": self.STATION_TYPE,
             "location": self.location,

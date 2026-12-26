@@ -1,26 +1,19 @@
 """
-Example 12: PyVRP round trip.
+Example 12: solving an instance with PyVRP.
 
-PyVRP (https://github.com/PyVRP/PyVRP) is a state-of-the-art VRP *solver*, as opposed
-to this package, which generates instances (see GUIDE.md's "Related Work"). This
-example plugs it in as a SolutionAlgorithm:
+PyVRP (https://github.com/PyVRP/PyVRP) is a state-of-the-art solver. The example wraps it
+in a SolutionAlgorithm:
 
-    1. Generate a medium VRPB (backhaul) scenario.
-    2. Convert it to a PyVRP Model (scenario_to_pyvrp_model): one client per request,
-       one vehicle type (homogeneous fleet -- a heterogeneous agent_pool would need one
-       PyVRP vehicle type per distinct agent capacity), edges from our own network's
-       distances and travel times.
-    3. Solve with PyVRP and return its routes by node name (PyVRPAlgorithm.solve).
-    4. ProblemInstance.solve_with validates the result and stores it, so that it can be
-       compared and plotted like any other solution.
+    1. Generate a medium instance with freight pickups (VRPB).
+    2. Convert it to a PyVRP model, with our distances and travel times.
+    3. Solve it, and return the routes by the names of the visited nodes.
+    4. ProblemInstance.solve_with validates and stores the result.
 
-PyVRP solves a plain capacitated VRP with time windows: it does not know about energy or
-charging stations. Its solution can therefore be infeasible here. solve_with then raises,
-and the instance keeps its previous solution.
+PyVRP knows time windows and capacities, but no batteries or charging stations, so its
+solution can be infeasible here. solve_with then raises an error, and the instance keeps
+its previous solution.
 
-Requires the optional `pyvrp` package (not a dependency of this package):
-    pip install pyvrp
-    (or: pip install -e ".[examples]" from the repo root)
+Requires PyVRP: pip install -e ".[examples]"
 
 Run: python examples/12_pyvrp_roundtrip.py
 """
@@ -76,9 +69,7 @@ def scenario_to_pyvrp_model(scenario: ProblemScenario) -> tuple[Model, list[str]
     )
     node_name_locations = {depot_node_name: depot_location}
 
-    # Homogeneous fleet assumed: one PyVRP vehicle type for every agent.
-    # A heterogeneous agent_pool would need one add_vehicle_type call per
-    # distinct capacity instead.
+    # All agents are the same here. Different ones need one vehicle type each.
     agent = next(iter(scenario.agents.values()))
     m.add_vehicle_type(
         num_available=len(scenario.agents),

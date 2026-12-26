@@ -1,20 +1,11 @@
 """
-Example 11: pluggable agents and stations.
+Example 11: your own vehicles and stations.
 
-Beyond the built-in PassengerAgent/FreightAgent and ChargingStation/
-BatterySwapStation/RefuelStation, vrpmkr lets you supply your own classes --
-including non-electric vehicles -- as long as they implement BaseAgent's
-(can_carry, max_load, energy_per_trip, to_dict, from_dict) or BaseStation's
-(replenish_time, replenish_value, to_dict, from_dict) interface. Internal code
-(the constructive heuristic, feasibility validation, plotting) only ever calls
-these public methods, never a concrete class's internals.
-
-This example defines a minimal diesel delivery van (a fuel-fraction "SoC"
-instead of a battery, and a flat per-km fuel-consumption model -- no
-LoadCapacityModel/EnergyConsumptionModel composition needed at all) and a
-matching refuel station, demonstrates context-binding + registration (so the
-custom classes survive a JSON save/reload), and agent<->station compatibility
-via link_agent_stations.
+A vehicle is a subclass of BaseAgent (can_carry, max_load, energy_per_trip, to_dict,
+from_dict), and a station one of BaseStation (replenish_time, replenish_value, to_dict,
+from_dict). They do not have to be electric. This example defines a diesel van and a fuel
+station, registers both, so that saved instances can be loaded again, and links them, so
+that the van only uses fuel stations.
 
 Run: python examples/11_pluggable_agents.py
 """
@@ -71,8 +62,7 @@ class DieselVan(BaseAgent):
     def energy_per_trip(
         self, segments: list[tuple[float, float]], load: float
     ) -> float:
-        # segments: list of (speed_m_s, time_min); load doesn't affect a
-        # simple diesel-van fuel model the way it affects EV battery drag.
+        # segments are (speed_m_s, time_min); this simple model ignores the load
         dist_km = sum(speed * time_min * 60.0 for speed, time_min in segments) / 1000.0
         liters_used = dist_km * self.l_per_100km / 100.0
         return liters_used / self.tank_liters  # fraction of tank consumed
@@ -120,15 +110,13 @@ class FuelStation(BaseStation):
 
 
 def main() -> None:
-    # Binding a context is what unlocks registration -- generate_one/
-    # generate_suite no longer need context= for this maker.
+    # custom classes can only be registered with a maker that has a context
     maker = InstanceMaker(seed=7, context=ProblemContext.VRPB)
     maker.register_agent_class(DieselVan.AGENT_TYPE, DieselVan)
     maker.register_station_class(FuelStation.STATION_TYPE, FuelStation)
 
     van = DieselVan(location=(0.0, 0.0), node_idx=0, max_load_kg=900.0)
-    # Restrict this van to diesel stations only (compatible_station_kinds
-    # defaults to None = every kind; an explicit list restricts it).
+    # the van can only use diesel stations
     maker.link_agent_stations(van, ["diesel"])
 
     instance = maker.generate_one(

@@ -1,10 +1,8 @@
 """
-Example 04: VRPMDP (mixed delivery-then-pickup).
+Example 04: stops that deliver and pick up (VRPMDP).
 
-Every stop both delivers and picks up load, in that order, within a single
-time window and a combined service time (service_time_delivery +
-service_time_pickup). This example inspects a single FreightRequest to show
-both components explicitly, then plots the timing diagram.
+Every stop first delivers, then picks up, within one time window. The example prints both
+parts of one request, and plots the timing.
 
 Run: python examples/04_vrpmdp_mixed_stops.py
 """

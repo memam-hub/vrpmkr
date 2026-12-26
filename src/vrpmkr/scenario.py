@@ -202,23 +202,17 @@ class ProblemScenario:
         load_native: float = 0.0,
     ) -> float:
         """
-        Return the resource (SoC-like) fraction consumed traveling from n_beg
-        to n_end, via the agent's own energy_per_trip() -- computed on demand
-        from the raw segment breakdown (the network's nominal one, or this
-        specific agent's own driving-cycle override if it has one -- see
-        BaseAgent.driving_cycle/Network.segments), so this works uniformly for
-        any BaseAgent implementation, built-in or user-supplied.
+        Return the share of the battery (or other resource) that an agent uses for a
+        trip.
 
         Args:
             a_name: Agent name.
-            n_beg: Name of outbound (first) node.
-            n_end: Name of inbound (second) node.
-            load_native: Load carried during the trip, in the agent's own
-                native load unit (passenger count, kg, ...).
+            n_beg: Name of the first node.
+            n_end: Name of the second node.
+            load_native: Load on board, in the unit of the agent (passengers, kg, etc.).
 
         Returns:
-            float: Resource fraction consumed when a_name travels from n_beg
-                to n_end with the given load.
+            float: Share of the full resource.
         """
         agent = self.agents[a_name]
         segments = self.network.segments(n_beg, n_end, a_name)
@@ -339,28 +333,16 @@ class ProblemScenario:
         network: Network,
     ) -> None:
         """
-        Validate capacity compatibility and basic energy reachability.
-
-        A request is considered reachable for a given agent if it can be served
-        via a CS round-trip (nearest compatible station before/after) OR a hub round-trip
-        (the agent's own depot before/after, assuming a full charge); relaxing
-        SoC is never an option. With no compatible charging station at
-        all, only the hub round-trip is checked -- this is what makes
-        zero-CS scenarios natively supported: agents that cannot vist any station
-        are still feasible as long as every request fits in a single full-charge
-        trip from some agent's depot.
-
-        A static method (not tied to a constructed ProblemScenario), so a
-        proposed agents/requests/stations/network combination can be validated
-        before committing to building a full scenario -- useful for a
-        pre-flight check, or for anything (e.g., an external solver-integration
-        layer) that wants to sanity-check a candidate configuration on its own.
+        Check that every request can be served by some agent on its own: the load fits,
+        and, fully charged, the agent gets there and back from its depot or from the
+        nearest station that it can use. This is a static method, so that candidates can
+        be checked before a scenario is built.
 
         Args:
-            agents: Candidate agents, keyed by name.
-            requests: Candidate requests, keyed by name.
-            stations: Candidate stations, keyed by name (may be empty).
-            network: The (already-built) network connecting all of the above.
+            agents: Agents by name.
+            requests: Requests by name.
+            stations: Stations by name (may be empty).
+            network: The network that connects all of them.
 
         Raises:
             ScenarioFeasibilityError: If any request or agent fails the check.
@@ -569,33 +551,20 @@ class ProblemScenario:
 
     def to_learning_features(self) -> dict[str, Any]:
         """
-        Export a flat, model-agnostic feature representation for learning-based
-        consumption (e.g., graph/attention-based neural solvers), complementing the
-        full JSON dump in to_dict(). Every request feature is normalized to (roughly)
-        [0, 1], so instances of different grid sizes, load capacities, and planning
-        horizons are directly comparable as training examples -- a common
-        preprocessing step in neural VRP/DARP solvers built on Python's
-        learning-based ecosystem:
-          - Coordinates are min-max normalized over the scenario's own bounding box.
-          - Passenger/equipment demands are normalized by the scenario's own maximum
-            passenger/equipment demand (each request feature scaled independently).
-          - Timing variables (all four time-window bounds) are normalized by
-            (max request tw_delivery_late + tol), where tol is a 5% margin of that
-            maximum -- the same relative margin already used for the horizon axis in
-            plot_timing() -- so that a request delayed up to (but not exceeding) the
-            latest delivery deadline across the scenario never normalizes to exactly
-            1.0, since this generator's time windows are soft (delay is penalized, not
-            forbidden) and can legitimately extend past tw_delivery_late.
+        Return normalized features for learning-based solvers, such as graph or
+        attention networks. All values of the requests are in [0, 1]:
+          - Coordinates: relative to the smallest and largest ones of the scenario.
+          - Loads: relative to the capacity of the largest agent.
+          - Times: relative to the end of the latest time window plus 5%, so that small
+            delays stay below 1.
 
         Returns:
-            dict[str, Any]: "requests" (per-request rows: normalized pickup/delivery
-                coordinates, demands, and time-window bounds), "stations" (normalized
-                coordinates and duplicate capacity), "depots" (normalized coordinates),
-                "trip_nodes" (what each row and column of the trips stands for), "trips"
-                (one entry per kind of agent that drives alike: their names, distances
-                in m, and travel times, normalized like the time windows, from row to
-                column), and "meta" (scenario-level scalars and the normalization constants
-                used, so features can be denormalized downstream).
+            dict[str, Any]: "requests" (locations, loads, and time windows), "stations"
+                (locations and number of copies), "depots" (locations), "trip_nodes"
+                (what each row and column of the trips stands for), "trips" (one entry
+                per group of agents that drive alike: their names, distances in m, and
+                normalized travel times, from row to column), and "meta" (properties of
+                the scenario, and the constants needed to undo the normalization).
         """
         xs = [node.location[0] for node in self.network.nodes]
         ys = [node.location[1] for node in self.network.nodes]

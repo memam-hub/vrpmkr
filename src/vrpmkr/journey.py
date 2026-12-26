@@ -152,15 +152,9 @@ class JourneyFeasibilityError(RuntimeError):
 @dataclass
 class BaseJourney(ABC):
     """
-    An agent's journey through the network: a sequence of visited nodes.
-    Abstract base for PassengerJourney (DARP-like) and FreightJourney
-    (VRP-like) with shared functionalities. Excludes each subclass's
-    own request-insertion method: _insert_request for PassengerJourney,
-    _insert_freight_stop for FreightJourney.
-
-    BaseJourney.new(...) dispatches on the agent's KIND to readily
-    select the correct concrete subclass, rather than instantiating
-    PassengerJourney/FreightJourney explicitly.
+    The visits of one agent, in order. PassengerJourney and FreightJourney add how
+    requests are inserted. Use BaseJourney.new(...), which selects the class that fits
+    the agent.
 
     Args:
         scenario_in: The problem scenario.
@@ -168,19 +162,18 @@ class BaseJourney(ABC):
         nodes_in: Optional. List of visited nodes composing the journey.
     Attributes:
         _nodes: List of visited nodes.
-        _requests: Dict of currently served requests. For each request, pickup and
-            delivery node names and their respective indices are stored.
-        _stations: Dict of currently visited stations. For each station, its index
-            in the agent route is stored.
+        _requests: The served requests, with the names of their nodes and their
+            positions.
+        _stations: The visited stations and their positions.
         _feasible: Result of the last route propagation.
     Properties:
         is_feasible: True if capacity, SoC, and all limits hold along the route.
-        is_unused: True if route does not serve any requests; False otherwise.
-        is_valid: A preliminary check if the route passes basic validity.
-        assigned_requests: List of currently served requests.
-        visited_stations: List of currently visited stations.
-        route: The list of node names in route (visited) order.
-        nodes: Copy of the list of nodes in route (visited) order.
+        is_unused: True if the route serves no request.
+        is_valid: True if the route passes basic checks.
+        assigned_requests: Names of the served requests.
+        visited_stations: Names of the visited stations.
+        route: Names of the visited nodes, in order.
+        nodes: Copy of the visited nodes, in order.
     """
 
     scenario_in: InitVar[ProblemScenario]
@@ -587,18 +580,14 @@ class BaseJourney(ABC):
         tol: float,
     ) -> tuple[float, float, float, bool]:
         """
-        Return (tw_early, tw_late, load_delta, extra_feasible) for a
-        request-type node -- the one piece of _update_route that genuinely
-        differs between passenger (pickup/delivery, load in passenger count)
-        and freight (single delivery-then-pickup stop, load in kg) journeys.
-        extra_feasible carries any kind-specific pre-check beyond the shared
-        time-window/can_carry checks _update_route already does (e.g.
-        freight's delivery-before-pickup ordering check); True if there's
-        nothing extra to check.
+        Return (tw_early, tw_late, load_delta, extra_feasible) of a request node. This
+        is what differs between passenger and freight journeys in _update_route.
+        extra_feasible is an additional check, such as that a freight stop only delivers
+        what is on board.
 
         Args:
-            node: The request-type node being propagated.
-            tol: Feasibility tolerance, matching _update_route's own.
+            node: The request node.
+            tol: Tolerance of the checks in _update_route.
         """
 
     def _update_route(self, i_beg: int, tol: float = 1.0e-6) -> bool:
@@ -840,14 +829,12 @@ class BaseJourney(ABC):
         cls, data: dict, scenario_in: ProblemScenario, agent_name_in: str
     ) -> BaseJourney:
         """
-        Reconstruct the correct concrete journey subclass from a dictionary
-        and a problem scenario (dispatches via new(), based on the agent's
-        KIND -- same as constructing fresh).
+        Create a journey from the dict of to_dict(). The agent decides its class.
 
         Args:
-            data: Serialized agent journey, contains (nodes) data as an ordered list.
+            data: Dict with the visited nodes in order.
             scenario_in: Problem scenario.
-            agent_name_in: Associated agent name.
+            agent_name_in: Name of the agent.
         """
         nodes = data.get("nodes", [])
         if nodes:
@@ -898,22 +885,18 @@ class PassengerJourney(BaseJourney):
         d_idx: int,
     ) -> bool:
         """
-        Insert request nodes: pickup before p_idx, delivery before d_idx. Note that the
-        given indices refer to the original route and that d_idx is automatically
-        incremented by 1. For example, invoking this function with (p_idx=1, d_idx=1)
-        will insert the pickup and delivery nodes directly after each other, with the
-        pickup node at index 1 and delivery at index 2 in the new (shifted) route. The
-        original node at index 1 is shifted to index 3. Propagate route afterwards and
-        return whether the new route is SoC feasible.
+        Insert the nodes of a request, and propagate the route. Both indices refer to
+        the current route: with p_idx=1 and d_idx=1, the pickup gets index 1, the
+        delivery index 2, and the node that was at index 1 gets index 3.
 
         Args:
-            p_node: Request pickup node.
-            d_node: Request delivery node.
-            p_idx: Route index, at which the pickup node is to be inserted.
-            d_idx: Route index, at which the delivery node is to be inserted.
+            p_node: Pickup node.
+            d_node: Delivery node.
+            p_idx: Index before which the pickup is inserted.
+            d_idx: Index before which the delivery is inserted.
 
         Returns:
-            bool: True if SoC is feasible after route propagation; False otherwise.
+            bool: Whether the new route is feasible.
         """
         p_idx = self._fix_idx(p_idx)
         d_idx = self._fix_idx(d_idx)

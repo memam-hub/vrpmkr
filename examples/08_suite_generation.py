@@ -1,17 +1,9 @@
 """
-Example 08: balanced, reproducible suite generation.
+Example 08: a balanced set of instances.
 
-generate_suite() sweeps spatial type, arrival pattern, and timing tightness
-for a given context/size, deriving reproducible per-scenario
-seeds from one base_seed. This example generates a small suite (kept small so
-the example runs quickly), writes JSON + plots per scenario under
-examples/output/08_suite/, and a merged manifest, then prints a short summary
-table.
-
-It also shows customizing InstanceMaker.size_ranges -- a validated property,
-not a raw dict -- before calling generate_suite, so every scenario in the
-suite samples from your own (max_agents, requests, stations, duplicates)
-ranges instead of the built-in defaults.
+generate_suite() varies the spatial type, the arrival pattern, and the time windows, and
+derives all seeds from one base_seed. This example first changes the numbers of requests
+and agents (InstanceMaker.size_ranges), then generates a small set with its manifest.
 
 Run: python examples/08_suite_generation.py
 """
@@ -34,18 +26,11 @@ OUTDIR = Path(__file__).parent / "output" / "08_suite"
 def main() -> None:
     maker = InstanceMaker(seed=123)
 
-    # size_ranges is nested by RequestKind (PASSENGER = DARP-like, FREIGHT =
-    # VRP-like), since a DARP request creates 2 network nodes (pickup +
-    # delivery) vs. a freight request's 1 -- keeping "the same size tier"
-    # roughly comparable in graph complexity across contexts. The getter
-    # returns a deep copy, so it's safe to mutate in place before assigning
-    # it back; the setter re-validates on assignment (exact keys, (low, high)
-    # tuples with low <= high) -- a malformed edit raises immediately here,
-    # not partway through a later generate_suite() run.
+    # size_ranges returns a copy: change it, then assign it, which also checks the values
     custom_ranges = maker.size_ranges
     custom_ranges[RequestKind.FREIGHT][ScenarioSize.S] = {
-        "max_agents": (3, 5),  # a bit more headroom than built-in (2, 4)
-        "requests": (12, 18),  # a bit more demand than built-in (10, 16)
+        "max_agents": (3, 5),
+        "requests": (12, 18),
         "stations": (0, 2),
         "duplicates": (0, 1),
     }
@@ -73,10 +58,7 @@ def main() -> None:
         )
     print(f"\nSaved per-scenario JSON + manifest under {OUTDIR}/")
 
-    # ProblemInstance.plot() is the convenience method generate_suite calls
-    # internally when plots=True. It generates all five plots (network, routes,
-    # timing, soc, load) in one call, with filenames derived from the scenario's
-    # own name, and returns the dict of paths it wrote.
+    # plot() saves all five plots of one instance and returns their paths
     single = maker.generate_one(
         size=ScenarioSize.XS,
         type=ScenarioType.RANDOM,

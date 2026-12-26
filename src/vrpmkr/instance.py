@@ -238,18 +238,14 @@ class ProblemInstance:
         station_registry: dict[str, type[BaseStation]] | None = None,
     ) -> ProblemInstance:
         """
-        Load the problem instance from a JSON file. Resolves built-in agent/
-        station classes (PassengerAgent, FreightAgent, ChargingStation,
-        BatterySwapStation, RefuelStation) automatically; pass
-        agent_registry/station_registry (e.g., an InstanceMaker's own
-        registrations) if the file contains custom classes -- or use
-        InstanceMaker.load_instance_from_json(path) instead, which does this
-        for you using that maker's own registries.
+        Load an instance from a JSON file. For files with custom agents or stations, use
+        InstanceMaker.load_from_json with a maker that knows their classes, or pass the
+        classes here.
 
         Args:
-            path: File path for importing.
-            agent_registry: Optional extra agent_type -> class registry.
-            station_registry: Optional extra station_type -> class registry.
+            path: File path.
+            agent_registry: Optional. Custom agent classes by AGENT_TYPE.
+            station_registry: Optional. Custom station classes by STATION_TYPE.
         """
         with open(path, "r", encoding="utf-8") as file:
             return cls.from_dict(json.load(file), agent_registry, station_registry)

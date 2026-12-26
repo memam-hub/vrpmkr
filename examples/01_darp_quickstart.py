@@ -1,10 +1,8 @@
 """
-Example 01: DARP quickstart.
+Example 01: a first passenger instance (DARP).
 
-Generates a single Dial-a-Ride Problem (DARP) instance -- passenger requests, each
-with a pickup and a delivery location and its own time window -- solves it with the
-constructive heuristic (done automatically by generate_one), validates the
-resulting solution, and produces the instance/solution plots (routes, timing, etc.).
+Generates a dial-a-ride instance with its solution, validates it, and saves plots of the
+map, the routes, and the timing.
 
 Run: python examples/01_darp_quickstart.py
 """

@@ -1,10 +1,8 @@
 """
-Example 03: VRPL (pure linehaul / delivery-only).
+Example 03: freight deliveries (VRPL).
 
-The mirror image of VRPB: every stop only delivers load, so agents start full
-(at their load capacity) at the depot and end empty. This example checks that
-directly, and plots the load-over-time curve, which should be monotonically
-decreasing per agent.
+Every stop only delivers. The agents start full, and their load decreases from stop to
+stop, as the plot of the load shows.
 
 Run: python examples/03_vrpl_linehaul.py
 """

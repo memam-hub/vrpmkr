@@ -1,21 +1,9 @@
 """
-Spatial-family illustration and cluster-diagnostic script.
+Compare the spatial types, and check the clusters.
 
-Combines two related visualizations:
-  - A side-by-side RANDOM/CLUSTERED/MIXED comparison, one representative
-    instance per family (generate_one).
-  - A cluster-geometry diagnostic (InstanceMaker._plot_cluster_diagnostic):
-    depots, cluster centers with 1-sigma/3-sigma circles, and sample
-    demand-location draws across several independent seeds, WITHOUT
-    building a full scenario -- the fast way to sanity-check cluster
-    count, size, separation, and weighting, especially after changing the
-    sampling logic.
-
-The example that used to live in examples/13_cluster_generation.py is merged here.
-
-Produces (gitignored -- regenerate, don't commit):
-  output/figures/spatial_families.png
-  output/figures/cluster_diagnostic.png
+Saves two figures to output/figures/:
+  - spatial_families.png: one instance per type (RANDOM, CLUSTERED, MIXED).
+  - cluster_diagnostic.png: depots, clusters, and sampled locations for several seeds.
 
 Run: python benchmarks/spatial_families.py
 """
@@ -44,10 +32,6 @@ LABELS = {
     ScenarioType.CLUSTERED: "Clustered (C)",
     ScenarioType.MIXED: "Mixed (M)",
 }
-
-# ---------------------------------------------------------------------------
-# Comparison figure: one representative instance per spatial family.
-# ---------------------------------------------------------------------------
 
 
 def make_spatial_families_figure() -> None:
@@ -167,12 +151,6 @@ def make_spatial_families_figure() -> None:
     print(f"saved spatial_families.png to {OUTDIR}/")
 
 
-# ---------------------------------------------------------------------------
-# Cluster diagnostic: geometry across several seeds, no full scenario built.
-# CLUSTERED/NORMAL shown here as the canonical case; call
-# InstanceMaker._plot_cluster_diagnostic(...) directly with a different
-# type= for the MIXED variant.
-# ---------------------------------------------------------------------------
 def make_cluster_diagnostic_figure() -> None:
     maker = InstanceMaker(seed=7)
     OUTDIR.mkdir(parents=True, exist_ok=True)
