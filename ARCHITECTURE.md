@@ -269,6 +269,12 @@ Built-in agents, _generated_.
 - **The number of crossings per km² comes from the shape of the blocks.** Real blocks are
   longer than wide (`TownStyle.block_aspect`), parks have no side streets, and industry has
   few. Square blocks everywhere give almost twice as many crossings as real cities have.
+- **Quarters make trips longer.** Without them, every side street leads on in all
+  directions, and no other setting makes trips in small towns as long as in reality. So
+  most streets between quarters are left out before the shares of dead ends and four-way
+  crossings are set.
+- **A generated map states its area.** The outermost crossings are not enough: a small town
+  can have no road that leaves on one side.
 - **Collectors are existing streets with a role.** They are chosen from the traced side
   streets before others are removed: long straight-on parts that start at a main road, as
   far as possible from main roads and collectors in the same direction. So

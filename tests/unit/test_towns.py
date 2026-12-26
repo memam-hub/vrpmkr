@@ -5,6 +5,7 @@ import itertools
 import json
 import math
 import os
+import random
 import statistics
 import subprocess
 import sys
@@ -14,7 +15,15 @@ from pathlib import Path
 
 import pytest
 
-from vrpmkr import LandUse, RoadClass, StreetMap, TownGenerationError, TownStyle
+from vrpmkr import (
+    DrivingCycle,
+    LandUse,
+    RoadClass,
+    StreetMap,
+    TownGenerationError,
+    TownStyle,
+)
+from vrpmkr.driving_cycles import DrivingProfile
 from vrpmkr.towns import _intersection, _Town
 
 STYLES = {
@@ -23,10 +32,12 @@ STYLES = {
     "small_town": TownStyle.small_town(),
 }
 REFERENCES = Path(__file__).parents[1] / "data" / "reference_cities.csv"
+MEASURES = Path(__file__).parents[1] / "data" / "street_measures.csv"
 # Smallest and largest value of the reference cities, both in Boeing (2019, for the whole
-# city) and in reference_cities.csv (for a square as large as our maps). Known gaps: the
-# grid city is straighter than in reality (1.01), and the streets of the small town are
-# longer (100 m instead of 65 to 69 m).
+# city) and in reference_cities.csv (for a square as large as our maps). For the small
+# town, those of the seven small towns in street_measures.csv, except for the lengths:
+# this test covers the villages too, where streets are longer than in the town. Known gap:
+# the grid city is straighter than in reality (1.01).
 TARGETS = {
     "grid_city": {
         "streets_per_node": (3.3, 3.5),
@@ -45,9 +56,9 @@ TARGETS = {
         "circuity": (1.02, 1.07),
     },
     "small_town": {
-        "streets_per_node": (2.6, 3.1),
-        "dead_ends": (0.10, 0.29),
-        "four_way": (0.11, 0.37),
+        "streets_per_node": (2.28, 3.0),
+        "dead_ends": (0.15, 0.40),
+        "four_way": (0.05, 0.28),
     },
 }
 # side (m) of the square in which the reference cities were measured
@@ -67,6 +78,14 @@ def crossing_density(town: StreetMap, style: TownStyle, square_m: float) -> floa
 
 def reference_densities(name: str) -> tuple[float, float]:
     """Smallest and largest number of crossings per km2 of the reference cities."""
+    if name == "small_town":
+        with MEASURES.open(newline="", encoding="utf-8") as file:
+            found = [
+                float(row["crossings_per_km2"])
+                for row in csv.DictReader(file)
+                if row["side_m"] == "1600.0" and not row["name"].startswith("Barcelona")
+            ]
+        return min(found), max(found)
     with REFERENCES.open(newline="", encoding="utf-8") as file:
         found = [
             float(row["crossings_per_km2"])
@@ -244,7 +263,8 @@ class TestSmallTown:
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("seed", [6, 11, 35])
+# with seed 8, a road crosses the highway twice
+@pytest.mark.parametrize("seed", [6, 8, 11, 35])
 class TestHighway:
     @pytest.fixture
     def town(self, seed) -> StreetMap:
@@ -412,6 +432,35 @@ def _ends_of(town: StreetMap, street: int) -> tuple[int, int]:
     return town.streets[street].start, town.streets[street].end
 
 
+def _detour(town: StreetMap, center: tuple[float, float]) -> float:
+    """Mean way by street, relative to the straight line, for trips of 200 to 800 m."""
+    rng = random.Random(1)
+    profile = DrivingProfile(DrivingCycle.wltc())
+    near = [
+        point
+        for point in town.crossings
+        if max(abs(point[i] - center[i]) for i in (0, 1)) < 800.0
+    ]
+    ratios = []
+    while len(ratios) < 200:
+        a, b = rng.sample(near, 2)
+        if 200.0 < math.dist(a, b) < 800.0:
+            ratios.append(town.route(a, b, profile).distance_m / math.dist(a, b))
+    return statistics.mean(ratios)
+
+
+@pytest.mark.unit
+def test_quarters_make_trips_longer() -> None:
+    """Without them, trips in small towns are shorter than in real ones."""
+    style = STYLES["small_town"]
+    center = _Town(style, 11).center
+    with_quarters, without = (
+        _detour(replace(style, quarter_m=size).make_map(seed=11), center)
+        for size in (300.0, None)
+    )
+    assert with_quarters > without + 0.1
+
+
 @pytest.mark.unit
 def test_one_way_streets_follow_the_style() -> None:
     style = replace(STYLES["small_town"], one_way_share=0.5)
@@ -451,6 +500,7 @@ class TestStyles:
             ({"side_m": 2_000.0}, "three times main_spacing_m"),
             ({"dead_end_share": 1.2}, "dead_end_share"),
             ({"collector_share": 0.5}, "collector_share"),
+            ({"quarter_m": 50.0}, "quarter_m"),
             ({"street_spacing_m": 20.0}, "at least 40 m apart"),
             ({"nr_villages": (3, 2)}, "increasing range"),
             ({"town_radius_m": None}, "need a town_radius_m"),

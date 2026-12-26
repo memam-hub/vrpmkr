@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `TownStyle.quarter_m`: quarters that are linked by few side streets.
+- `StreetMap.area`: the edges of the map. By default, they are the outermost crossings.
 - Collector streets (`RoadClass.COLLECTOR`) in the grid city and the old town: side streets
   that gather the traffic of others and lead to a main road. They have a share of 15% in
   the length of the streets and a limit of 30 km/h (`TownStyle.collector_share` and
@@ -76,6 +78,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `ProblemScenario.passenger_request()`, and `ProblemScenario.freight_request()`.
 
 ### Changed
+- **BREAKING:** `TownStyle.small_town()` is closer to seven real small towns: it is smaller,
+  has shorter streets, quarters, more dead ends, and fewer main roads (no ring road).
+  Trips in the town are about 1.6 times as long as a straight line instead of 1.4 times.
+  All generated maps change (version 7).
 - **BREAKING:** The side streets of `TownStyle.grid_city()` have a speed limit of 30 instead
   of 50 km/h, like those of the other styles.
 - **BREAKING:** `TownStyle.small_town()` has no highway by default. Set `has_highway=True` to
@@ -160,6 +166,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   get the default urban cycle.
 
 ### Fixed
+- `StreetMap.blocks()` left out land at an edge of the map that no road reaches.
+- Small towns with a highway failed if a country road crosses the highway twice.
 - **BREAKING:** Streets that leave the map counted as dead ends, so the grid city and the
   old town had only about half of the dead ends that `TownStyle.dead_end_share` asks for.
   All generated maps change (version 5).

@@ -55,19 +55,23 @@ class TestBlocks:
     def test_highway_does_not_split_a_block(self, two_blocks) -> None:
         highway = Street(0, 2, 130.0, RoadClass.HIGHWAY)
         streets = [*two_blocks.streets, highway]
-        assert len(find_blocks(two_blocks.crossings, streets)) == 2
+        assert len(find_blocks(two_blocks.crossings, streets, two_blocks.area)) == 2
 
     def test_edge_of_the_map_closes_open_blocks(self) -> None:
         # a cross whose four roads lead beyond the map
         crossings = [(500.0, 500.0), (0.0, 500.0), (1e3, 500.0), (500.0, 0.0)]
         crossings.append((500.0, 1e3))
         streets = [Street(0, i, 50.0) for i in range(1, 5)]
-        blocks = find_blocks(crossings, streets)
+        blocks = find_blocks(crossings, streets, (0.0, 0.0, 1e3, 1e3))
         assert [_area(b) for b in blocks] == pytest.approx([250_000.0] * 4)
 
-    @pytest.mark.parametrize("style", ["old_town", "small_town"])
-    def test_blocks_of_a_town_cover_the_whole_map(self, style) -> None:
-        town = getattr(TownStyle, style)().make_map(seed=11)
+    # no road of these small towns reaches the upper or lower edge of the map
+    @pytest.mark.parametrize(
+        "style, seed", [("old_town", 11), ("small_town", 8), ("small_town", 11)]
+    )
+    def test_blocks_of_a_town_cover_the_whole_map(self, style, seed) -> None:
+        town = getattr(TownStyle, style)().make_map(seed)
+        assert town.side_m == getattr(TownStyle, style)().side_m
         blocks = town.blocks()
         assert min(map(_area, blocks)) > 0.0
         assert sum(map(_area, blocks)) == pytest.approx(town.side_m**2, rel=0.001)

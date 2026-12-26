@@ -212,11 +212,14 @@ class StreetMap:
         streets: Streets between the crossings.
         origin: Settings from which the map was generated, see TownStyle.make_map. None
             for other maps.
+        area: Left, lower, right, and upper edge of the map (m). By default, the outermost
+            crossings.
     """
 
     crossings: list[Point]
     streets: list[Street]
     origin: dict[str, Any] | None = field(default=None, repr=False, compare=False)
+    area: tuple[float, float, float, float] | None = None
     _length: list[float] = field(init=False, repr=False, compare=False)
     _next: list[list[tuple[int, int]]] = field(init=False, repr=False, compare=False)
     _before: list[list[tuple[int, int]]] = field(init=False, repr=False, compare=False)
@@ -242,6 +245,14 @@ class StreetMap:
         Validator.is_non_empty_list("crossings", self.crossings)
         Validator.is_non_empty_list("streets", self.streets)
         nr = len(self.crossings)
+        x, y = zip(*self.crossings, strict=True)
+        if self.area is None:
+            self.area = min(x), min(y), max(x), max(y)
+        left, lower, right, upper = self.area
+        if not (
+            left <= min(x) and lower <= min(y) and max(x) <= right and max(y) <= upper
+        ):
+            raise ValueError("area must contain all crossings")
         if not all(0 <= i < nr for s in self.streets for i in (s.start, s.end)):
             raise ValueError("a street starts or ends at an unknown crossing")
         self._length = [
@@ -281,8 +292,9 @@ class StreetMap:
     @property
     def side_m(self) -> float:
         """Length (m) of the longer side of the map."""
-        xy = np.array(self.crossings, dtype=float)
-        return float((xy.max(0) - xy.min(0)).max())
+        assert self.area is not None  # see __post_init__
+        left, lower, right, upper = self.area
+        return max(right - left, upper - lower)
 
     def line(self, street: int) -> list[Point]:
         """Return the points of a street from its start to its end."""
@@ -401,7 +413,8 @@ class StreetMap:
 
     def blocks(self) -> list[Block]:
         """Return the pieces of land between the streets, see find_blocks."""
-        return find_blocks(self.crossings, self.streets)
+        assert self.area is not None  # see __post_init__
+        return find_blocks(self.crossings, self.streets, self.area)
 
     def sampler(self, weights: np.ndarray) -> Callable[[float], Point]:
         """
@@ -733,13 +746,14 @@ class StreetMap:
                     "streets"
                 ]
             ],
+            area=tuple(data["area"]) if "area" in data else None,
         )
 
     def to_dict(self) -> dict:
         """Return a JSON-serializable form."""
         uses = list(self.land_use_colors())
         number = {use: i for i, use in enumerate(uses)}
-        return {
+        data = {
             "land_uses": [str(use) for use in uses],
             "crossings": [list(c) for c in self.crossings],
             "streets": [
@@ -752,6 +766,10 @@ class StreetMap:
                 for s in self.streets
             ],
         }
+        x, y = zip(*self.crossings, strict=True)
+        if self.area != (min(x), min(y), max(x), max(y)):
+            data["area"] = list(self.area or ())
+        return data
 
 
 def _distinct(points: list[Point]) -> list[Point]:
@@ -767,9 +785,13 @@ def _distinct(points: list[Point]) -> list[Point]:
 _EDGE_M = 45.0
 
 
-def find_blocks(crossings: Sequence[Point], streets: Sequence[Street]) -> list[Block]:
+def find_blocks(
+    crossings: Sequence[Point],
+    streets: Sequence[Street],
+    area: tuple[float, float, float, float],
+) -> list[Block]:
     """
-    Return the pieces of land between the streets. The edge of the map closes those that
+    Return the pieces of land between the streets in an area, see StreetMap. The edge of the map closes those that
     lie next to it. Highways and ramps are left out, as other roads pass over or under them.
     """
     nodes = list(crossings)
@@ -780,7 +802,7 @@ def find_blocks(crossings: Sequence[Point], streets: Sequence[Street]) -> list[B
         if s.road.allows_stops
     ]
     degree = Counter(node for line in lines for node in line[:2])
-    for a, b in _edge_lines(nodes, degree):
+    for a, b in _edge_lines(nodes, degree, area):
         lines.append((a, b, [nodes[a], nodes[b]], -1))
     # walk along each line in both directions, always taking the leftmost way ahead
     around: list[list[tuple[float, int, bool]]] = [[] for _ in nodes]
@@ -814,11 +836,11 @@ def find_blocks(crossings: Sequence[Point], streets: Sequence[Street]) -> list[B
             if street >= 0:
                 sides.append((street, forward))
             step = follower[step]
-        area = sum(
+        size = sum(
             (a[0] * b[1] - b[0] * a[1]) / 2
             for a, b in zip(outline, [*outline[1:], outline[0]], strict=True)
         )
-        if area < 1.0 or not sides:  # the outside, clockwise, or no land in between
+        if size < 1.0 or not sides:  # the outside, clockwise, or no land in between
             continue
         uses = Counter(
             use
@@ -830,7 +852,9 @@ def find_blocks(crossings: Sequence[Point], streets: Sequence[Street]) -> list[B
     return blocks
 
 
-def _edge_lines(nodes: list[Point], degree: Counter[int]) -> list[tuple[int, int]]:
+def _edge_lines(
+    nodes: list[Point], degree: Counter[int], area: tuple[float, float, float, float]
+) -> list[tuple[int, int]]:
     """
     Connect all streets that lead beyond the map along its edge.
 
@@ -838,12 +862,12 @@ def _edge_lines(nodes: list[Point], degree: Counter[int]) -> list[tuple[int, int
         nodes: Crossings. The corners of the map and the places where streets reach its
             edge are added.
         degree: Number of streets at each crossing.
+        area: The edges of the map, see StreetMap.
 
     Returns:
         list[tuple[int, int]]: Pairs of nodes.
     """
-    x0, y0 = (min(p[i] for p in nodes) for i in (0, 1))
-    x1, y1 = (max(p[i] for p in nodes) for i in (0, 1))
+    x0, y0, x1, y1 = area
     width, height = x1 - x0, y1 - y0
     # position along the edge, counterclockwise from the lower left corner
     stops: list[tuple[float, int]] = []
