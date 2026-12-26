@@ -107,6 +107,11 @@ def validate_solution(solution: ProblemSolution, tol: float = 1.0e-6) -> None:
                 )
             if isinstance(node, StationSolutionNode):
                 station = solution.scenario.stations[node.cs_name]
+                may_charge = solution.scenario.limits.allows_charging_with_passengers
+                if on_board and not may_charge:
+                    raise SolutionFeasibilityError(
+                        f"{a_name} visits {node.name} with passengers on board"
+                    )
                 if not agent.can_use_station(station):
                     raise SolutionFeasibilityError(
                         f"{a_name} cannot use station kind {station.kind!r} at "

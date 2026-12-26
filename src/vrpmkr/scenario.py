@@ -98,11 +98,14 @@ class ScenarioLimits:
             delivery. None = no limit. Has no effect on freight requests.
         allows_consecutive_stations: Whether an agent may visit two stations in a row,
             i.e., without serving a request in between.
+        allows_charging_with_passengers: Whether an agent may visit a station while
+            passengers are on board. Has no effect on freight.
     """
 
     max_delay_min: float | None = None
     max_ride_factor: float | None = 2.5
     allows_consecutive_stations: bool = False
+    allows_charging_with_passengers: bool = False
 
     def __post_init__(self) -> None:
         if self.max_delay_min is not None:

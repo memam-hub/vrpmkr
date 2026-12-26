@@ -86,6 +86,7 @@ validator rejects it. The fleet grows until all limits hold.
 |---|---|---|---|
 | `max_delay_min` | 15 | None | How late service may start after its window has closed. None: delays are only penalized (soft windows). 0: hard windows. |
 | `max_ride_factor` | 2.5 | 2.5 (no effect) | Longest time on board, as a multiple of the direct trip. |
+| `allows_charging_with_passengers` | No | No (no effect) | Whether an agent may visit a station with passengers on board. |
 
 | Agent | Default | Meaning |
 |---|---|---|
@@ -96,6 +97,11 @@ Ride time counts from leaving the pickup until service starts at the delivery. I
 the direct trip if passengers share the vehicle, or if they wait on board until their
 delivery window opens. In the second case, the agent picks the passenger up later, within
 the pickup window. Every generated request can be served within 2.5 times the direct trip.
+
+**Shared rides.** Several rides can be on board at the same time: routes such as
+`["p_1", "p_2", "d_1", "d_2"]` are valid, and capacity, ride time, and delay are checked for
+all of them. Your own algorithm can build them with `BaseJourney.insert_request()` and its
+`delivery_idx`. The built-in heuristic delivers each passenger right after the pickup.
 
 ## Size and demand
 

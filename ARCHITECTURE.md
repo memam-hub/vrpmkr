@@ -225,6 +225,7 @@ Built-in agents, _generated_.
 | A failed insertion leaves the journey unchanged. | `tests/unit/test_instance_zero_cs_heuristic.py::test_infeasible_insert_leaves_journey_unchanged` |
 | A charging stop that does not help is removed again. | `tests/regression/test_known_bugs_stay_fixed.py::test_failed_recharge_attempt_leaves_no_station_in_route` |
 | A freight stop delivers before it picks up, and only what is on board. | `tests/regression/test_known_bugs_stay_fixed.py::test_freight_stop_cannot_deliver_more_than_currently_carried` |
+| Rides can overlap within capacity and ride time, but no station is visited with passengers on board unless the limits allow it. | `tests/integration/test_shared_rides.py::test_station_with_passengers_on_board` |
 | No visit exceeds the maximum delay; with 0, time windows are hard. | `tests/unit/test_limits.py::test_maximum_delay` |
 | No passenger is on board for longer than allowed. The pickup is postponed instead of waiting on board. | `tests/unit/test_limits.py::test_passenger_boards_later_instead_of_waiting_on_board` |
 | No agent exceeds its maximum cost or shift. | `tests/unit/test_limits.py::test_maximum_cost_covers_dispatch_operation_and_charging` |
@@ -319,6 +320,10 @@ Built-in agents, _generated_.
   divided. The scripts for real places count both sides of a divided road once.
 - **Speeding up is not counted.** Energy use depends on the speeds of the driving cycle,
   but not on accelerating and braking, so it is too low in city traffic.
+- **The built-in heuristic does not share rides.** It delivers each passenger right after
+  the pickup, so its fleets for DARP are larger than necessary. The data model, limits, and
+  validator support shared rides, for other algorithms. A heuristic for them would need fast
+  checks of insertions, as `insert_request()` computes the whole route again.
 - **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),
   the fleet stops growing once capacity, SoC, and shift are feasible, even if visits are
   late.

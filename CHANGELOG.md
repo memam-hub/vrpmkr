@@ -29,6 +29,9 @@ longer load.
   `remove_station()`, `copy()`, `is_feasible`, and `Network.station_copies()`.
 - `ScenarioLimits`: maximum delay and ride time. `max_delay_min=0.0` gives hard time
   windows.
+- `ScenarioLimits.allows_charging_with_passengers`: by default, no station is visited with
+  passengers on board.
+- The time windows of the pickup and delivery of a `PassengerRequest` may overlap.
 - `BaseAgent.max_cost`: optional limit on the cost of an agent.
 - `BaseAgent.can_use_station()`.
 
