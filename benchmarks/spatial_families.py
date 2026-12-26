@@ -32,7 +32,7 @@ BLUE, ORANGE = "#1f5fbf", "#e65100"
 MARKS = {
     "Stop": {"marker": "o", "color": BLUE, "markersize": 6},
     "Pickup": {"marker": "o", "color": BLUE, "markersize": 6},
-    "Delivery": {"marker": "^", "color": "#c2185b", "markersize": 7},
+    "Delivery": {"marker": "^", "color": "tab:green", "markersize": 7},
     "Charging station": {"marker": "P", "color": ORANGE, "markersize": 11},
     "Depot": {"marker": "s", "color": "black", "markersize": 10},
 }
