@@ -380,7 +380,8 @@ class Network:
                     "a street map sets the distances and travel times: it cannot be "
                     "combined with distances_m or times_min"
                 )
-            for n in self.nodes:
+            # station copies, and agents of the same depot, share a location
+            for n in {n.location: n for n in self.nodes}.values():
                 gap = math.dist(n.location, streets.snap(n.location))
                 if gap > _MAX_ACCESS_M:
                     raise ValueError(
@@ -395,15 +396,9 @@ class Network:
         else:
             # compute distance matrix using Euclidean distance
             self.use_euclidean_dist = True
-            self.distances_m = np.zeros((indices.size, indices.size), dtype=float)
-            for idx in range(len(self.nodes)):
-                for jdx in range(idx, len(self.nodes)):
-                    n1 = self.nodes[idx]
-                    n2 = self.nodes[jdx]
-                    if (idx != jdx) and (n1.index != n2.index):
-                        dist = math.dist(n1.location, n2.location)  # Euclidean distance
-                        self.distances_m[n1.index, n2.index] = dist
-                        self.distances_m[n2.index, n1.index] = dist
+            location = {n.index: n.location for n in self.nodes}
+            x, y = np.array([location[i] for i in range(indices.size)], dtype=float).T
+            self.distances_m = np.hypot(x[:, None] - x, y[:, None] - y)
         self.traffic = TrafficLevel(traffic)
         self.driving_cycle = driving_cycle or DrivingCycle.wltc()
         self.use_driving_cycle = times_min is None
@@ -484,12 +479,10 @@ class Network:
         for n in self.nodes:
             at[n.index] = position[n.location]
         routes = self.streets.routes(locations, profile)
-        distances = np.array([[route.distance_m for route in row] for row in routes])
-        times = np.array([[route.time_min for route in row] for row in routes])
         return _Trips(
-            distances[np.ix_(at, at)],
-            times[np.ix_(at, at)],
-            lambda i, j: routes[at[i]][at[j]].segments,
+            routes.distances_m[np.ix_(at, at)],
+            routes.times_min[np.ix_(at, at)],
+            lambda i, j: routes.route(at[i], at[j]).segments,
         )
 
     def _trips(self, agent_name: str | None) -> _Trips:

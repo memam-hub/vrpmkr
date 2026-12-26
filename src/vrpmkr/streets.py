@@ -22,6 +22,8 @@ from .core import Validator
 from .driving_cycles import DrivingProfile, combine
 
 Point = tuple[float, float]
+# crossing -> [(neighbor, travel time in microseconds, street)]
+_Links = list[list[tuple[int, int, int]]]
 
 # A stop this close (m) to a crossing can leave in, or be reached from, any direction.
 _AT_CROSSING_M = 0.01
@@ -202,6 +204,21 @@ class StreetRoute:
         )
 
 
+class RouteTable(NamedTuple):
+    """
+    The fastest routes from each of several points to each other one.
+
+    Attributes:
+        distances_m: Length of the route from point i to point j (m), as item [i, j].
+        times_min: Travel time from point i to point j (min), as item [i, j].
+        route: Returns the route itself for the indices i and j.
+    """
+
+    distances_m: np.ndarray
+    times_min: np.ndarray
+    route: Callable[[int, int], StreetRoute]
+
+
 @dataclass
 class StreetMap:
     """
@@ -231,7 +248,10 @@ class StreetMap:
     _costs: dict[DrivingProfile, list[int]] = field(
         init=False, repr=False, compare=False, default_factory=dict
     )
-    _routes: dict[DrivingProfile, list[list[StreetRoute]]] = field(
+    _links: dict[DrivingProfile, tuple[_Links, _Links]] = field(
+        init=False, repr=False, compare=False, default_factory=dict
+    )
+    _routes: dict[DrivingProfile, RouteTable] = field(
         init=False, repr=False, compare=False, default_factory=dict
     )
     _located: dict[Point, StreetPosition] = field(
@@ -282,8 +302,9 @@ class StreetMap:
         self._piece_street = table[:, 0].astype(int)
         self._piece_offset = table[:, 1]
         self._piece_start, self._piece_vector = table[:, 2:4], table[:, 4:6]
-        for backward in (False, True):
-            cost, _ = self._search([(0, 0)], None, [0] * len(self.streets), backward)
+        for neighbors in (self._next, self._before):
+            links = [[(j, 0, k) for j, k in near] for near in neighbors]
+            cost, _ = self._search([(0, 0)], None, links)
             if min(cost) < 0:
                 raise ValueError("some crossings cannot be reached from others")
 
@@ -465,15 +486,23 @@ class StreetMap:
             destination: Coordinates (m) of the destination.
             profile: How the vehicle drives.
         """
-        return self._find_routes([origin], [destination], profile)[0][0]
+        beg, end = self.locate(origin), self.locate(destination)
+        entries = self._entries(end, self._street_costs(profile))
+        cost, previous = self._search(
+            self._exits(beg, self._street_costs(profile)),
+            {i for i, _ in entries},
+            self._links_of(profile)[0],
+        )
+        crossing, rest = min(entries, key=lambda e: cost[e[0]] + e[1])
+        if self._is_direct(beg, end, cost[crossing] + rest, profile):
+            return self._direct_route(beg, end, profile)
+        return self._trace(beg, end, crossing, previous, profile)
 
-    def routes(
-        self, points: Sequence[Point], profile: DrivingProfile
-    ) -> list[list[StreetRoute]]:
+    def routes(self, points: Sequence[Point], profile: DrivingProfile) -> RouteTable:
         """
-        Return the fastest routes between all given points: item [i][j] leads from point
-        i to point j. The results for the last points are kept, as they are needed again
-        for every fleet size that the generator tries.
+        Return the fastest routes between all given points. The results for the last
+        points are kept, as they are needed again for every fleet size that the generator
+        tries.
         """
         key = tuple(points)
         if key != self._routed_points:
@@ -481,7 +510,7 @@ class StreetMap:
             self._routes.clear()
         profile = self.effective_profile(profile)
         if profile not in self._routes:
-            self._routes[profile] = self._find_routes(key, key, profile)
+            self._routes[profile] = self._find_routes(key, profile)
         return self._routes[profile]
 
     def longest_trips_min(
@@ -492,12 +521,11 @@ class StreetMap:
         stop, and from any stop to any of the places.
         """
         cost = self._street_costs(profile)
+        onward, backward = self._links_of(profile)
         away = back = 0
         for place in map(self.locate, places):
-            reached, _ = self._search(self._exits(place, cost), None, cost)
-            left, _ = self._search(
-                self._entries(place, cost), None, cost, backward=True
-            )
+            reached, _ = self._search(self._exits(place, cost), None, onward)
+            left, _ = self._search(self._entries(place, cost), None, backward)
             for i, s in enumerate(self.streets):
                 if not s.road.allows_stops:
                     continue
@@ -524,6 +552,17 @@ class StreetMap:
             ]
         return self._costs[profile]
 
+    def _links_of(self, profile: DrivingProfile) -> tuple[_Links, _Links]:
+        """Links between the crossings in, and against, the direction of travel."""
+        if profile not in self._links:
+            costs = self._street_costs(profile)
+            onward, backward = (
+                [[(j, costs[k], k) for j, k in links] for links in neighbors]
+                for neighbors in (self._next, self._before)
+            )
+            self._links[profile] = onward, backward
+        return self._links[profile]
+
     def _exits(
         self, position: StreetPosition, street_costs: list[int]
     ) -> list[tuple[int, int]]:
@@ -547,35 +586,91 @@ class StreetMap:
         return entries
 
     def _find_routes(
-        self,
-        origins: Sequence[Point],
-        destinations: Sequence[Point],
-        profile: DrivingProfile,
-    ) -> list[list[StreetRoute]]:
-        """Return the fastest route from each origin to each destination."""
+        self, points: Sequence[Point], profile: DrivingProfile
+    ) -> RouteTable:
+        """
+        Find the lengths and times of the fastest routes between all points, and keep
+        only what is needed to trace a route later.
+        """
         street_costs = self._street_costs(profile)
-        ends = [self.locate(d) for d in destinations]
-        entries = [self._entries(end, street_costs) for end in ends]
+        places = [self.locate(point) for point in points]
+        entries = [self._entries(place, street_costs) for place in places]
         targets = {i for entry in entries for i, _ in entry}
-        routes = []
-        for beg in map(self.locate, origins):
-            exits = self._exits(beg, street_costs)
-            cost, previous = self._search(exits, targets, street_costs)
-            lengths: dict[int, dict[tuple[int, float], float]] = {}
-            routes.append(
-                [
-                    self._trace(beg, end, entry, cost, previous, lengths, profile)
-                    for end, entry in zip(ends, entries, strict=True)
-                ]
-            )
-        return routes
+        # the crossing before each place, for both directions of its street
+        before = np.array([[entry[0], entry[-1]] for entry in entries])
+        crossings, rests = before[..., 0], before[..., 1]
+        streets = np.array([place.street for place in places])
+        shares = np.array([place.share for place in places])
+        at_start = np.array([s.start for s in self.streets])[streets]
+        rows = np.arange(len(places))
 
+        roads = {road: i for i, road in enumerate(sorted(self._roads))}
+        minutes_per_m = np.array([sum(t for _, t in profile.pace(*r)) for r in roads])
+        road_of = np.array([roads[self._road(i)] for i in range(len(self.streets))])
+
+        def _meters(street: np.ndarray, share: np.ndarray | float) -> np.ndarray:
+            """Length on each road (column) of a part of each given street (row)."""
+            meters = np.zeros((len(street), len(roads)))
+            meters[np.arange(len(street)), road_of[street]] = (
+                self.lengths[street] * share
+            )
+            return meters
+
+        distances, times = np.zeros((2, len(places), len(places)))
+        # crossing at the end of each route, or -1 if it stays on one street
+        last = np.empty((len(places), len(places)), dtype=np.int32)
+        previous = np.empty((len(places), len(self.crossings)), dtype=np.int32)
+        ends = np.array([(s.start, s.end) for s in self.streets])
+        for row, beg in enumerate(places):
+            cost, way = self._search(
+                self._exits(beg, street_costs), targets, self._links_of(profile)[0]
+            )
+            previous[row] = way
+            costs = np.array(cost)[crossings] + rests
+            choice = np.argmin(costs, axis=1)
+            last[row] = crossings[rows, choice]
+            # sum up the lengths from each crossing back to the first one, by adding
+            # those of twice as many streets in every step
+            nodes = np.arange(len(self.crossings))
+            is_reached = previous[row] >= 0
+            street = np.where(is_reached, previous[row], 0)
+            parent = np.where(is_reached, ends[street].sum(1) - nodes, nodes)
+            meters = _meters(street, is_reached.astype(float))
+            for i, _ in self._exits(beg, street_costs):
+                if not is_reached[i]:
+                    is_start = self.streets[beg.street].start == i
+                    share = beg.share if is_start else 1.0 - beg.share
+                    meters[i, road_of[beg.street]] = self._length[beg.street] * share
+            first = np.where(is_reached, 0.0, 1.0)[:, None] * meters
+            meters -= first
+            while (parent[parent] != parent).any():
+                meters += meters[parent]
+                parent = parent[parent]
+            meters = np.where(is_reached[:, None], meters + first[parent], first)
+            to_end = np.where(at_start == last[row], shares, 1.0 - shares)
+            total = meters[last[row]] + _meters(streets, to_end)
+            distances[row] = total.sum(1)
+            times[row] = total @ minutes_per_m
+            for column in np.flatnonzero(streets == beg.street):
+                end = places[column]
+                if self._is_direct(beg, end, int(costs[column].min()), profile):
+                    route = self._direct_route(beg, end, profile)
+                    last[row, column] = -1
+                    distances[row, column] = route.distance_m
+                    times[row, column] = route.time_min
+
+        def _route(i: int, j: int) -> StreetRoute:
+            if last[i, j] < 0:
+                return self._direct_route(places[i], places[j], profile)
+            return self._trace(
+                places[i], places[j], int(last[i, j]), previous[i], profile
+            )
+
+        return RouteTable(distances, times, _route)
+
+    @staticmethod
     def _search(
-        self,
-        starts: list[tuple[int, int]],
-        targets: set[int] | None,
-        street_costs: list[int],
-        backward: bool = False,
+        starts: list[tuple[int, int]], targets: set[int] | None, links: _Links
     ) -> tuple[list[int], list[int]]:
         """
         Dijkstra's algorithm, until all targets are reached.
@@ -583,18 +678,18 @@ class StreetMap:
         Args:
             starts: Crossings to start from, and the time at which each is reached.
             targets: Crossings to reach. None = all.
-            street_costs: Travel time along each street.
-            backward: Whether to search against the direction of travel, i.e., for the
-                times from everywhere to the starts.
+            links: Links between the crossings, see _links_of. With those against the
+                direction of travel, the result are the times from everywhere to the
+                starts.
 
         Returns:
             list[int]: Time of the fastest route to each crossing; -1 = not visited.
             list[int]: The last street on this route; -1 = started here.
         """
-        neighbors = self._before if backward else self._next
-        cost = [-1] * len(self.crossings)
-        previous = [-1] * len(self.crossings)
-        missing = set(range(len(self.crossings)) if targets is None else targets)
+        cost = [-1] * len(links)
+        previous = [-1] * len(links)
+        best = [math.inf] * len(links)
+        missing = set(range(len(links)) if targets is None else targets)
         queue = [(c, i, -1) for i, c in starts]
         heapq.heapify(queue)
         push, pop = heapq.heappush, heapq.heappop
@@ -605,86 +700,92 @@ class StreetMap:
             cost[i] = c
             previous[i] = street
             missing.discard(i)
-            for j, k in neighbors[i]:
-                if cost[j] < 0:
-                    push(queue, (c + street_costs[k], j, k))
+            for j, time, k in links[i]:
+                if cost[j] < 0 and (arrival := c + time) <= best[j]:
+                    best[j] = arrival
+                    push(queue, (arrival, j, k))
         return cost, previous
+
+    def _is_direct(
+        self,
+        beg: StreetPosition,
+        end: StreetPosition,
+        other_cost: int,
+        profile: DrivingProfile,
+    ) -> bool:
+        """
+        Whether the fastest route stays on one street, given the travel time of the
+        fastest one that leaves it.
+        """
+        if beg.street != end.street:
+            return False
+        ahead = end.share - beg.share
+        direct = round(abs(ahead) * self._street_costs(profile)[beg.street])
+        is_allowed = (
+            not self.streets[beg.street].one_way
+            or ahead * self._length[beg.street] >= -_AT_CROSSING_M
+        )
+        return is_allowed and direct <= other_cost
+
+    def _direct_route(
+        self, beg: StreetPosition, end: StreetPosition, profile: DrivingProfile
+    ) -> StreetRoute:
+        """Return the route between two positions on the same street."""
+        meters = abs(end.share - beg.share) * self._length[beg.street]
+        return StreetRoute(
+            {self._road(beg.street): meters},
+            profile,
+            lambda: _distinct(self._part(beg.street, beg.share, end.share)),
+        )
 
     def _trace(
         self,
         beg: StreetPosition,
         end: StreetPosition,
-        entries: list[tuple[int, int]],
-        cost: list[int],
-        previous: list[int],
-        lengths: dict[int, dict[tuple[int, float], float]],
+        crossing: int,
+        previous: Sequence[int] | np.ndarray,
         profile: DrivingProfile,
     ) -> StreetRoute:
         """
-        Build the route to a position from the result of a search. lengths keeps the
-        length of the way from beg to each crossing for the next routes of this search.
+        Build the route to a position from the result of a search.
+
+        Args:
+            beg: Where the route starts.
+            end: Where the route ends.
+            crossing: The last crossing on the route.
+            previous: The street before each crossing, see _search.
+            profile: How the vehicle drives.
         """
-        crossing, rest = min(entries, key=lambda e: cost[e[0]] + e[1])
-        if beg.street == end.street:
-            s = self.streets[beg.street]
-            ahead = end.share - beg.share
-            direct = round(abs(ahead) * self._street_costs(profile)[beg.street])
-            allowed = (
-                not s.one_way or ahead * self._length[beg.street] >= -_AT_CROSSING_M
-            )
-            if allowed and direct <= cost[crossing] + rest:
-                meters = abs(ahead) * self._length[beg.street]
-                return StreetRoute(
-                    {self._road(beg.street): meters},
-                    profile,
-                    lambda: _distinct(self._part(beg.street, beg.share, end.share)),
-                )
+        way = []  # (crossing, street before it), from the last crossing to the first
+        i = crossing
+        while (street := int(previous[i])) >= 0:
+            way.append((i, street))
+            s = self.streets[street]
+            i = s.start if s.end == i else s.end
+        first = i
 
-        def _way_back(i: int) -> Iterable[tuple[int, int]]:
-            """Yield (crossing, street to it) from a crossing back to the first one."""
-            while (street := previous[i]) >= 0:
-                yield i, street
-                s = self.streets[street]
-                i = s.start if s.end == i else s.end
-            yield i, -1
-
-        def _to_end(street: int, share: float, i: int) -> float:
+        def _to(street: int, share: float, i: int) -> float:
             """Share of a street between a position and one of its crossings."""
             return share if self.streets[street].start == i else 1.0 - share
 
-        # measure the way to the crossing, from the last crossing already measured
-        way = []
-        for i, street in _way_back(crossing):
-            if i in lengths:
-                break
-            way.append((i, street))
-        for i, street in reversed(way):
-            if street < 0:
-                part = beg.street, _to_end(beg.street, beg.share, i)
-                lengths[i] = {}
-            else:
-                s = self.streets[street]
-                part = street, 1.0
-                lengths[i] = dict(lengths[s.start if s.end == i else s.end])
-            road = self._road(part[0])
-            meters = part[1] * self._length[part[0]]
-            lengths[i][road] = lengths[i].get(road, 0.0) + meters
-        length_by_road = dict(lengths[crossing])
-        road = self._road(end.street)
-        meters = _to_end(end.street, end.share, crossing) * self._length[end.street]
-        length_by_road[road] = length_by_road.get(road, 0.0) + meters
+        length_by_road: dict[tuple[int, float], float] = {}
+        for street, share in (
+            (beg.street, _to(beg.street, beg.share, first)),
+            *((street, 1.0) for _, street in reversed(way)),
+            (end.street, _to(end.street, end.share, crossing)),
+        ):
+            road = self._road(street)
+            meters = share * self._length[street]
+            length_by_road[road] = length_by_road.get(road, 0.0) + meters
 
         def _points() -> list[Point]:
-            first = 0.0 if self.streets[end.street].start == crossing else 1.0
-            points = self._part(end.street, end.share, first)
-            for i, street in _way_back(crossing):
-                if street < 0:
-                    last = 0.0 if self.streets[beg.street].start == i else 1.0
-                    points += self._part(beg.street, last, beg.share)
-                else:
-                    line = self.line(street)
-                    points += line[::-1] if self.streets[street].end == i else line
-            return _distinct(points[::-1])
+            at = 0.0 if self.streets[beg.street].start == first else 1.0
+            points = self._part(beg.street, beg.share, at)
+            for i, street in reversed(way):
+                line = self.line(street)
+                points += line if self.streets[street].end == i else line[::-1]
+            at = 0.0 if self.streets[end.street].start == crossing else 1.0
+            return _distinct(points + self._part(end.street, at, end.share))
 
         return StreetRoute(length_by_road, profile, _points)
 

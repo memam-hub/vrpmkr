@@ -77,7 +77,7 @@ _Generated._
 | `solvers/base.py` | The interface of every solution algorithm. | `SolutionAlgorithm` |
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
 | `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
-| `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `LandUse`, `Street`, `Block`, `StreetPosition`, `StreetRoute`, `StreetMap` |
+| `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `LandUse`, `Street`, `Block`, `StreetPosition`, `StreetRoute`, `RouteTable`, `StreetMap` |
 | `towns.py` | Generated towns: street maps that look like a grid city, an old town, or a small town. | `TownGenerationError`, `TownStyle` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
@@ -254,6 +254,10 @@ Built-in agents, _generated_.
 - **Trips belong to agents.** `Network` keeps one table of distances, times, and speeds for
   all agents that drive alike. Always pass the agent name to `dist()`, `time()`, and
   `segments()`: without it, they return nominal trips.
+- **Routes are searched only from the places of an instance.** The routes between all
+  crossings of an old town take about 1 min and 0.9 GB for each way of driving, and an
+  instance with 1,000 stops needs about an eighth of them. Lengths and times are kept as
+  tables, and a route itself is traced when it is needed.
 - **Routes are compared in whole microseconds.** Equally fast routes are then really equal,
   and the order of the streets decides on every operating system.
 - **A map depends only on its style and seed.** `TownStyle.make_map()` has its own random

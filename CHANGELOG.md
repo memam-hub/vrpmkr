@@ -100,6 +100,8 @@ longer load.
 - The legend is next to the map, and font settings of other plots do not change.
 
 ### Fixed
+- Without a street map, no instance could have more than 9 stations or depots. They now
+  move closer together if necessary, so that up to 100 fit.
 - **BREAKING:** A visit is late only if its service *starts* after the time window closes.
   Before, service had to *end* by then.
 - `compatible_station_kinds` was stored but ignored. Saved solutions that visit an
