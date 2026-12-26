@@ -78,9 +78,9 @@ class ProblemContextConfig:
         request_cls: Class of the requests.
         agent_cls: Class that all agents must have.
         start_load: Load when an agent leaves its depot: "empty", "full", or
-            "as_needed", i.e., exactly what its first stop needs delivered. The latter
-            is for stops that both deliver and pick up: an empty agent could not
-            deliver, and a full one could not pick up.
+            "as_needed", i.e., the smallest load that covers every delivery on its
+            route. The latter is for stops that both deliver and pick up: an empty agent
+            could not deliver, and a full one could not pick up.
         end_load: Load when an agent returns, "empty" or "full". It follows from the
             requests, and is not enforced.
         stop_policy: What a freight stop does: "pickup_only", "delivery_only", "mixed"

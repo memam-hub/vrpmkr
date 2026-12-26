@@ -35,6 +35,7 @@ GENERATOR_RELEASES: dict[str, dict[int, str]] = {
         5: "unreleased",
         6: "unreleased",
         7: "unreleased",
+        8: "unreleased",
     },
     "map": {
         1: "unreleased",
