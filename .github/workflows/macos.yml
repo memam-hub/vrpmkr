@@ -1,0 +1,52 @@
+name: macOS
+
+# GitHub often has no free macOS runner and cancels the job after 15 minutes. So these
+# tests do not run for pull requests, but several times a day on main, until they have
+# passed for its newest commit. To test a branch, start this workflow by hand.
+on:
+  schedule:
+    - cron: "23 1,5,9,13 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  needed:
+    name: is a run needed
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.passed.outputs.count == '0' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - name: Count the runs that passed for this commit
+        id: passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api --method GET \
+            "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+            -f check_name="test (macOS)" -f filter=all \
+            --jq '[.check_runs[] | select(.conclusion == "success")] | length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: test (macOS)
+    needs: needed
+    if: needs.needed.outputs.run == 'true'
+    # Recipes have to give the same instances on every operating system.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package (dev extras)
+        run: pip install -e ".[dev]"
+
+      - name: Fast test suite
+        run: pytest -m "not slow"
