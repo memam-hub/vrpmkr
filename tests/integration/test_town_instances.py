@@ -107,7 +107,7 @@ def test_trips_between_two_junctions_use_the_highway() -> None:
     road = RoadClass.HIGHWAY.cycle_phase, WITH_HIGHWAY.highway_limit_km_h
     for origin, destination in ((first, last), (last, first)):
         route = town.route(origin, destination, DrivingProfile(DrivingCycle.wltc()))
-        assert route.length_by_road[road] > 1_000.0
+        assert route.length_by_road[road] > 500.0
 
 
 def _land_uses(instance, location) -> set[LandUse | None]:

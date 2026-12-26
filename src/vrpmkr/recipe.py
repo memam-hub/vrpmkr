@@ -41,6 +41,7 @@ GENERATOR_RELEASES: dict[str, dict[int, str]] = {
         4: "unreleased",
         5: "unreleased",
         6: "unreleased",
+        7: "unreleased",
     },
 }
 

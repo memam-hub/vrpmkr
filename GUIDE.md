@@ -153,6 +153,8 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
   the town, and farmland outside. `StreetMap.blocks()` returns the blocks, and plots show
   them. For your own maps, set `Street.left` and `Street.right`; without them, land use has
   no effect.
+- **Quarters** in the small town are linked by few side streets, as if walls, railways, or
+  fields were between them (`quarter_m`). This makes trips about as long as in real towns.
 - **Collector streets** gather the traffic of side streets and lead to a main road. They
   make up 15% of the length of the streets (`collector_share`). With the same limit, they
   are as slow as side streets. Try `collector_limit_km_h=40.0` for collectors with few

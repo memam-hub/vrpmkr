@@ -28,6 +28,7 @@ _EDGE_M = 45.0  # roads ending this close to the edge leave the map
 _LANES_M = 12.0  # distance of the two sides of a highway from its middle
 _RAMP_ON_HIGHWAY_M = 200.0  # distance of the ramps from the crossing of both roads
 _RAMP_ON_ROAD_M = 120.0
+_OPEN = 0.3  # share of the spare side streets between two quarters that stay
 _COLLECTOR_M = 300.0  # shortest collector street
 
 
@@ -63,6 +64,9 @@ class TownStyle:
             are left out until it is reached.
         dead_end_share: Share of dead ends among crossings and dead ends. Side streets
             are cut until it is reached. Streets that leave the map do not count.
+        quarter_m: Size (m) of the quarters. Between two quarters, most side streets are left
+            out, as if a wall, a railway, or fields were there. All places can still be
+            reached, and main roads still connect the quarters. None = no quarters.
         one_way_share: Share of side streets that are one-way.
         collector_share: Share of collector streets in the length of all streets in towns
             and villages. They gather the traffic of side streets and lead to a main road.
@@ -96,6 +100,7 @@ class TownStyle:
     village_radius_m: float = 550.0
     has_highway: bool = False
     has_lanes: bool = False
+    quarter_m: float | None = None
     collector_share: float = 0.0
     street_limit_km_h: float = 30.0
     collector_limit_km_h: float = 30.0
@@ -113,6 +118,8 @@ class TownStyle:
             "ramp_limit_km_h",
         ):
             Validator.is_positive(name, getattr(self, name))
+        if self.quarter_m is not None and self.quarter_m < 100.0:
+            raise ValueError("quarter_m must be at least 100 m")
         for name in ("four_way_share", "dead_end_share", "one_way_share"):
             Validator.is_between(name, getattr(self, name), 0.0, 1.0)
         Validator.is_between("collector_share", self.collector_share, 0.0, 0.3)
@@ -182,19 +189,20 @@ class TownStyle:
         """A small town with villages and country roads (8 x 8 km)."""
         return cls(
             side_m=8_000.0,
-            street_spacing_m=95.0,
+            street_spacing_m=90.0,
             center_spacing_m=42.0,
-            block_aspect=1.5,
+            block_aspect=1.0,
             main_spacing_m=700.0,
             has_square=True,
             nr_districts=0,
             irregularity=0.4,
-            winding=0.2,
+            winding=0.1,
             four_way_share=0.13,
-            dead_end_share=0.24,
+            dead_end_share=0.28,
+            quarter_m=300.0,
             one_way_share=0.0,
             center_radius_m=700.0,
-            town_radius_m=1_150.0,
+            town_radius_m=1_000.0,
             nr_villages=(2, 4),
         )
 
@@ -213,7 +221,8 @@ class TownStyle:
                 problem = str(excp)
                 continue
             origin = {"style": self.to_dict(), "seed": seed}
-            return StreetMap(crossings, streets, origin=origin)
+            area = 0.0, 0.0, self.side_m, self.side_m
+            return StreetMap(crossings, streets, origin, area)
         raise TownGenerationError(
             f"no valid map found in {_MAX_ATTEMPTS} attempts. Last problem: {problem}"
         )
@@ -481,8 +490,8 @@ class _Town:
 
     def _plan_country_roads(self) -> None:
         """
-        Connect the square with all villages and with the edges of the map, add a ring
-        road in the town, and connect neighboring villages.
+        Connect the square with all villages and with the edges of the map, and connect
+        neighboring villages.
         """
         assert self.style.town_radius_m is not None
 
@@ -493,7 +502,7 @@ class _Town:
         roads: list[tuple[float, Point | None]] = [(_angle(v), v) for v in around]
         if not roads:
             roads.append((self.rng.uniform(-math.pi, math.pi), None))
-        while len(roads) < max(4, len(around) + 2):  # fill the widest gaps
+        while len(roads) < max(3, len(around) + 1):  # fill the widest gaps
             roads.sort(key=lambda road: road[0])
             angles = [angle for angle, _ in roads]
             gaps = [
@@ -512,15 +521,6 @@ class _Town:
             edge = self._edge_point(village or self.center, angle)
             stops = [first, edge] if village is None else [first, village, edge]
             self.lines.append(_Line(-1, _MAIN, self._curve(stops, 0.08)))
-        ring = []
-        for i in range(36):
-            radius = 0.55 * self.style.town_radius_m
-            radius *= 1.0 + 0.08 * math.sin(3 * i * math.pi / 18)
-            angle = i * math.pi / 18
-            x = self.center[0] + radius * math.cos(angle)
-            y = self.center[1] + radius * math.sin(angle)
-            ring.append(_rounded(x, y))
-        self.lines.append(_Line(-1, _MAIN, [*ring, ring[0]]))
         for a, b in zip(around, around[1:] + around[:1], strict=True):
             turn = (_angle(b) - _angle(a)) % (2 * math.pi)
             if a == b or turn > 0.9 * math.pi:
@@ -1050,11 +1050,23 @@ class _Town:
         largest = max(sizes, key=lambda g: (sizes[g], -g))
         edges = {e: p for e, p in edges.items() if groups.of(e[0]) == largest}
 
+        quarters = self._quarters_of(nodes)
+        at_main = {n for e, p in edges.items() if p.kind != _SIDE for n in e}
+
+        def _is_between(ends: tuple[int, int]) -> bool:
+            """Whether a side street connects two quarters."""
+            a, b = ends
+            return bool(quarters[a] != quarters[b]) and not at_main.intersection(ends)
+
         # streets that are not needed to keep all crossings connected; long ones are left
         # out more often, as in real cities, where most streets between crossings are short
-        def _rank(chain: list[tuple[int, int]]) -> tuple[int, float]:
+        def _rank(chain: list[tuple[int, int]]) -> tuple[int, bool, float]:
             length = sum(math.dist(nodes[a], nodes[b]) for a, b in chain)
-            return -min(edges[e].kind for e in chain), length * self.rng.uniform(0.6, 1)
+            return (
+                -min(edges[e].kind for e in chain),
+                _is_between(_ends(chain)),
+                length * self.rng.uniform(0.6, 1),
+            )
 
         chains = sorted(_chains(edges), key=_rank)
         groups = _Groups()
@@ -1064,6 +1076,14 @@ class _Town:
             if not groups.join(*_ends(chain))
             and all(edges[edge].kind == _SIDE for edge in chain)
         ][::-1]
+        inside = []
+        for chain, ends in spare:
+            if _is_between(ends) and self.rng.random() >= _OPEN:
+                for edge in chain:
+                    del edges[edge]
+            else:
+                inside.append((chain, ends))
+        spare = inside
         degree = Counter(node for edge in edges for node in edge)
         # streets that leave the map do not end there
         count = Counter(
@@ -1110,6 +1130,24 @@ class _Town:
                     left.append((chain, (a, b)))
             spare = left
         return kept
+
+    def _quarters_of(self, nodes: list[Point]) -> np.ndarray:
+        """Return the number of the quarter of each node, the one with the closest center."""
+        size = self.style.quarter_m
+        found = np.zeros(len(nodes), dtype=int)
+        if size is None:
+            return found
+        centers: list[Point] = []
+        for _ in range(round(20 * (self.side / size) ** 2)):
+            spot = self.rng.uniform(0.0, self.side), self.rng.uniform(0.0, self.side)
+            if all(math.dist(spot, center) > 0.8 * size for center in centers):
+                centers.append(spot)
+        away = np.full(len(nodes), math.inf)
+        for k, center in enumerate(centers):
+            gaps = np.hypot(*(np.array(nodes) - center).T)
+            found[gaps < away] = k
+            away = np.minimum(away, gaps)
+        return found
 
     def _add_dead_end(
         self,
@@ -1406,7 +1444,7 @@ class _Town:
         for point, i in self._meetings(middle, lines):
             if len(junctions) == 2 or not self._is_apart(point, junctions):
                 continue
-            plans = [_plan_ramps(side, lines[i], lines) for side in sides]
+            plans = [_plan_ramps(point, side, lines[i], lines) for side in sides]
             if any(plan is None for plan in plans):
                 continue
             junctions.append(point)
@@ -1463,7 +1501,7 @@ class _Town:
         buildings and parks everywhere, and farmland outside.
         """
         style, rng = self.style, self.rng
-        blocks = find_blocks(crossings, streets)
+        blocks = find_blocks(crossings, streets, (0.0, 0.0, self.side, self.side))
         middles = [_middle(block.outline) for block in blocks]
         is_main = [
             any(streets[i].road == RoadClass.ARTERIAL for i, _ in block.sides)
@@ -1561,13 +1599,14 @@ def _cut(
 
 
 def _plan_ramps(
-    side: list[Point], road: list[Point], lines: list[list[Point]]
+    junction: Point, side: list[Point], road: list[Point], lines: list[list[Point]]
 ) -> tuple[float, float, float] | None:
     """
     Plan the two ramps between one side of a highway and a road that it crosses. Both are
     to the right of the highway.
 
     Args:
+        junction: Where both roads cross. They can cross again somewhere else.
         side: The side of the highway, in the direction of travel.
         road: The road.
         lines: All roads, which the ramps must not cross.
@@ -1577,22 +1616,24 @@ def _plan_ramps(
         both meet the road, as distances from the start of each line. None if there is no
         space.
     """
-    along_side = 0.0
+    # distance to the junction, positions along both lines, directions of both lines
+    met: list[tuple[float, float, float, Point, Point]] = []
+    before_side = 0.0
     for a, b in itertools.pairwise(side):
-        along_road = 0.0
+        before_road = 0.0
         for c, d in itertools.pairwise(road):
             if (point := _intersection(a, b, c, d)) is not None:
-                along_side += math.dist(a, point)
-                along_road += math.dist(c, point)
-                break
-            along_road += math.dist(c, d)
-        else:
-            along_side += math.dist(a, b)
-            continue
-        break
-    else:
+                along = (
+                    before_side + math.dist(a, point),
+                    before_road + math.dist(c, point),
+                )
+                away = math.dist(junction, point)
+                met.append((away, *along, _heading(a, b), _heading(c, d)))
+            before_road += math.dist(c, d)
+        before_side += math.dist(a, b)
+    if not met:
         return None
-    (ux, uy), (vx, vy) = _heading(a, b), _heading(c, d)
+    _, along_side, along_road, (ux, uy), (vx, vy) = min(met)
     leads_right = uy * vx - ux * vy > 0.0
     room = _length(road) - along_road if leads_right else along_road
     if room > _RAMP_ON_ROAD_M + 2 * _MERGE_M:
