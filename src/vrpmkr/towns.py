@@ -50,8 +50,11 @@ class TownStyle:
         block_aspect: Length of a block relative to its width. The distances above are the
             width.
         main_spacing_m: Distance between main roads.
-        has_square: Whether main roads and side streets surround a central square in
-            rings. Otherwise, they form a grid.
+        has_square: Whether the town has a central square. Otherwise, all streets form a
+            grid.
+        ring_reach_m: How far from the square (m) the streets run in rings around it.
+        around_share: Chance that the main roads pass around the center instead of leading
+            to its square. Only for towns with a town_radius_m.
         nr_districts: Number of districts whose streets have their own direction.
         irregularity: How much the direction of the streets varies (rad).
         winding: How much side streets bend between two crossings: standard deviation of
@@ -100,6 +103,8 @@ class TownStyle:
     dead_end_share: float
     one_way_share: float
     center_radius_m: float
+    ring_reach_m: float = 1_000.0
+    around_share: float = 0.0
     town_radius_m: float | None = None
     nr_villages: tuple[int, int] = (0, 0)
     village_radius_m: float = 550.0
@@ -120,6 +125,7 @@ class TownStyle:
         for name in (
             *("side_m", "street_spacing_m", "center_spacing_m", "main_spacing_m"),
             *("village_radius_m", "center_radius_m", "street_limit_km_h"),
+            "ring_reach_m",
             "collector_limit_km_h",
             *("main_limit_km_h", "country_limit_km_h", "highway_limit_km_h"),
             "ramp_limit_km_h",
@@ -129,7 +135,7 @@ class TownStyle:
             raise ValueError("quarter_m must be at least 100 m")
         for name in (
             *("four_way_share", "dead_end_share", "one_way_share"),
-            *("one_way_main_share", "one_way_collector_share"),
+            *("one_way_main_share", "one_way_collector_share", "around_share"),
         ):
             Validator.is_between(name, getattr(self, name), 0.0, 1.0)
         Validator.is_between("collector_share", self.collector_share, 0.0, 0.3)
@@ -183,8 +189,8 @@ class TownStyle:
             block_aspect=1.4,
             main_spacing_m=750.0,
             has_square=True,
-            nr_districts=7,
-            irregularity=0.5,
+            nr_districts=14,
+            irregularity=0.7,
             winding=0.2,
             four_way_share=0.265,
             dead_end_share=0.075,
@@ -193,6 +199,7 @@ class TownStyle:
             one_way_main_share=0.33,
             one_way_collector_share=0.32,
             center_radius_m=1_800.0,
+            ring_reach_m=600.0,
             has_lanes=True,
         )
 
@@ -207,13 +214,15 @@ class TownStyle:
             main_spacing_m=700.0,
             has_square=True,
             nr_districts=0,
-            irregularity=0.4,
+            irregularity=1.0,
             winding=0.1,
             four_way_share=0.13,
             dead_end_share=0.28,
             quarter_m=300.0,
             one_way_share=0.0,
             center_radius_m=700.0,
+            ring_reach_m=200.0,
+            around_share=0.5,
             town_radius_m=1_000.0,
             nr_villages=(2, 4),
         )
@@ -305,6 +314,9 @@ class _Town:
         self.x, self.y = np.meshgrid(axis, axis, indexing="ij")
         self.lines: list[_Line] = []
         self.center = self._near_center()
+        self.passes_around = (
+            style.town_radius_m is not None and self.rng.random() < style.around_share
+        )
         self.villages: list[Point] = []
         self.built_up: np.ndarray | None = None
         self.highway: list[Point] = []  # its middle
@@ -370,12 +382,15 @@ class _Town:
 
         distance = self._distance_to(self.center)
         if style.has_square:
-            reach = 0.3 * self.side if style.town_radius_m is None else self.side
             dx, dy = self.x - self.center[0], self.y - self.center[1]
             square = dx * dx + dy * dy + 1.0
-            part = 2.0 * np.exp(-((distance / reach) ** 2))
+            part = 2.0 * np.exp(-((distance / style.ring_reach_m) ** 2))
             cos = cos + part * (dy * dy - dx * dx) / square
             sin = sin - part * 2.0 * dx * dy / square
+            if style.nr_districts == 0:  # the streets further away
+                angle = rng.uniform(0.0, math.pi)
+                cos = cos + 0.3 * math.cos(2 * angle)
+                sin = sin + 0.3 * math.sin(2 * angle)
         else:
             cos = cos + 1.0
         for _ in range(style.nr_districts):
@@ -385,7 +400,10 @@ class _Town:
                     break
             _add_grid(
                 spot,
-                rng.uniform(0.2, 1.37),
+                # in a grid city, different from the main grid
+                rng.uniform(0.0, math.pi)
+                if style.has_square
+                else rng.uniform(0.2, 1.37),
                 (0.22 if style.has_square else 0.16) * self.side,
                 1.0 if style.has_square else 2.0,
             )
@@ -411,7 +429,7 @@ class _Town:
     # --- planned roads ---------------------------------------------------------------
 
     def _plan_square(self) -> None:
-        """Surround the central square with main roads."""
+        """Surround the central square with streets, or main roads that lead to it."""
         turn = self.rng.uniform(0.0, math.pi / 2)
         self.corners = [
             _rounded(
@@ -420,7 +438,8 @@ class _Town:
             )
             for i in range(4)
         ]
-        self.lines.append(_Line(-1, _MAIN, [*self.corners, self.corners[0]]))
+        kind = _SIDE if self.passes_around else _MAIN
+        self.lines.append(_Line(-1, kind, [*self.corners, self.corners[0]]))
 
     def _place_villages(self) -> None:
         """
@@ -502,7 +521,7 @@ class _Town:
 
     def _plan_country_roads(self) -> None:
         """
-        Connect the square with all villages and with the edges of the map, and connect
+        Connect the town with all villages and with the edges of the map, and connect
         neighboring villages.
         """
         assert self.style.town_radius_m is not None
@@ -524,12 +543,8 @@ class _Town:
             gap, start = max(gaps)
             angle = start + gap * self.rng.uniform(0.4, 0.6)
             roads.append((math.remainder(angle, 2 * math.pi), None))
-        for angle, village in roads:
-            # from inside the square, to be sure to meet its edge
-            first = _rounded(
-                self.center[0] + 45.0 * math.cos(angle),
-                self.center[1] + 45.0 * math.sin(angle),
-            )
+        starts = self._plan_town_roads([angle for angle, _ in roads])
+        for (angle, village), first in zip(roads, starts, strict=True):
             edge = self._edge_point(village or self.center, angle)
             stops = [first, edge] if village is None else [first, village, edge]
             self.lines.append(_Line(-1, _MAIN, self._curve(stops, 0.08)))
@@ -552,6 +567,62 @@ class _Town:
                 )
             if all(map(self._contains, road)):
                 self.lines.append(_Line(-1, _MAIN, road))
+
+    def _plan_town_roads(self, angles: list[float]) -> list[Point]:
+        """
+        Plan the main roads inside the town. Returns where the country roads start that
+        leave the town at the given angles (rad).
+        """
+        rng = self.rng
+        assert self.style.town_radius_m is not None
+
+        def _spot(angle: float, away: float) -> Point:
+            return _rounded(
+                self.center[0] + away * math.cos(angle),
+                self.center[1] + away * math.sin(angle),
+            )
+
+        def _apart(a: float, b: float) -> float:
+            return abs(math.remainder(a - b, 2 * math.pi))
+
+        if self.passes_around:
+            # a few roads around the center, which rarely follow a circle in real towns
+            nr_corners = rng.randint(4, 5)
+            turn = rng.uniform(0.0, 2 * math.pi)
+            around = [
+                turn + (i + rng.uniform(-0.2, 0.2)) * 2 * math.pi / nr_corners
+                for i in range(nr_corners)
+            ]
+            corners = [
+                _spot(angle, rng.uniform(0.4, 0.6) * self.style.town_radius_m)
+                for angle in around
+            ]
+            for a, b in itertools.pairwise([*corners, corners[0]]):
+                self.lines.append(_Line(-1, _MAIN, self._curve([a, b], 0.05)))
+            return [
+                corners[min(range(nr_corners), key=lambda i: _apart(around[i], angle))]
+                for angle in angles
+            ]
+        # two roads that leave in opposite directions meet at the square, all others
+        # join one of them before
+        through = max(
+            itertools.combinations(range(len(angles)), 2),
+            key=lambda pair: _apart(angles[pair[0]], angles[pair[1]]),
+        )
+        gates = {}
+        for k in through:
+            gates[k] = _spot(
+                angles[k] + rng.choice((-1.0, 1.0)) * rng.uniform(0.3, 0.7),
+                rng.uniform(0.35, 0.6) * self.style.town_radius_m,
+            )
+            # from inside the square, to be sure to meet its edge
+            ux, uy = _heading(self.center, gates[k])
+            first = _spot(math.atan2(uy, ux), 45.0)
+            self.lines.append(_Line(-1, _MAIN, self._curve([first, gates[k]], 0.08)))
+        return [
+            gates[min(through, key=lambda i: _apart(angles[i], angle))]
+            for angle in angles
+        ]
 
     def _plan_highway(self) -> None:
         """Find a way for a highway past the town that crosses two country roads."""
@@ -807,7 +878,10 @@ class _Town:
         return x, y
 
     def _finish_main_roads(self) -> None:
-        """Continue every traced main road until it meets another one or the edge."""
+        """
+        Continue every traced main road until it meets another one or the edge, unless it
+        would run next to another one in the same direction.
+        """
         owner = np.full((self.n, self.n), -1)
 
         def _mark(k: int, points: list[Point]) -> None:
@@ -824,11 +898,20 @@ class _Town:
             if line.family < 0 or line.points[0] == line.points[-1]:
                 continue
             points = line.points
+            beside = np.array(
+                [
+                    point
+                    for i, other in enumerate(self.lines)
+                    if i != k and other.family == line.family
+                    for point in other.points
+                ]
+            ).reshape(-1, 2)
             for _ in range(2):
                 points = points[::-1]
                 if self._at_edge(points[-1]):
                     continue
                 tail: list[Point] = []
+                nr_close = 0  # steps next to another road
                 last: Point | None = _heading(points[-2], points[-1])
                 point = points[-1]
                 while len(tail) * _STEP_M < 1.5 * self.style.main_spacing_m:
@@ -844,13 +927,20 @@ class _Town:
                     tail.append(point)
                     i, j = self._index(point)
                     near = owner[max(0, i - 1) : i + 2, max(0, j - 1) : j + 2]
-                    if ((near >= 0) & (near != k)).any():
-                        # a bit further, to be sure to cross it
-                        beyond = _rounded(
-                            point[0] + last[0] * 30.0, point[1] + last[1] * 30.0
-                        )
-                        points = [*points, *tail, beyond]
+                    met = near[(near >= 0) & (near != k)]
+                    if met.size:
+                        ahead = point[0] + last[0] * 60.0, point[1] + last[1] * 60.0
+                        roads = [
+                            self.lines[i].points for i in sorted(set(met.tolist()))
+                        ]
+                        way = _until([points[-1], *tail, _rounded(*ahead)], roads)
+                        points = [*points, *way[1:]]
                         break
+                    gaps = np.hypot(*(beside - point).T)
+                    if gaps.size and gaps.min() < 0.4 * self.style.main_spacing_m:
+                        nr_close += 1
+                        if nr_close * _STEP_M > 0.4 * self.style.main_spacing_m:
+                            break
             self.lines[k] = line._replace(points=points)
             _mark(k, points)
 
@@ -919,6 +1009,11 @@ class _Town:
             for seed in seeds:
                 points = self._trace(seed, 1, _MAIN, blocked, 0.3 * spacing)
                 self.lines.append(_Line(1, _MAIN, points))
+                # they come close to each other only near the square
+                for point in points:
+                    if math.dist(point, self.center) > style.main_spacing_m:
+                        near = self._distance_to(point) < 0.5 * style.main_spacing_m
+                        blocked = blocked | near
             seeds = []
         self._trace_streets(_MAIN, spacing, seeds)
         self._finish_main_roads()
@@ -1187,6 +1282,8 @@ class _Town:
             kept[edge] = edges[edge]
             rest -= length
             here = there
+            if rest < 1.0:  # no tiny piece after the bend
+                return
 
     def _without_loose_main_roads(self, nodes: list[Point], edges: _Edges) -> _Edges:
         """
@@ -1617,17 +1714,28 @@ class _Town:
                 use = LandUse.MIXED
             uses.append(use)
 
+        reach = 0.3 * (style.town_radius_m or self.side / 2)
+        is_central = [
+            min(math.dist(point, self.center) for point in block.outline) < reach
+            for block in blocks
+        ]
         for use, places in (
             (LandUse.OPEN_SPACE, self.parks),
             (LandUse.INDUSTRIAL, self.industry),
         ):
             for spot, radius in places:
                 for k, middle in enumerate(middles):
+                    if use == LandUse.INDUSTRIAL and is_central[k]:
+                        continue
                     if built_up[k] and math.dist(middle, spot) < radius:
                         uses[k] = use
-        at_main_road = [k for k in range(len(blocks)) if is_main[k] and built_up[k]]
+        at_main_road = [
+            k
+            for k in range(len(blocks))
+            if is_main[k] and built_up[k] and not is_central[k]
+        ]
         if not at_main_road:
-            raise TownGenerationError("no blocks at a main road")
+            raise TownGenerationError("no blocks for industry at a main road")
         for spot, _ in self.industry:  # its plots can be larger than the radius
             nearest = min(at_main_road, key=lambda k: math.dist(middles[k], spot))
             uses[nearest] = LandUse.INDUSTRIAL
@@ -1906,6 +2014,28 @@ def _intersection(a: Point, b: Point, c: Point, d: Point) -> Point | None:
     if not (0.0 <= t <= 1.0 and 0.0 <= u <= 1.0):
         return None
     return _rounded(a[0] + t * rx, a[1] + t * ry)
+
+
+def _until(line: list[Point], roads: list[list[Point]]) -> list[Point]:
+    """
+    Return the first part of a line, up to the first road that it crosses. If it crosses
+    none, its last point is replaced by the closest point of a road.
+    """
+    for k, (a, b) in enumerate(itertools.pairwise(line)):
+        hits = [
+            hit
+            for road in roads
+            for c, d in itertools.pairwise(road)
+            if (hit := _intersection(a, b, c, d)) is not None
+        ]
+        if hits:
+            return [*line[: k + 1], min(hits, key=lambda hit: math.dist(a, hit))]
+    before = line[-2]
+    closest = min(
+        (point for road in roads for point in road),
+        key=lambda point: math.dist(before, point),
+    )
+    return [*line[:-1], closest]
 
 
 def _is_near(

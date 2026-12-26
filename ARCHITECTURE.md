@@ -273,6 +273,13 @@ Built-in agents, _generated_.
   directions, and no other setting makes trips in small towns as long as in reality. So
   most streets between quarters are left out before the shares of dead ends and four-way
   crossings are set.
+- **Rings stay close to the square.** In real towns, few streets follow rings around the
+  center. So the circular part of the field ends early (`TownStyle.ring_reach_m`), and
+  districts with their own direction cover the rest of an old town.
+- **Small towns have two kinds of centers.** In some real towns, the main roads lead to the
+  central square, and in others they pass around the old center. `TownStyle.around_share`
+  sets how often each occurs. It matters for routes, as it decides which vehicles cross
+  the center.
 - **A generated map states its area.** The outermost crossings are not enough: a small town
   can have no road that leaves on one side.
 - **One-way main roads need a way back.** Main roads and collectors become one-way in parts

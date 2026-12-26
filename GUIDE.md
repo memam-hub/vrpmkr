@@ -153,6 +153,9 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
   the town, and farmland outside. `StreetMap.blocks()` returns the blocks, and plots show
   them. For your own maps, set `Street.left` and `Street.right`; without them, land use has
   no effect.
+- **Center.** The streets of the old town and the small town run in rings only near the
+  central square (`ring_reach_m`). In half of the small towns, the main roads pass around
+  the center, and in the others they lead to the square (`around_share`).
 - **Quarters** in the small town are linked by few side streets, as if walls, railways, or
   fields were between them (`quarter_m`). This makes trips about as long as in real towns.
 - **Collector streets** gather the traffic of side streets and lead to a main road. They
