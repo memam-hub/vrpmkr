@@ -327,7 +327,7 @@ Built-in agents, _generated_.
   divided. The scripts for real places count both sides of a divided road once.
 - **Speeding up is not counted.** Energy use depends on the speeds of the driving cycle,
   but not on accelerating and braking, so it is too low in city traffic.
-- **The built-in heuristic is far from optimal.** It serves requests in the order in which
+- **The built-in heuristic aims at feasibility, not at short routes.** It serves requests in the order in which
   they open. Its routes were about twice to three times as long as those of PyVRP on the same
   freight instances, with nearly the same number of vehicles (see the benchmarks in the
   guide).
