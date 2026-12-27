@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "vrpmkr"
 version = "0.3.0"
-description = "Generator of test instances for a wide family of vehicle routing problems (VRP) and dial-a-ride problems (DARP)"
+description = "Benchmarking tools for a wide family of vehicle routing problems (VRP) and dial-a-ride problems (DARP)"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [
