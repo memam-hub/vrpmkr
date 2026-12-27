@@ -20,7 +20,7 @@ Example:
     instance.scenario.plot_network()
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 # --- core: requests, agents, energy/load models, charging stations, depots -------
 from .core import (
