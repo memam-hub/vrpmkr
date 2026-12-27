@@ -98,8 +98,8 @@ class InstanceMaker:
     constructive heuristic solution for each) from an explicit random seed.
     """
 
-    GRID_MIN = 10_000
-    GRID_MAX = 20_000
+    GRID_MIN = 0
+    GRID_MAX = 10_000
     BLOCK_SIZE = 1_000
     NR_BLOCKS = 10
     # Requests on a map without streets are at least this far apart, up to 25 locations.
