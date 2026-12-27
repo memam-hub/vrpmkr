@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 Almost every seed gives a different instance than in 0.3.0, and older instance files no
 longer load.
 
