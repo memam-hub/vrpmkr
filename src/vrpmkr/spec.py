@@ -49,6 +49,17 @@ class ScenarioTiming(StrEnum):
     LOOSE = "L"
 
 
+class ClusteredEnds(StrEnum):
+    """
+    Which ends of the rides are in the clusters of a clustered or mixed scenario. The
+    other ends are at a random distance and direction, or, on a street map, where the
+    demand is.
+    """
+
+    PICKUPS = "pickups"
+    DELIVERIES = "deliveries"
+
+
 class ProblemContext(StrEnum):
     """
     Kind of problem. Each one fixes the class of the requests and agents, and the load
@@ -78,13 +89,14 @@ class ProblemContextConfig:
         request_cls: Class of the requests.
         agent_cls: Class that all agents must have.
         start_load: Load when an agent leaves its depot: "empty", "full", or
-            "as_needed", i.e., exactly what its first stop needs delivered. The latter
-            is for stops that both deliver and pick up: an empty agent could not
-            deliver, and a full one could not pick up.
+            "as_needed", i.e., the smallest load that covers every delivery on its
+            route. The latter is for stops that both deliver and pick up: an empty agent
+            could not deliver, and a full one could not pick up.
         end_load: Load when an agent returns, "empty" or "full". It follows from the
             requests, and is not enforced.
         stop_policy: What a freight stop does: "pickup_only", "delivery_only", "mixed"
             (both), or "any". "na" for passengers.
+        name_prefix: Start of the names of generated scenarios and their files.
     """
 
     request_cls: type[PassengerRequest | FreightRequest]
@@ -92,23 +104,24 @@ class ProblemContextConfig:
     start_load: str
     end_load: str
     stop_policy: str
+    name_prefix: str
 
 
 PROBLEM_CONTEXT_CONFIG: dict[ProblemContext, ProblemContextConfig] = {
     ProblemContext.DARP: ProblemContextConfig(
-        PassengerRequest, PassengerAgent, "empty", "empty", "na"
+        PassengerRequest, PassengerAgent, "empty", "empty", "na", "RRP"
     ),
     ProblemContext.VRPPD: ProblemContextConfig(
-        FreightRequest, FreightAgent, "as_needed", "empty", "any"
+        FreightRequest, FreightAgent, "as_needed", "empty", "any", "FRP-X"
     ),
     ProblemContext.VRPB: ProblemContextConfig(
-        FreightRequest, FreightAgent, "empty", "full", "pickup_only"
+        FreightRequest, FreightAgent, "empty", "full", "pickup_only", "FRP-P"
     ),
     ProblemContext.VRPL: ProblemContextConfig(
-        FreightRequest, FreightAgent, "full", "empty", "delivery_only"
+        FreightRequest, FreightAgent, "full", "empty", "delivery_only", "FRP-D"
     ),
     ProblemContext.VRPMDP: ProblemContextConfig(
-        FreightRequest, FreightAgent, "as_needed", "empty", "mixed"
+        FreightRequest, FreightAgent, "as_needed", "empty", "mixed", "FRP-DP"
     ),
 }
 
@@ -188,6 +201,7 @@ class ScenarioSpec:
         seed: Random seed.
         label: Name of an imported scenario. None for generated ones, whose name is made
             from their settings.
+        index_digits: Smallest number of digits of the index in the name.
     """
 
     size: ScenarioSize
@@ -198,6 +212,7 @@ class ScenarioSpec:
     seed: int | None = None
     context: ProblemContext = ProblemContext.DARP
     label: str | None = None
+    index_digits: int = 2
 
     def __post_init__(self) -> None:
         settings = (self.type, self.arrival, self.timing)
@@ -222,16 +237,18 @@ class ScenarioSpec:
             seed=_get("seed", int),
             context=ProblemContext(data["context"]),
             label=_get("label", str),
+            index_digits=_get("index_digits", int) or 2,
         )
 
     @property
     def name(self) -> str:
+        """The label, or prefix, size, index, and the letters of the settings."""
         if self.label is not None:
             return self.label
-        return (
-            f"EMG_{self.context}_{self.size}_{self.index:03d}_{self.type}_"
-            f"{self.arrival}_{self.timing}"
-        )
+        prefix = PROBLEM_CONTEXT_CONFIG[self.context].name_prefix
+        index = str(self.index).zfill(self.index_digits)
+        settings = f"{self.type}{self.arrival}{self.timing}"
+        return f"{prefix}_{self.size}_{index}_{settings}"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self) | {"name": self.name}

@@ -349,22 +349,34 @@ class _RouteBuilder:
                 return f
         return None
 
-    def _load_if_unused(self, a_name: str, r_name: str) -> None:
+    def _raise_start_load(self, a_name: str, r_name: str) -> bool:
         """
-        If an agent is still unused and the problem context has an "as_needed" start
-        load (see ProblemContextConfig), load it with exactly what the given freight
-        stop needs delivered. The caller propagates the route.
+        Let an agent leave its depot with what it lacks for a freight stop at the end of
+        its route, see _missing_load. The caller propagates the route.
 
         Args:
             a_name: Agent name.
             r_name: Freight stop about to be served.
+
+        Returns:
+            bool: True if the start load changed.
         """
-        journey = self.agent_journeys[a_name]
+        missing = self._missing_load(a_name, r_name)
+        start = self.agent_journeys[a_name].node(0)
+        start.load_arr = start.load_dep = start.load_dep + missing
+        return missing > 0.0
+
+    def _missing_load(self, a_name: str, r_name: str) -> float:
+        """
+        Load that an agent has to add at its depot to serve a request at the end of its
+        route. Always 0 unless the problem context has start_load="as_needed".
+        """
+        request = self.scenario.requests[r_name]
         policy = PROBLEM_CONTEXT_CONFIG[self.scenario.spec.context].start_load
-        if not journey.is_unused or policy != "as_needed":
-            return
-        start = journey.node(0)
-        start.load_arr = start.load_dep = self._effective_load_beg(a_name, r_name)
+        if policy != "as_needed" or isinstance(request, PassengerRequest):
+            return 0.0
+        on_board = self.agent_journeys[a_name].node(-2).load_dep
+        return max(0.0, request.load_delivery - on_board)
 
     def _station_visit(self, s_name: str) -> StationSolutionNode:
         """Visit to a station copy, with a full recharge."""
@@ -403,7 +415,7 @@ class _RouteBuilder:
         network = self.scenario.network
         snapshot = journey.nodes
         was_unused = journey.is_unused
-        self._load_if_unused(a_name, r_name)
+        is_new_load = self._raise_start_load(a_name, r_name)
         if station_before is not None:
             journey._insert_station(self._station_visit(station_before), -1)
         if isinstance(journey, PassengerJourney):
@@ -439,9 +451,13 @@ class _RouteBuilder:
             raise JourneyFeasibilityError(f"{a_name} cannot serve {r_name}")
         if station_after is not None:
             journey._insert_station(self._station_visit(station_after), -1)
-        # each insertion only checks the nodes from its position on, and the start load
-        # of an unused agent can have changed
-        if was_unused or station_before is not None or station_after is not None:
+        # each insertion only checks the nodes from its position on
+        if (
+            was_unused
+            or is_new_load
+            or station_before is not None
+            or station_after is not None
+        ):
             journey._full_update(1)
         if was_unused:
             journey._depart_just_in_time()
@@ -696,20 +712,11 @@ class _RouteBuilder:
 
     def _effective_load_beg(self, a_name: str, r_name: str) -> float:
         """
-        Return the load that an agent would carry before visiting r_name. It is the
-        current load, except for unused agents in a context with start_load="as_needed":
-        they leave the depot with exactly what r_name needs delivered.
+        Load of an agent before it serves a request at the end of its route, including
+        what it would add at its depot for it.
         """
-        journey = self.agent_journeys[a_name]
-        last = journey.node(-2)
-        if not journey.is_unused:
-            return last.load_dep
-        policy = PROBLEM_CONTEXT_CONFIG[self.scenario.spec.context].start_load
-        if policy != "as_needed":
-            return last.load_dep
-        request = self.scenario.freight_request(r_name)
-        agent = self.scenario.agents[a_name]
-        return min(request.load_delivery, agent.max_load)
+        on_board = self.agent_journeys[a_name].node(-2).load_dep
+        return on_board + self._missing_load(a_name, r_name)
 
     def build(self) -> ProblemSolution:
         """Build the routes; see ConstructiveHeuristic.solve for the method."""

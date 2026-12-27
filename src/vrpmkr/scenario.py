@@ -537,8 +537,13 @@ class ProblemScenario:
         )
         return scenario
 
-    def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-serializable scenario representation without inferred data."""
+    def to_dict(self, include_streets: bool = True) -> dict[str, Any]:
+        """
+        Return a JSON-serializable scenario representation without inferred data.
+
+        Args:
+            include_streets: Whether to include the street map, if there is one.
+        """
         return {
             "name": self.spec.name,
             "generation_data": self.generation_data,
@@ -549,7 +554,7 @@ class ProblemScenario:
             "charging_stations": {k: v.to_dict() for k, v in self.stations.items()},
             "depots": {k: v.to_dict() for k, v in self.depots.items()},
             "nr_duplicates_per_cs": self.nr_duplicates,
-            "network": self.network.to_dict(),
+            "network": self.network.to_dict(include_streets),
         }
 
     def to_learning_features(self) -> dict[str, Any]:

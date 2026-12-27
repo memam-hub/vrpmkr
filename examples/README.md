@@ -18,6 +18,7 @@ plot in a window, pass `show=True` to its `plot_*` call.
 | [`03_vrpl_linehaul.py`](03_vrpl_linehaul.py) | Freight deliveries |
 | [`04_vrpmdp_mixed_stops.py`](04_vrpmdp_mixed_stops.py) | Stops that both deliver and pick up |
 | [`05_vrppd_general_freight.py`](05_vrppd_general_freight.py) | Any mix of deliveries and pickups |
+| [`17_basic_problems.py`](17_basic_problems.py) | Basic problems, without energy, streets, or time windows |
 | **Vehicles and streets** | |
 | [`06_custom_fleet_and_depots.py`](06_custom_fleet_and_depots.py) | Different vehicles, depots, and kinds of charging stations |
 | [`07_driving_cycles.py`](07_driving_cycles.py) | Driving cycles, top speeds, and traffic |

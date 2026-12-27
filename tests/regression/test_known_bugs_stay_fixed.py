@@ -68,6 +68,31 @@ def test_freight_agent_starts_as_needed_not_empty(context, size) -> None:
     instance.solution.validate_solution_feasibility()
 
 
+@pytest.mark.parametrize("max_load", [100.0, 90.0])
+def test_agent_takes_the_goods_for_later_stops_along(max_load) -> None:
+    """
+    With only the goods for its first stop, an agent cannot serve a second stop that
+    needs more, and almost every stop needs its own agent.
+    """
+    stops = [
+        FreightRequest(
+            location=(1000.0 * i, 0.0),
+            node_idx=0,
+            load_pickup=10.0,
+            load_delivery=load,
+            tw_early=60.0 * i,
+        )
+        for i, load in enumerate((20.0, 50.0, 30.0), start=1)
+    ]
+    agent = FreightAgent(**ORIGIN, load_model_in=LoadCapacityModel(0.0, max_load))
+    scenario = make_scenario(ProblemContext.VRPMDP, [agent], stops)
+    solution = ConstructiveHeuristic().solve(scenario)
+    solution.validate_solution_feasibility()
+    assert (
+        solution.agent_journeys["agent_1"].node(0).load_dep == 80.0
+    )  # 20 + 50 + 30, minus the two pickups
+
+
 def test_freight_stop_cannot_deliver_more_than_currently_carried() -> None:
     """
     Delivering 50 kg and picking up 50 kg does not change the load, but an empty agent

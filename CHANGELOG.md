@@ -32,10 +32,16 @@ longer load.
 - `ScenarioLimits.allows_charging_with_passengers`: by default, no station is visited with
   passengers on board.
 - The time windows of the pickup and delivery of a `PassengerRequest` may overlap.
+- `clustered_ends`: whether the pickups or the deliveries of clustered rides are in the
+  clusters. Suites have both equally often.
 - `BaseAgent.max_cost`: optional limit on the cost of an agent.
 - `BaseAgent.can_use_station()`.
+- Problems without energy: `EnergyConsumptionModel.none()` for the agents, and
+  `station_pool=[]` for instances without stations.
 
 **Files**
+- `ProblemInstance.to_json(path, map_file=...)` saves the street map to a file of its own,
+  and `StreetMap.to_json()` and `from_json()` save and load a map.
 - `load_evrptw()` and `save_evrptw()` for files in the format of Schneider et al. (2014),
   with `LinearFreightAgent`, `DepotNode.closing_time`, and `ScenarioSpec.label`.
 - `ProblemInstance.recipe()` and `InstanceMaker.from_recipe()`: a small file from which the
@@ -69,8 +75,9 @@ longer load.
 - **BREAKING:** Removed `ScenarioStress` and every `stress` argument. All instances are
   generated the way `NORMAL` ones were, and names no longer end in `_N` or `_S`.
   `generate_suite()` covers 12 combinations per size.
-- Sizes XS to M, and L in DARP, allow larger fleets (`max_agents`), so that fewer attempts
-  fail.
+- **BREAKING:** New sizes: from 5 requests (XS) to 400 rides or 600-1,000 freight stops
+  (XXL). L has up to 100 requests and 20 stations. Every size has at least one station, and
+  allows fleets that are large enough for the first attempt.
 - With an `agent_pool`, the time windows suit its slowest agent.
 - Without a street map, more than 25 locations are less than 500 m apart, so that clusters
   stay visible and all of them fit.
@@ -83,6 +90,9 @@ longer load.
   delay or waiting, never deliver a passenger, or visit a station copy twice.
 - The built-in heuristic tries every reachable station before a request, and also charges
   after it. It solves all 92 instances of Schneider et al. (2014), instead of 39.
+- Freight agents that both deliver and pick up (`VRPMDP`, `VRPPD`) leave the depot with
+  the goods for all of their stops, not only for the first one. Instances with 50 mixed
+  stops need 2-3 agents instead of up to 45.
 - A passenger is picked up later instead of waiting on board for too long.
 - Requests with equal opening times are served in the order in which they were generated.
 - `SolutionInfo.solver_name` is empty by default.
@@ -91,7 +101,17 @@ longer load.
 - All plots use the same colors and markers, which are set in one place (`vrpmkr.style`).
   Markers shrink with many locations.
 
+**Suites**
+- **BREAKING:** All instances of a suite share one map, saved as `map.json`, or one per
+  size with `map_per_size=True`.
+- **BREAKING:** A suite has one recipe, `suite.recipe.json`, instead of one per instance.
+  `InstanceMaker.suite_from_recipe()` generates all files again.
+- **BREAKING:** The manifest holds file names instead of paths.
+- `custom_counts` works in `generate_suite()`. Before, the size `CUSTOM` was left out.
+
 **Names**
+- **BREAKING:** Shorter names of generated scenarios, e.g., `RRP_M_07_RIT` instead of
+  `EMG_DARP_M_007_R_I_T`. See the table in the guide.
 - **BREAKING:** `max_shift_h` replaces `max_drive_time_h`, as it includes waiting and
   charging.
 - **BREAKING:** `InstanceMaker.from_recipe()` replaces `generate_from_json_seed()`, which

@@ -15,7 +15,8 @@ A context fixes what requests look like and how agents leave and return to their
 | `VRPL` | Freight stops with delivery only | full / empty | Distribution |
 | `VRPMDP` | Freight stops with delivery, then pickup | as needed / empty | Milk runs |
 
-"As needed" means that an agent leaves the depot with the load that its first stop needs.
+"As needed" means that an agent leaves the depot with the smallest load that covers every
+delivery on its route.
 
 ## Features
 
@@ -38,6 +39,10 @@ A context fixes what requests look like and how agents leave and return to their
 - Default agents start with 80-100% charge and rarely recharge. To make charging common,
   lower `InstanceMaker.initial_charge`, e.g., to `(0.3, 0.35)`. Agents from an `agent_pool`
   keep their own `soc_beg`.
+- For problems without energy, give the agents `EnergyConsumptionModel.none()` and pass
+  `station_pool=[]`. With a constant speed and without time windows, the result is the
+  basic capacitated vehicle routing problem, at any size
+  ([example 17](examples/17_basic_problems.py)).
 
 **Speeds** ([example 7](examples/07_driving_cycles.py))
 - All agents drive by the WLTC, the test cycle for cars and vans, including the time they
@@ -54,7 +59,7 @@ A context fixes what requests look like and how agents leave and return to their
   one-way streets. The kind of road selects the phase of the driving cycle, and the speed
   limit caps it. Distances, times, energy, costs, and plots follow the routes
   ([example 15](examples/15_street_routes.py)).
-- With `streets=TownStyle.old_town()`, every instance gets its own generated map. See
+- With `streets=TownStyle.old_town()`, a map is generated from the seed. See
   [Generated towns](#generated-towns).
 
 **Your own code**
@@ -72,7 +77,8 @@ A context fixes what requests look like and how agents leave and return to their
 - `to_json()` saves a scenario with its solution, and `recipe()` a small file that recreates
   it. See [Reproducibility](#reproducibility).
 - `generate_suite()` generates a balanced set of instances with all spatial types, arrival
-  patterns, and time windows ([example 8](examples/08_suite_generation.py)).
+  patterns, and time windows ([example 8](examples/08_suite_generation.py)). See
+  [Suites](#suites).
 - `to_learning_features()` returns normalized features for learning-based solvers
   ([example 10](examples/10_learning_features_export.py)).
 - Plots show the network, routes, timing, charge, and load.
@@ -107,8 +113,10 @@ all of them. Your own algorithm can build them with `BaseJourney.insert_request(
 
 **Size.** The number of requests, stations, and agents per size is listed in
 [`ARCHITECTURE.md`](ARCHITECTURE.md#default-values). Assign to
-`InstanceMaker.size_ranges` to change it. Freight sizes have twice as many requests as
-passenger sizes, since a freight request is one node of the network and a ride is two.
+`InstanceMaker.size_ranges` to change it, or pass exact numbers with `ScenarioSize.CUSTOM`.
+XS and S have 5-15 requests, like the small instances of Schneider et al. (2014), L has up
+to 100, like those of Solomon (1987), and XL and XXL are for heuristics. A ride has two
+locations, so the largest passenger sizes have fewer requests than the freight ones.
 
 **Load.** Loads are a share of the capacity of the largest agent, rounded up:
 
@@ -134,6 +142,46 @@ and the others can be served all day (78% in Solomon's instances). Set
 **Service time.** Passengers take 1 min each, as in set b of Cordeau (2006). Freight takes
 2-5 min (light), 5-10 min (medium), or 10-20 min (heavy) per operation. That suits freight
 deliveries. Parcel deliveries are much shorter, at about 2.5 min per stop.
+
+**Clustered rides.** In clustered and mixed scenarios, either the pickups or the deliveries
+are in the clusters (`clustered_ends`), and the other ends are where the demand is, or
+anywhere without streets. Pickups are the default.
+
+## Suites
+
+`InstanceMaker.generate_suite(outdir)` saves a set of instances for one problem context: 48
+per size by default, i.e., four for each combination of spatial type, arrival pattern, and
+time windows. Half of the clustered and mixed rides have clustered pickups, the others
+clustered deliveries.
+
+| File | Content |
+|---|---|
+| `RRP_M_07_RIT.json`, etc. | An instance with its solution |
+| `map.json` | The street map, if there is one. All instances share it, but each has its own depots, stations, and requests. |
+| `manifest.json`, `manifest.csv` | A row per instance: settings, files, sizes, attempts, and time |
+| `suite.recipe.json` | A few kB, from which all other files are generated again |
+
+```python
+maker.generate_suite("suite", streets=TownStyle.old_town(), context=ProblemContext.VRPL)
+instance = ProblemInstance.from_json("suite/FRP-D_M_07_RIT.json")  # finds its map
+InstanceMaker.suite_from_recipe("suite/suite.recipe.json", "again")  # the same files
+```
+
+- The instances refer to `map.json`, so share the whole folder or only the recipe.
+  `instance.to_json(path)` saves a loaded instance as a single file with its map.
+- With `map_per_size=True`, each size gets its own generated map.
+
+**Names** consist of a prefix, the size, a number, and three letters: spatial type
+(`R`andom, `C`lustered, `M`ixed), arrival (`I`ncreasing, `O`verlapping), and time windows
+(`T`ight, `L`oose). The prefix stands for the kind of problem:
+
+| Prefix | Problem | Context |
+|---|---|---|
+| `RRP` | Ride routing problem | `DARP` |
+| `FRP-D` | Freight routing problem, deliveries | `VRPL` |
+| `FRP-P` | Freight routing problem, pickups | `VRPB` |
+| `FRP-DP` | Freight routing problem, delivery and pickup at every stop | `VRPMDP` |
+| `FRP-X` | Freight routing problem, any mix | `VRPPD` |
 
 ## Generated towns
 
@@ -188,7 +236,8 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
   `InstanceMaker`: `REQUEST_LAND_USES`, `DEPOT_LAND_USES`, and `STATION_LAND_USES`.
 - **Rides** cover 10-30%, 30-60%, or more than 60% of the side of the map.
 - **Recipes** contain the style and the seed instead of the map. A saved instance contains
-  the whole map (up to 1.2 MB). Generating a map takes a few seconds.
+  the whole map (up to 1.2 MB), unless you save the map to a file of its own:
+  `instance.to_json(path, map_file=...)`. Generating a map takes a few seconds.
 - **Realism.** Roads follow a field of directions (Chen et al., 2008). Their connectivity,
   lengths, directions, one-way streets, and trips are compared with real places, measured
   in OpenStreetMap by `scripts/measure_streets.py`, and with Boeing (2019). For known
@@ -240,7 +289,7 @@ macOS. Three limits apply:
 - A recipe recreates the built-in solution, not the solutions of other algorithms.
 - Custom agent and station classes have to be passed to `from_recipe()`.
 
-`generate_suite()` saves a recipe next to each instance.
+A whole [suite](#suites) has one recipe, for `InstanceMaker.suite_from_recipe()`.
 
 ## Benchmarks
 
@@ -255,8 +304,7 @@ freight stops:
   alt="Freight stops of the three spatial types, without streets and in an old town">
 </p>
 
-For rides, only the pickups follow the spatial type. Each delivery is at a random distance
-and direction from its pickup, or, on a street map, where the demand is. 50 rides:
+For rides, only one end follows the spatial type, here the pickup. 50 rides:
 
 <p align="center">
   <img src="assets/spatial_families_rides.png" width="90%"

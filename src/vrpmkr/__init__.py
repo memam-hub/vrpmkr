@@ -1,6 +1,6 @@
 """
-vrpmkr: a generator of benchmark instances for vehicle routing (VRP) and dial-a-ride
-(DARP) problems with electric or other vehicles.
+vrpmkr: benchmarking tools for vehicle routing problems (VRP) and dial-a-ride problems
+(DARP), with electric or other vehicles.
 
 Every instance is reproducible and comes with a feasible reference solution. See
 README.md for an overview, GUIDE.md for all features, and examples/ for one script per
@@ -82,7 +82,7 @@ from .journey import (
 from .network import Network, NetworkNode, NodeName, NodeType
 
 # --- recipe: recreating a generated instance ---------------------------------
-from .recipe import InstanceRecipe, RecipeError
+from .recipe import InstanceRecipe, RecipeError, SuiteRecipe
 
 # --- scenario: the problem to solve ------------------------------------------
 from .scenario import (
@@ -107,6 +107,7 @@ from .solvers import ConstructiveHeuristic, SolutionAlgorithm
 # --- spec: scenario vocabulary, contexts, and specification ------------------
 from .spec import (
     PROBLEM_CONTEXT_CONFIG,
+    ClusteredEnds,
     ProblemContext,
     ProblemContextConfig,
     ScenarioArrival,
@@ -189,6 +190,7 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "PROBLEM_CONTEXT_CONFIG",
     "ProblemContext",
     "ProblemContextConfig",
+    "ClusteredEnds",
     "ScenarioArrival",
     "ScenarioSize",
     "ScenarioSpec",
@@ -229,6 +231,7 @@ __all__ = [  # noqa: RUF022 -- grouped by module (with comments) on purpose
     "save_evrptw",
     # recipe
     "InstanceRecipe",
+    "SuiteRecipe",
     "RecipeError",
     # generator
     "InstanceGenerationError",

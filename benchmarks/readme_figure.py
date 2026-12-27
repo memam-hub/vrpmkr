@@ -31,6 +31,7 @@ from vrpmkr import (
 
 OUTDIR = Path(__file__).parent / "output" / "figures"
 STOP_SIZE = 6.5
+COUNTS = {"max_agents": 6, "requests": 28, "stations": 3, "duplicates": 1}
 
 
 def draw(ax: Axes, instance: ProblemInstance, title: str) -> None:
@@ -85,12 +86,13 @@ def main() -> None:
     fig.get_layout_engine().set(w_pad=0.08, h_pad=0.12)
     for ax, (title, town) in zip(axes, towns.items()):
         instance = InstanceMaker(seed=1).generate_one(
-            ScenarioSize.M,
+            ScenarioSize.CUSTOM,
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
             context=ProblemContext.VRPL,
             streets=town,
+            custom_counts=COUNTS,
         )
         instance.solution.validate_solution_feasibility()
         size = f"{town.side_m / 1000:.0f} x {town.side_m / 1000:.0f} km"

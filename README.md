@@ -5,10 +5,14 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**vrpmkr** generates test instances for a wide family of vehicle routing problems (VRP) and
-dial-a-ride problems (DARP), with electric or other vehicles. Every instance comes with a
-feasible reference solution. It is made for researchers and students who develop exact,
-heuristic, or learning-based solvers.
+**vrpmkr** provides benchmarking tools for a wide family of vehicle routing problems (VRP)
+and dial-a-ride problems (DARP), with electric, fueled, or your own types of vehicles. Every
+generated instance is proven to be feasible: a built-in heuristic serves all requests within
+all limits, and its solution comes with the instance as a reference. A validator with a
+simple API evaluates the solutions of your own algorithms.
+
+It is made for researchers and students who develop exact, heuristic, or learning-based
+solvers.
 
 <p align="center">
   <img src="assets/towns.png" width="100%"
@@ -28,7 +32,7 @@ pip install git+https://github.com/memam-hub/vrpmkr.git
 
 ## Quickstart
 
-Generate a small passenger instance in an old town, and look at its routes:
+Generate a very small passenger instance in an old town, and look at its routes:
 
 ```python
 from vrpmkr import (
@@ -42,7 +46,7 @@ from vrpmkr import (
 )
 
 instance = InstanceMaker(seed=1).generate_one(
-    ScenarioSize.S,
+    ScenarioSize.XS,
     ScenarioType.RANDOM,
     ScenarioArrival.OVERLAPPING,
     ScenarioTiming.TIGHT,
@@ -66,20 +70,35 @@ agent_3 ['a_3', 'p_2', 'd_2', 'h_1']
 Agent 1 leaves its start (`a_1`), picks up (`p_`) and delivers (`d_`) its passengers, and
 returns to the depot (`h_1`). The same seed always gives the same instance.
 
+To evaluate your own routes for this instance, pass the names of the visited places:
+
+```python
+from vrpmkr import ProblemSolution
+
+routes = {
+    "agent_1": ["p_1", "d_1", "p_5", "d_5"],
+    "agent_2": ["p_3", "d_3", "p_4", "d_4"],
+    "agent_3": ["p_2", "d_2"],
+}
+solution = ProblemSolution.from_routes(instance.scenario, routes)
+solution.validate_solution_feasibility()  # raises an error that names the broken rule
+```
+
 ## Features
 
 - **Five problems:** passengers (DARP), and freight with deliveries, pickups, or both (VRPL,
   VRPB, VRPMDP, VRPPD). See the [overview](GUIDE.md#problem-contexts).
 - **Realistic towns:** generated street maps with land use, one-way streets, and speed
   limits, compared with real cities. You can also use your own map, or straight lines.
-- **Electric vehicles:** energy use from speed and load, charging curves, and several kinds
-  of stations. Other vehicles work, too.
+- **Vehicles:** electric ones with energy use from speed and load, charging curves, and
+  several kinds of stations; your own classes, such as diesel vans; or no energy at all.
+- **Any size:** from 5 requests to 400 rides or 1,000 freight stops.
 - **Limits:** time windows, delay, ride time, shift, cost, and capacity. A validator checks
   every solution.
 - **Your own solver:** run any algorithm on an instance, and compare it with the built-in
   heuristic.
 - **Reproducible sets:** balanced suites of instances, and small recipe files that recreate
-  an instance.
+  an instance or a whole suite.
 - **Exchange:** JSON, benchmark files of Schneider et al. (2014), and features for
   learning-based solvers.
 - **Plots:** map, routes, timing, charge, and load.
@@ -87,7 +106,7 @@ returns to the depot (`h_1`). The same seed always gives the same instance.
 ## Learn more
 
 - [Guide](GUIDE.md): all features, how instances are sized, and the literature behind them.
-- [Examples](examples/README.md): 16 short scripts, from a first instance to your own solver.
+- [Examples](examples/README.md): 17 short scripts, from a first instance to your own solver.
 - [Architecture](ARCHITECTURE.md): how the package is built, and its known limitations.
 - [Contributing](CONTRIBUTING.md): issues and pull requests are welcome.
 

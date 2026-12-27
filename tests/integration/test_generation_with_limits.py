@@ -87,5 +87,5 @@ def test_suite_passes_the_limits_on(tmp_path) -> None:
         limits=ScenarioLimits(max_delay_min=0.0),
     )
     for row in rows:
-        loaded = ProblemInstance.from_json(row["instance_file"])
+        loaded = ProblemInstance.from_json(tmp_path / row["instance_file"])
         assert loaded.scenario.limits.has_hard_time_windows
