@@ -80,20 +80,6 @@ class Validator:
             )
 
     @staticmethod
-    def is_non_positive_list(n: str, v: list[float]) -> None:
-        """Ensure all numeric values in a list are non-positive.
-
-        Args:
-            n: Name for error message.
-            v: Values to validate.
-        """
-        positives = [(i, val) for i, val in enumerate(v) if val > 0]
-        if positives:
-            raise ValueError(
-                f"{n} cannot be positive, but was {[val for _, val in positives]} at\nindices {[i for i, _ in positives]}"
-            )
-
-    @staticmethod
     def is_less_equal(n1: str, v1: float, n2: str, v2: float) -> None:
         """Ensure v1 is less than or equal to v2.
 
@@ -118,19 +104,6 @@ class Validator:
         """
         if not (lb <= v <= ub):
             raise ValueError(f"{n} ({v}) must be between [{lb}, {ub}]")
-
-    @staticmethod
-    def is_exclusively_between(n: str, v: float, lb: float, ub: float) -> None:
-        """Ensure a value is within an exclusive range (lb, ub).
-
-        Args:
-            n: Name for error message.
-            v: Value to validate.
-            lb: Lower bound (excluded).
-            ub: Upper bound (excluded).
-        """
-        if not (lb < v < ub):
-            raise ValueError(f"{n} ({v}) must be between ({lb}, {ub})")
 
     @staticmethod
     def is_increasing(n: str, v: list[float]) -> None:
@@ -178,35 +151,6 @@ class Validator:
         """
         if not isinstance(v, list) or len(v) == 0:
             raise ValueError(f"{n} must be a non-empty list")
-
-    @staticmethod
-    def is_numeric_list(n: str, v: list) -> None:
-        """Ensure all values in a list are numeric.
-
-        Args:
-            n: Name for error message.
-            v: Values to validate.
-        """
-        invalid = [i for i, val in enumerate(v) if not isinstance(val, (int, float))]
-        if invalid:
-            raise ValueError(f"{n} must be numeric at indices {invalid}")
-
-    @staticmethod
-    def is_same_set_list(n: str, v: list[list]) -> None:
-        """Ensure all lists contain the same set of values.
-
-        Args:
-            n: Name for error message.
-            v: Lists to validate.
-        """
-        if not v:
-            return
-        reference = set(v[0])
-        invalid = [
-            i for i, values in enumerate(v[1:], start=1) if set(values) != reference
-        ]
-        if invalid:
-            raise ValueError(f"{n} must contain the same values at indices {invalid}")
 
     @staticmethod
     def sums_to(n: str, v: list[float], total: float, tol: float = 1.0e-9) -> None:
@@ -589,17 +533,6 @@ class EnergyConsumptionModel:
         """
         return nr_psg * self.mass_passenger
 
-    def _mass_total(self, nr_psg: float) -> float:
-        """
-        Total mass of the agent with its passengers (kg).
-
-        Args:
-            nr_psg: Number of current passengers.
-        Returns:
-            float: Total agent mass.
-        """
-        return self.mass_no_load + (nr_psg * self.mass_passenger)
-
     def consumed_soc_per_trip(
         self,
         trip_segments: list[tuple[float, float]],
@@ -768,15 +701,6 @@ class EnergyChargingModel:
     def slopes(self) -> list[float]:
         """Get the charging slopes."""
         return self._slopes
-
-    def breakpoints_slopes(self) -> tuple[list[tuple[float, float]], list[float]]:
-        """
-        Get the charging breakpoints (min, SoC) and slopes.
-
-        Returns:
-            tuple: A tuple containing the charging breakpoints and slopes.
-        """
-        return self._breakpoints, self._slopes
 
     def _time_at_soc(self, soc: float) -> float:
         """

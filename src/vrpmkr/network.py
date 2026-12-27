@@ -188,19 +188,6 @@ class NodeName:
         """
         return int(node_name.split("_")[-1])
 
-    @staticmethod
-    def station_dpl_index(node_name: str) -> int:
-        """
-        Read the station duplicate index from the node name.
-
-        Args:
-            node_name (str): Node name.
-
-        Returns:
-            int: Duplicate index of the charging station node.
-        """
-        return int(node_name.split("_")[1])
-
 
 @dataclass
 class NetworkNode:

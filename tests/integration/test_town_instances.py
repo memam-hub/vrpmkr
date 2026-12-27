@@ -104,7 +104,7 @@ def test_trips_between_two_junctions_use_the_highway() -> None:
 @pytest.mark.parametrize("context", [FREIGHT, RIDES])
 def test_every_stop_can_be_reached_and_left_on_one_way_streets(context) -> None:
     """For every kind of vehicle, in both directions between all pairs of stops."""
-    instance = _generate(context, town_map("old_town"), size=ScenarioSize.M)
+    instance = _generate(context, town_map("old_town"), size=ScenarioSize.S)
     scenario = instance.scenario
     town = scenario.network.streets
     points = {

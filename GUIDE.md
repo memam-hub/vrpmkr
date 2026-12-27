@@ -249,7 +249,7 @@ style = replace(TownStyle.small_town(), has_highway=True)  # with a highway
   in OpenStreetMap by `scripts/measure_streets.py`, and with Boeing (2019). For known
   differences, see the [limitations](ARCHITECTURE.md#known-limitations).
 
-See `examples/16_generated_towns.py`.
+See [example 16](examples/16_generated_towns.py).
 
 ## E-VRPTW files
 
