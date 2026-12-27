@@ -1,6 +1,7 @@
 """Integration tests: all plots can be drawn. What they look like is only checked by eye."""
 
 import functools
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pytest
@@ -37,18 +38,9 @@ def axes(monkeypatch):
 
 @pytest.mark.parametrize("context", list(ProblemContext))
 def test_all_plots_run_for_every_context(maker, tmp_path, context) -> None:
-    instance = generate(maker, context=context)
-    solution = instance.solution
-    for plot in (
-        instance.scenario.plot_network,
-        solution.plot_routes,
-        solution.plot_timing,
-        solution.plot_soc,
-        solution.plot_load,
-    ):
-        path = tmp_path / f"{plot.__name__}.png"
-        plot(show=False, outfile=str(path))
-        assert path.stat().st_size > 0
+    paths = generate(maker, context=context).plot(tmp_path)
+    assert len(paths) == 5
+    assert all(Path(path).stat().st_size > 0 for path in paths.values())
 
 
 @pytest.mark.parametrize(

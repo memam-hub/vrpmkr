@@ -345,8 +345,8 @@ Built-in agents, _generated_.
   benchmarks in the guide).
 - **The built-in heuristic does not share rides.** It delivers each passenger right after
   the pickup, so its fleets for DARP are larger than necessary. The data model, limits, and
-  validator support shared rides, for other algorithms. A heuristic for them would need fast
-  checks of insertions, as `insert_request()` computes the whole route again.
+  validator support shared rides, for other algorithms. The [roadmap](ROADMAP.md) describes a
+  heuristic that shares rides.
 - **Charging is rare by default,** as agents start with 80-100% charge. A lower
   `InstanceMaker.initial_charge` makes it common. It also depends on the instance size,
   the fleet, and the solution algorithm.

@@ -2,6 +2,7 @@
 
 import math
 
+import numpy as np
 import pytest
 from conftest import ORIGIN, make_scenario
 
@@ -89,6 +90,22 @@ class TestTrips:
         for trip in (("a_1", "s_1"), ("s_1", "h_1")):
             assert loaded.dist(*trip) == pytest.approx(network.dist(*trip))
             assert loaded.time(*trip) == pytest.approx(network.time(*trip))
+
+    def test_given_distances_and_times_are_used_and_saved(self) -> None:
+        nodes = _network([FreightAgent(**ORIGIN)]).nodes
+        distances = np.full((len(nodes),) * 2, 6_000.0)
+        network = Network(nodes, distances_m=distances, times_min=distances / 600.0)
+        for table in (network, Network.from_dict(network.to_dict())):
+            assert table.dist("a_1", "s_1") == pytest.approx(6_000.0)
+            assert table.time("a_1", "s_1") == pytest.approx(10.0)
+            # a constant 10 m/s
+            assert table.segments("a_1", "s_1") == [pytest.approx((10.0, 10.0))]
+
+    @pytest.mark.parametrize("shape", [(2, 2), (4, 3), (4,)])
+    def test_tables_need_a_row_and_a_column_per_node(self, shape) -> None:
+        nodes = _network([FreightAgent(**ORIGIN)]).nodes
+        with pytest.raises(ValueError, match="matri"):
+            Network(nodes, distances_m=np.zeros(shape))
 
     def test_agent_uses_its_own_cycle_if_it_has_one(self) -> None:
         agents = [

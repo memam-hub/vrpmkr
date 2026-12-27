@@ -108,6 +108,7 @@ solution.validate_solution_feasibility()  # raises an error that names the broke
 - [Guide](GUIDE.md): all features, how instances are sized, and the literature behind them.
 - [Examples](examples/README.md): 17 short scripts, from a first instance to your own solver.
 - [Architecture](ARCHITECTURE.md): how the package is built, and its known limitations.
+- [Roadmap](ROADMAP.md): open work and ideas.
 - [Contributing](CONTRIBUTING.md): issues and pull requests are welcome.
 
 ## Status

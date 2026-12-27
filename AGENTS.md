@@ -16,5 +16,6 @@ Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing code, and
   `recipe.py` and update `tests/regression/test_generator_versions.py`.
 - After changing modules, contexts, or defaults, run
   `python scripts/update_architecture.py`.
+- When work from `ROADMAP.md` is done, remove it there.
 - Document behavior in docstrings, and design in `ARCHITECTURE.md`. Do not repeat either
   elsewhere.
