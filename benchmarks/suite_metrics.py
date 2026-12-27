@@ -169,7 +169,10 @@ def draw(
         ax.set(xscale="log", yscale="log", title=kind, xlabel="Number of requests")
         ax.grid(alpha=0.3)
     axes[0].set_ylabel(y_label)
-    axes[0].legend(frameon=False)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles, labels, loc="outside lower center", ncols=len(labels), frameon=False
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150)
     plt.close(fig)

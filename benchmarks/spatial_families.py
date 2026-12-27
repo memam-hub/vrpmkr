@@ -40,13 +40,14 @@ def draw(ax: Axes, scenario: ProblemScenario) -> None:
     places = {
         style.STATION: [s.location for s in scenario.stations.values()],
         style.DEPOT: [d.location for d in scenario.depots.values()],
-        style.STOP: [],
         style.PICKUP: [],
         style.DELIVERY: [],
+        style.PICKUP_AND_DELIVERY: [],
     }
     for request in scenario.requests.values():
         if isinstance(request, FreightRequest):
-            places[style.STOP].append(request.location)
+            mark = style.stop_mark(request.load_pickup, request.load_delivery)
+            places[mark].append(request.location)
         elif isinstance(request, PassengerRequest):
             places[style.PICKUP].append(request.pickup_location)
             places[style.DELIVERY].append(request.delivery_location)
@@ -89,7 +90,7 @@ def make_figure(context: ProblemContext, nr_requests: int, path: Path) -> None:
     for ax, title in zip(axes[0], TITLES.values()):
         ax.set_title(title, fontsize=15)
     is_rides = context == ProblemContext.DARP
-    requests = [style.PICKUP, style.DELIVERY] if is_rides else [style.STOP]
+    requests = [style.PICKUP, style.DELIVERY] if is_rides else [style.DELIVERY]
     marks = [*requests, style.STATION, style.DEPOT]
     handles = [mark.legend_entry() for mark in marks]
     fig.legend(

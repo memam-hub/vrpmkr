@@ -100,6 +100,11 @@ longer load.
 **Plots**
 - All plots use the same colors and markers, which are set in one place (`vrpmkr.style`).
   Markers shrink with many locations.
+- Freight stops show what happens there: pickup, delivery, or both.
+- Legends are on the right of the plots, and maps keep their proportions.
+- The timing plot shows the time windows of freight stops in the rows of their stops.
+  Before, they could be in the row of another stop. Stops without a time window have a thin
+  line.
 
 **Maps**
 - **BREAKING:** Maps without streets go from (0, 0) to (10,000, 10,000), like those with

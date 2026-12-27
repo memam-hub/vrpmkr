@@ -137,6 +137,7 @@ flowchart LR
   scenario --> network
   scenario --> registry
   scenario --> spec
+  scenario --> style
   solution --> journey
   solution --> plotting
   solution --> scenario

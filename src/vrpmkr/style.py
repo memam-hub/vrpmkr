@@ -7,12 +7,15 @@ route looks the same in all of them.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import math
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
 import matplotlib.pyplot as plt
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
 
@@ -26,23 +29,34 @@ class Mark:
         color: Fill color.
         marker: Marker of matplotlib.
         scale: Size relative to a stop, so that all markers look equally large.
+        second_color: Color of the right half, for a place with two purposes.
     """
 
     label: str
     color: str
     marker: str
     scale: float = 1.0
+    second_color: str | None = None
 
     def line_style(self, size: float) -> dict[str, Any]:
         """Settings for Axes.plot that draw markers without a line."""
         return {
             "linestyle": "",
             "marker": self.marker,
+            "fillstyle": "left" if self.second_color else "full",
             "markerfacecolor": self.color,
+            "markerfacecoloralt": self.second_color or "none",
             "markeredgecolor": "white",
             "markeredgewidth": max(0.5, size / 12),
             "markersize": size * self.scale,
         }
+
+    def window_style(self) -> dict[str, Any]:
+        """Settings for Axes.plot that draw a time window, with a marker at each end."""
+        line: dict[str, Any] = {"color": self.color, "linewidth": 4, "linestyle": "-"}
+        if self.second_color:  # stripes in both colors
+            line |= {"linestyle": (0, (3, 3)), "gapcolor": self.second_color}
+        return self.line_style(14) | line
 
     def legend_entry(self, size: float = 9.0) -> Line2D:
         """The entry of this kind of place in a legend."""
@@ -54,6 +68,9 @@ STATION = Mark("Charging station", "#e65100", "P", 1.45)
 STOP = Mark("Stop", "#1f5fbf", "o")
 PICKUP = Mark("Pickup", "#1f5fbf", "o")
 DELIVERY = Mark("Delivery", "#2ca02c", "^", 1.2)
+PICKUP_AND_DELIVERY = Mark(
+    "Pickup and delivery", PICKUP.color, "o", 1.1, second_color=DELIVERY.color
+)
 
 # one per vehicle, repeated for larger fleets. None is the color of a place.
 ROUTE_COLORS = (
@@ -91,12 +108,31 @@ ROAD_LINES = {
     "highway": ("#d9a441", 5.0),
 }
 
-LEGEND_BOX = {"framealpha": 0.7, "edgecolor": "k", "facecolor": "w"}
+LEGEND_ROWS = 22  # more entries start another column
 
 
 def route_color(index: int) -> str:
     """The color of the vehicle with this position in the fleet."""
     return ROUTE_COLORS[index % len(ROUTE_COLORS)]
+
+
+def stop_mark(load_pickup: float, load_delivery: float) -> Mark:
+    """The mark of a freight stop: pickup, delivery, or both."""
+    if load_pickup > 0.0 and load_delivery > 0.0:
+        return PICKUP_AND_DELIVERY
+    return PICKUP if load_pickup > 0.0 else DELIVERY
+
+
+def add_legend(ax: Axes, handles: Sequence[Artist]) -> None:
+    """Add a legend on the right, outside of the plot."""
+    ax.legend(
+        handles=handles,
+        loc="upper left",
+        bbox_to_anchor=(1.01, 1.0),
+        borderaxespad=0.0,
+        ncols=math.ceil(len(handles) / LEGEND_ROWS),
+        edgecolor="k",
+    )
 
 
 @contextmanager
@@ -105,4 +141,5 @@ def plot_style() -> Iterator[None]:
     with plt.rc_context():
         plt.rc("text", usetex=False)
         plt.rc("font", family="serif", size=24)
+        plt.rc("figure.constrained_layout", use=True)  # leaves space for the legend
         yield

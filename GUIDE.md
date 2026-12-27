@@ -315,25 +315,25 @@ For rides, only one end follows the spatial type, here the pickup. 50 rides:
 All 288 were feasible at the first attempt. The time was measured on one core of a cloud
 server. The last three columns are the steps on the old town: requests with depots and
 stations, distances between all places, and solution, which includes all fleet sizes that
-were tried. The map itself took 4 s, once.
+were tried. The map itself took 5 s, once.
 
 | Rides | Mean number | Vehicles, TIGHT | Vehicles, LOOSE | Total, no streets (s) | Total, old town (s) | Requests (s) | Distances (s) | Solution (s) |
 |---|---|---|---|---|---|---|---|---|
-| XS | 5 | 2.3 | 1.7 | 0.01 | 0.23 | 0.10 | 0.11 | 0.00 |
-| S | 12 | 3.2 | 2.7 | 0.02 | 0.42 | 0.15 | 0.24 | 0.02 |
-| M | 38 | 5.5 | 4.3 | 0.08 | 1.51 | 0.42 | 0.94 | 0.09 |
-| L | 80 | 7.3 | 7.7 | 0.52 | 3.28 | 0.74 | 1.86 | 0.53 |
-| XL | 200 | 15.5 | 16.2 | 1.76 | 7.97 | 1.59 | 4.17 | 1.76 |
-| XXL | 400 | 27.7 | 30.3 | 5.30 | 16.44 | 2.80 | 7.06 | 5.45 |
+| XS | 5 | 2.3 | 1.7 | 0.01 | 0.25 | 0.11 | 0.12 | 0.01 |
+| S | 12 | 3.2 | 2.7 | 0.02 | 0.49 | 0.17 | 0.28 | 0.02 |
+| M | 38 | 5.5 | 4.3 | 0.10 | 1.19 | 0.35 | 0.72 | 0.08 |
+| L | 80 | 7.3 | 7.7 | 0.48 | 3.18 | 0.73 | 1.71 | 0.58 |
+| XL | 200 | 15.5 | 16.2 | 1.78 | 7.89 | 1.60 | 3.80 | 1.99 |
+| XXL | 400 | 27.7 | 30.3 | 5.30 | 18.76 | 3.27 | 7.76 | 6.37 |
 
 | Freight stops | Mean number | Vehicles, TIGHT | Vehicles, LOOSE | Total, no streets (s) | Total, old town (s) | Requests (s) | Distances (s) | Solution (s) |
 |---|---|---|---|---|---|---|---|---|
-| XS | 5 | 1.0 | 1.0 | 0.00 | 0.13 | 0.05 | 0.07 | 0.00 |
-| S | 12 | 1.8 | 1.8 | 0.01 | 0.21 | 0.05 | 0.15 | 0.00 |
-| M | 38 | 4.2 | 4.2 | 0.03 | 0.53 | 0.06 | 0.42 | 0.03 |
-| L | 100 | 10.2 | 10.5 | 0.18 | 1.44 | 0.07 | 1.12 | 0.15 |
-| XL | 292 | 30.8 | 29.2 | 0.79 | 3.91 | 0.07 | 2.84 | 0.58 |
-| XXL | 785 | 80.8 | 77.7 | 3.70 | 12.14 | 0.10 | 7.68 | 2.51 |
+| XS | 5 | 1.0 | 1.0 | 0.00 | 0.14 | 0.06 | 0.08 | 0.00 |
+| S | 12 | 1.8 | 1.8 | 0.01 | 0.25 | 0.06 | 0.17 | 0.01 |
+| M | 38 | 4.2 | 4.2 | 0.04 | 0.64 | 0.07 | 0.52 | 0.03 |
+| L | 100 | 10.2 | 10.5 | 0.22 | 1.66 | 0.08 | 1.27 | 0.18 |
+| XL | 292 | 30.8 | 29.2 | 0.93 | 4.83 | 0.09 | 3.47 | 0.73 |
+| XXL | 785 | 80.8 | 77.7 | 4.18 | 14.27 | 0.12 | 9.01 | 2.92 |
 
 <p align="center">
   <img src="assets/generation_times.png" width="90%"

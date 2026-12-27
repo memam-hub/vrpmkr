@@ -46,7 +46,7 @@ def draw(ax: Axes, instance: ProblemInstance, title: str) -> None:
             x, y = zip(*scenario.network.path(first, second, name))
             ax.plot(x, y, color=color, linewidth=2.0, zorder=5, solid_capstyle="round")
     for mark, points in (
-        (style.STOP, [r.location for r in scenario.requests.values()]),
+        (style.DELIVERY, [r.location for r in scenario.requests.values()]),
         (style.STATION, [s.location for s in scenario.stations.values()]),
         (style.DEPOT, [d.location for d in scenario.depots.values()]),
     ):
@@ -103,7 +103,7 @@ def main() -> None:
             f"{title}: {len(instance.scenario.requests)} requests, "
             f"{len(instance.solution.agent_journeys)} vehicles"
         )
-    marks = [style.DEPOT, style.STATION, style.STOP]
+    marks = [style.DEPOT, style.STATION, style.DELIVERY]
     route = Line2D([], [], color=style.route_color(0), linewidth=2.0, label="Route")
     fig.legend(
         handles=[*(mark.legend_entry() for mark in marks), route],

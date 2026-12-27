@@ -72,9 +72,7 @@ def main() -> None:
         path = OUTDIR / f"16_{name}.png"
         instance.solution.plot_routes(legend=True, show=False, outfile=str(path))
         path = OUTDIR / f"16_{name}_land_use.png"
-        instance.scenario.network.plot_network(
-            legend=True, show=False, outfile=str(path)
-        )
+        instance.scenario.plot_network(legend=True, show=False, outfile=str(path))
         # the recipe contains the style and the seed of the map, not the map itself
         instance.recipe().save(OUTDIR / f"16_{name}.recipe.json")
 

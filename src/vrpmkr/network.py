@@ -12,14 +12,12 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
 
 import matplotlib.patheffects as path_effects
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
@@ -57,7 +55,7 @@ _MARKS = {
     NodeType.pickup: style.PICKUP,
     NodeType.delivery: style.DELIVERY,
 }
-_MIN_SIZE_WITH_NUMBER = 13.0  # below this marker size, numbers are unreadable
+_MIN_SIZE_WITH_NUMBER = 16.0  # below this marker size, numbers are unreadable
 
 
 class NodeName:
@@ -836,26 +834,20 @@ class Network:
             data_dict["times_min"] = self.times_min.tolist()
         return data_dict
 
-    def _legend_style(self) -> dict[str, Any]:
-        """Settings of a legend: next to a street map, or where there is space."""
-        if self.streets is None:
-            return style.LEGEND_BOX | {"loc": "best"}
-        return style.LEGEND_BOX | {"loc": "center left", "bbox_to_anchor": (1.02, 0.5)}
-
     def _plot_base(
         self,
         title: str,
-        legend: bool,
-    ) -> tuple[Figure, Axes]:
+        stop_marks: Mapping[str, style.Mark] | None,
+    ) -> tuple[Axes, list[Artist], list[Artist]]:
         """
         Internal method to plot the network nodes with different markers and colors.
 
         Args:
             title: Diagram title.
-            legend: Whether to create a legend for the plot.
+            stop_marks: Mark of each freight stop, by node name.
 
         Returns:
-            tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]: Plotting objects.
+            tuple: The axes, and the legend entries of the places and of the land use.
         """
         # prepare figure and axis
         fig, ax = plt.subplots()
@@ -865,20 +857,22 @@ class Network:
         if title:
             ax.set_title(title, pad=12)
         # set axis limits
-        x_lim = (self._x_min - self._edge_pad, self._x_max + self._edge_pad)
-        ax.set_xlim(x_lim)
-        y_lim = (self._y_min - self._edge_pad, self._y_max + self._edge_pad)
-        ax.set_ylim(y_lim)
+        low = min(self._x_min, self._y_min)
+        high = max(self._x_max, self._y_max)
+        if 0.0 <= low < high - low:  # most maps start at (0, 0)
+            low = 0.0
+        limits = (low - self._edge_pad, high + self._edge_pad)
+        ax.set(xlim=limits, ylim=limits)
         if self.streets is None:
             ax.grid(True, alpha=0.5)
         else:
             self.streets.plot(ax)
-            ax.set_aspect("equal")
+        ax.set_aspect("equal")
         # initial nodes are at the same place as the final ones
         nodes = [node for node in self.nodes if node.type != NodeType.initial]
-        size = 19.0 * min(1.0, (60 / max(1, len(nodes))) ** 0.5)
-        for node in nodes:
-            mark = _MARKS[node.type]
+        size = 23.0 * min(1.0, (60 / max(1, len(nodes))) ** 0.5)
+        marks = [(stop_marks or {}).get(n.name, _MARKS[n.type]) for n in nodes]
+        for node, mark in zip(nodes, marks, strict=True):
             ax.plot(*node.location, **mark.line_style(size), zorder=2 + mark.scale)
             if size < _MIN_SIZE_WITH_NUMBER:
                 continue
@@ -888,23 +882,21 @@ class Network:
                 ha="center",
                 va="center",
                 color="w",
-                fontsize=size,
+                fontsize=0.7 * size,
+                weight="bold",
                 zorder=5,
             )
-            outline = path_effects.Stroke(linewidth=3, foreground="black")
+            outline = path_effects.Stroke(linewidth=2, foreground="black")
             number.set_path_effects([outline, path_effects.Normal()])
 
-        if legend:
-            present = {node.type for node in nodes}
-            handles: list[Artist] = [
-                mark.legend_entry(16) for t, mark in _MARKS.items() if t in present
-            ]
-            if self.streets is not None:
-                for use, color in self.streets.land_use_colors().items():
-                    name = use.replace("_", " ").capitalize()
-                    handles.append(Patch(facecolor=color, edgecolor="k", label=name))
-            ax.legend(handles=handles, **self._legend_style())
-        return fig, ax
+        order = [*_MARKS.values(), style.PICKUP_AND_DELIVERY]
+        places: list[Artist] = [m.legend_entry(16) for m in order if m in marks]
+        land_use: list[Artist] = []
+        if self.streets is not None:
+            for use, color in self.streets.land_use_colors().items():
+                name = use.replace("_", " ").capitalize()
+                land_use.append(Patch(facecolor=color, edgecolor="k", label=name))
+        return ax, places, land_use
 
     @style.plot_style()
     def plot_network(
@@ -913,6 +905,7 @@ class Network:
         legend: bool = False,
         show: bool = True,
         outfile: str = "",
+        stop_marks: Mapping[str, style.Mark] | None = None,
     ) -> None:
         """
         Plot the network nodes, with each node type in a unique color and marker.
@@ -922,8 +915,12 @@ class Network:
             legend: Whether to create a legend for the plot. Default is False.
             show: Whether to show the plot. Default is True.
             outfile: File name to save the plot figure.
+            stop_marks: Optional. Mark of each freight stop, by node name, see
+                ProblemScenario.stop_marks. By default, all of them look the same.
         """
-        self._plot_base(title=title, legend=legend)
+        ax, places, land_use = self._plot_base(title, stop_marks)
+        if legend:
+            style.add_legend(ax, places + land_use)
         if outfile:
             plt.savefig(Path(outfile), bbox_inches="tight", dpi=300)
         if show:
@@ -938,6 +935,7 @@ class Network:
         legend: bool = False,
         show: bool = True,
         outfile: str = "",
+        stop_marks: Mapping[str, style.Mark] | None = None,
     ) -> None:
         """
         Plot the network nodes, with each node type in a unique color and marker.
@@ -949,10 +947,12 @@ class Network:
             legend: Whether to create a legend for the plot. Default is False
             show: Whether to show the plot. Default is True.
             outfile: File name to save the plot figure.
+            stop_marks: Optional. Mark of each freight stop, by node name, see
+                ProblemScenario.stop_marks. By default, all of them look the same.
         """
-        _, ax = self._plot_base(title=title, legend=False)  # always disable
+        ax, places, land_use = self._plot_base(title, stop_marks)
         # plot route as lines between nodes
-        a_handles = []
+        a_handles: list[Artist] = []
         for i, (a_name, r) in enumerate(routes.items()):
             # ignore dummy routes
             if len(r) < 2:
@@ -984,11 +984,8 @@ class Network:
                     fc=a_color,
                     zorder=0,
                 )
-        if legend and a_handles:
-            node_legend = ax.get_legend()
-            if node_legend is not None:
-                ax.add_artist(node_legend)
-            ax.legend(handles=a_handles, title="Routes", **self._legend_style())
+        if legend:
+            style.add_legend(ax, places + a_handles + land_use)
         if outfile:
             plt.savefig(outfile, bbox_inches="tight", dpi=300)
         if show:
