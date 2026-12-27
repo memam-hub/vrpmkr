@@ -153,7 +153,12 @@ class ProblemInstance:
             )
         return recipe
 
-    def plot(self, outdir: str | Path, legend: bool | None = None) -> dict[str, str]:
+    def plot(
+        self,
+        outdir: str | Path,
+        legend: bool | None = None,
+        numbers: bool | None = None,
+    ) -> dict[str, str]:
         """
         Plot the scenario network and solution diagnostics.
 
@@ -161,6 +166,8 @@ class ProblemInstance:
             outdir: Path of the output directory.
             legend: Optional. True to create a figure legend; False otherwise. Defaults
                 to True for small scenario sizes (XS-L), False for (XL, XXL).
+            numbers: Optional. Whether the maps show the number of each place. By default,
+                only with up to 15 requests.
 
         Returns:
             Dict of generated plot files.
@@ -183,8 +190,9 @@ class ProblemInstance:
             legend=legend,
             show=False,
             outfile=network_path,
+            numbers=numbers,
         )
-        self.solution.plot_routes(legend=legend, show=False, outfile=routes_path)
+        self.solution.plot_routes(legend, False, routes_path, numbers)
         self.solution.plot_timing(legend=legend, show=False, outfile=timing_path)
         self.solution.plot_soc(legend=legend, show=False, outfile=soc_path)
         self.solution.plot_load(legend=legend, show=False, outfile=load_path)

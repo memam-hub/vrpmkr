@@ -26,15 +26,13 @@ from vrpmkr import (
     ScenarioTiming,
     ScenarioType,
     TownStyle,
+    style,
 )
+from vrpmkr.journey import RequestSolutionNode
 
 OUTDIR = Path(__file__).parent / "output" / "figures"
-ROUTE_COLORS = ("#1f5fbf", "#c2185b", "#00796b", "#6a1b9a", "#5d4037", "#37474f")
-MARKS = {
-    "Depot": {"marker": "s", "color": "black", "markersize": 9},
-    "Charging station": {"marker": "P", "color": "#e65100", "markersize": 10},
-    "Stop": {"marker": "o", "color": "#444444", "markersize": 5.5},
-}
+STOP_SIZE = 6.5
+COUNTS = {"max_agents": 6, "requests": 28, "stations": 3, "duplicates": 1}
 
 
 def draw(ax: Axes, instance: ProblemInstance, title: str) -> None:
@@ -43,25 +41,26 @@ def draw(ax: Axes, instance: ProblemInstance, title: str) -> None:
     town = scenario.network.streets
     assert town is not None
     town.plot(ax)
-    edge = {"linestyle": "", "markeredgecolor": "white", "zorder": 6}
-    routes = [(name, j.route) for name, j in instance.solution.agent_journeys.items()]
-    for (name, route), color in zip(routes, ROUTE_COLORS):
-        for first, second in pairwise(route):
+    for i, (name, journey) in enumerate(instance.solution.agent_journeys.items()):
+        color = style.route_color(i)
+        for first, second in pairwise(journey.route):
             x, y = zip(*scenario.network.path(first, second, name))
             ax.plot(x, y, color=color, linewidth=2.0, zorder=5, solid_capstyle="round")
-        stops = [scenario.network.node(n).location for n in route[1:-1]]
-        ax.plot(*zip(*stops), **(MARKS["Stop"] | edge | {"color": color}))
-    for places, mark in (
-        (scenario.stations, "Charging station"),
-        (scenario.depots, "Depot"),
+        stops = [
+            node for node in journey.nodes if isinstance(node, RequestSolutionNode)
+        ]
+        x, y = zip(*(node.location for node in stops))
+        ax.plot(x, y, zorder=6, **style.DELIVERY.line_style(STOP_SIZE, color))
+    for mark, points in (
+        (style.STATION, [s.location for s in scenario.stations.values()]),
+        (style.DEPOT, [d.location for d in scenario.depots.values()]),
     ):
-        if places:
-            points = [place.location for place in places.values()]
-            ax.plot(*zip(*points), **(MARKS[mark] | edge | {"zorder": 7}))
+        if points:
+            ax.plot(*zip(*points), zorder=6, **mark.line_style(STOP_SIZE))
     assert town.area is not None
     left, bottom, right, top = town.area
     ax.set(xlim=(left, right), ylim=(bottom, top), xticks=[], yticks=[], aspect="equal")
-    ax.set_title(title, loc="left", fontsize=15)
+    ax.set_title(title, fontsize=15)
 
 
 def draw_preview(instance: ProblemInstance) -> None:
@@ -83,24 +82,25 @@ def draw_preview(instance: ProblemInstance) -> None:
 
 def main() -> None:
     OUTDIR.mkdir(parents=True, exist_ok=True)
-    styles = {
+    towns = {
         "Grid city": TownStyle.grid_city(),
         "Old town": TownStyle.old_town(),
         "Small town": TownStyle.small_town(),
     }
     fig, axes = plt.subplots(1, 3, figsize=(11, 4.35), layout="constrained")
     fig.get_layout_engine().set(w_pad=0.08, h_pad=0.12)
-    for ax, (title, style) in zip(axes, styles.items()):
+    for ax, (title, town) in zip(axes, towns.items()):
         instance = InstanceMaker(seed=1).generate_one(
-            ScenarioSize.M,
+            ScenarioSize.CUSTOM,
             ScenarioType.RANDOM,
             ScenarioArrival.INCREASING,
             ScenarioTiming.LOOSE,
             context=ProblemContext.VRPL,
-            streets=style,
+            streets=town,
+            custom_counts=COUNTS,
         )
         instance.solution.validate_solution_feasibility()
-        size = f"{style.side_m / 1000:.0f} x {style.side_m / 1000:.0f} km"
+        size = f"{town.side_m / 1000:.0f} x {town.side_m / 1000:.0f} km"
         draw(ax, instance, f"{title}, {size}")
         if title == "Old town":
             draw_preview(instance)
@@ -108,10 +108,10 @@ def main() -> None:
             f"{title}: {len(instance.scenario.requests)} requests, "
             f"{len(instance.solution.agent_journeys)} vehicles"
         )
-    marks = [Line2D([], [], linestyle="", label=n, **m) for n, m in MARKS.items()]
-    route = Line2D([], [], color=ROUTE_COLORS[0], linewidth=2.0, label="Route")
+    marks = [style.DEPOT, style.STATION, style.DELIVERY]
+    route = Line2D([], [], color=style.route_color(0), linewidth=2.0, label="Route")
     fig.legend(
-        handles=[*marks, route],
+        handles=[*(mark.legend_entry() for mark in marks), route],
         loc="outside lower center",
         ncols=4,
         fontsize=15,

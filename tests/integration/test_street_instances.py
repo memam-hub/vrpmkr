@@ -156,7 +156,9 @@ class TestNetwork:
         monkeypatch.setattr(plt, "close", lambda *_: None)
         instance.solution.plot_routes(show=False)
         lines = [
-            list(zip(*line.get_data(), strict=True)) for line in plt.gca().get_lines()
+            list(zip(*line.get_data(), strict=True))
+            for line in plt.gca().get_lines()
+            if line.get_linestyle() == "-"
         ]
         monkeypatch.undo()
         plt.close("all")

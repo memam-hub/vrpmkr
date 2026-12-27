@@ -78,6 +78,7 @@ _Generated._
 | `solvers/constructive.py` | The built-in constructive heuristic. | `ConstructiveHeuristic` |
 | `spec.py` | Scenario vocabulary: sizes, spatial/temporal classes, problem contexts, and the scenario specification. | `ScenarioSize`, `ScenarioType`, `ScenarioArrival`, `ScenarioTiming`, `ClusteredEnds`, `ProblemContext`, `ProblemContextConfig`, `RequestLoadClass`, `RequestDistanceClass`, `RequestTimingClass`, `RequestTimeWindowClass`, `ScenarioSpec` |
 | `streets.py` | Street maps: road networks, and the fastest routes of a vehicle on them. | `RoadClass`, `LandUse`, `Street`, `Block`, `StreetPosition`, `StreetRoute`, `RouteTable`, `StreetMap` |
+| `style.py` | The look of all plots: colors, markers, and legends. | `Mark` |
 | `towns.py` | Generated towns: street maps that look like a grid city, an old town, or a small town. | `TownGenerationError`, `TownStyle` |
 | `validation.py` | Feasibility validation of a complete solution, whichever algorithm produced it. | `SolutionFeasibilityError` |
 <!-- /generated -->
@@ -123,10 +124,12 @@ flowchart LR
   network --> core
   network --> driving_cycles
   network --> streets
+  network --> style
   plotting --> core
   plotting --> journey
   plotting --> network
   plotting -.-> solution
+  plotting --> style
   recipe -.-> scenario
   registry --> core
   scenario --> core
@@ -134,6 +137,7 @@ flowchart LR
   scenario --> network
   scenario --> registry
   scenario --> spec
+  scenario --> style
   solution --> journey
   solution --> plotting
   solution --> scenario
@@ -148,6 +152,7 @@ flowchart LR
   streets --> core
   streets --> driving_cycles
   streets --> recipe
+  streets --> style
   towns --> core
   towns --> streets
   validation --> core

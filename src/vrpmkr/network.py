@@ -8,22 +8,20 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
 
 import matplotlib.patheffects as path_effects
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
+from . import style
 from .core import (
     AnyRequest,
     BaseAgent,
@@ -34,15 +32,6 @@ from .core import (
 )
 from .driving_cycles import DrivingCycle, DrivingProfile, TrafficLevel
 from .streets import Point, StreetMap
-
-
-@contextmanager
-def plot_style() -> Iterator[None]:
-    """Use the font of all plots while a plot is drawn, and restore it afterwards."""
-    with plt.rc_context():
-        plt.rc("text", usetex=False)
-        plt.rc("font", family="serif", size=24)
-        yield
 
 
 class NodeType(StrEnum):
@@ -57,6 +46,16 @@ class NodeType(StrEnum):
     station = "f"  # charging station node
     final = "h"  # final depot/hub node
     freight = "s"  # single-node freight stop (delivery-then-pickup)
+
+
+_MARKS = {
+    NodeType.final: style.DEPOT,
+    NodeType.station: style.STATION,
+    NodeType.freight: style.STOP,
+    NodeType.pickup: style.PICKUP,
+    NodeType.delivery: style.DELIVERY,
+}
+_MAX_REQUESTS_WITH_NUMBERS = 15  # by default, i.e., in the sizes XS and S
 
 
 class NodeName:
@@ -835,51 +834,25 @@ class Network:
             data_dict["times_min"] = self.times_min.tolist()
         return data_dict
 
-    def _agent_colors(self) -> list[str]:
-        """A list of colors for plotting agent data."""
-        return [
-            "k",
-            "tab:orange",
-            "darkblue",
-            "darkgreen",
-            "tab:red",
-            "tab:brown",
-            "tab:olive",
-            "darkblue",
-            "darkred",
-            "tab:gray",
-        ]
-
-    def _legend_style(self) -> dict[str, Any]:
-        """Settings of a legend: next to a street map, or where there is space."""
-        style: dict[str, Any] = {"framealpha": 0.7, "edgecolor": "k", "facecolor": "w"}
-        if self.streets is None:
-            return style | {"loc": "best"}
-        return style | {"loc": "center left", "bbox_to_anchor": (1.02, 0.5)}
-
     def _plot_base(
         self,
         title: str,
-        legend: bool,
-    ) -> tuple[Figure, Axes]:
+        stop_marks: Mapping[str, style.Mark] | None,
+        numbers: bool | None,
+        colors: Mapping[str, str] | None = None,
+    ) -> tuple[Axes, list[Artist], list[Artist]]:
         """
         Internal method to plot the network nodes with different markers and colors.
 
         Args:
             title: Diagram title.
-            legend: Whether to create a legend for the plot.
+            stop_marks: Mark of each freight stop, by node name.
+            numbers: See plot_network.
+            colors: Color of the vehicle that serves a stop, by node name.
 
         Returns:
-            tuple[matplotlib.figure.Figure, matplotlib.axes.Axes]: Plotting objects.
+            tuple: The axes, and the legend entries of the places and of the land use.
         """
-        # deliberately ignore initial nodes to raise if not skipped
-        node_plot_params = {
-            NodeType.final: ("tab:gray", "o", "Hub"),
-            NodeType.pickup: ("tab:blue", "s", "Pickup"),
-            NodeType.delivery: ("tab:purple", "s", "Delivery"),
-            NodeType.freight: ("tab:green", "D", "Freight"),  # can be p/d/d-p/m
-            NodeType.station: ("tab:red", "p", "Station"),
-        }
         # prepare figure and axis
         fig, ax = plt.subplots()
         fig.set_size_inches(18.5, 10.5, forward=True)
@@ -888,100 +861,85 @@ class Network:
         if title:
             ax.set_title(title, pad=12)
         # set axis limits
-        x_lim = (self._x_min - self._edge_pad, self._x_max + self._edge_pad)
-        ax.set_xlim(x_lim)
-        y_lim = (self._y_min - self._edge_pad, self._y_max + self._edge_pad)
-        ax.set_ylim(y_lim)
+        low = min(self._x_min, self._y_min)
+        high = max(self._x_max, self._y_max)
+        if 0.0 <= low < high - low:  # most maps start at (0, 0)
+            low = 0.0
+        limits = (low - self._edge_pad, high + self._edge_pad)
+        ax.set(xlim=limits, ylim=limits)
         if self.streets is None:
             ax.grid(True, alpha=0.5)
         else:
             self.streets.plot(ax)
-            ax.set_aspect("equal")
-        # plot all nodes
-        for node in self.nodes:
-            # skip writing initial nodes (already covered by hubs)
-            if node.type == NodeType.initial:
+        ax.set_aspect("equal")
+        # initial nodes are at the same place as the final ones
+        nodes = [node for node in self.nodes if node.type != NodeType.initial]
+        size = 23.0 * min(1.0, (60 / max(1, len(nodes))) ** 0.5)
+        marks = [(stop_marks or {}).get(n.name, _MARKS[n.type]) for n in nodes]
+        if numbers is None:
+            starts = (NodeType.pickup, NodeType.freight)
+            nr_requests = sum(node.type in starts for node in nodes)
+            numbers = nr_requests <= _MAX_REQUESTS_WITH_NUMBERS
+        for node, mark in zip(nodes, marks, strict=True):
+            line = mark.line_style(size, (colors or {}).get(node.name))
+            ax.plot(*node.location, **line, zorder=2 + mark.scale)
+            if not numbers:
                 continue
-            color, marker, _ = node_plot_params[node.type]
-            ax.scatter(
-                node.location[0],
-                node.location[1],
-                s=360,
-                alpha=1.0,
-                edgecolors="k",
-                c=color,
-                marker=marker,
-            )
-            fig_txt = ax.text(
-                node.location[0],
-                node.location[1],
+            number = ax.text(
+                *node.location,
                 str(NodeName.index(node.name)),
-                bbox={"facecolor": "none", "alpha": 0},
                 ha="center",
                 va="center",
                 color="w",
-                fontweight="normal",
+                fontsize=0.7 * size,
+                weight="bold",
+                zorder=5,
             )
-            fig_txt.set_path_effects(
-                [
-                    path_effects.Stroke(linewidth=3, foreground="black"),
-                    path_effects.Normal(),
-                ]
-            )
+            outline = path_effects.Stroke(linewidth=2, foreground="black")
+            number.set_path_effects([outline, path_effects.Normal()])
 
-        # add legend
-        present_types = {n.type for n in self.nodes if n.type != NodeType.initial}
-        if legend:
-            legend_elements: list[Artist] = []
-            for n_type, (color, marker, name) in node_plot_params.items():
-                if n_type in present_types:
-                    legend_elements.append(
-                        Line2D(
-                            [0],
-                            [1],
-                            color="w",
-                            markersize=16,
-                            markeredgecolor="k",
-                            alpha=1.0,
-                            label=name,
-                            marker=marker,
-                            markerfacecolor=color,
-                        )
-                    )
-            if self.streets is not None:
-                for use, color in self.streets.land_use_colors().items():
-                    name = use.replace("_", " ").capitalize()
-                    patch = Patch(facecolor=color, edgecolor="k", label=name)
-                    legend_elements.append(patch)
-            # legend_elements is never completely empty, this is fine
-            ax.legend(handles=legend_elements, **self._legend_style())
-        return fig, ax
+        order = [*_MARKS.values(), style.PICKUP_AND_DELIVERY]
+        places: list[Artist] = [m.legend_entry(16) for m in order if m in marks]
+        land_use: list[Artist] = []
+        if self.streets is not None:
+            for use, color in self.streets.land_use_colors().items():
+                name = use.replace("_", " ").capitalize()
+                land_use.append(Patch(facecolor=color, edgecolor="k", label=name))
+        return ax, places, land_use
 
-    @plot_style()
+    @style.plot_style()
     def plot_network(
         self,
         title: str = "",
         legend: bool = False,
         show: bool = True,
         outfile: str = "",
+        stop_marks: Mapping[str, style.Mark] | None = None,
+        numbers: bool | None = None,
     ) -> None:
         """
-        Plot the network nodes, with each node type in a unique color and marker.
+        Plot the network nodes, with each node type in a unique shape.
 
         Args:
             title: Diagram title. Default is empty.
             legend: Whether to create a legend for the plot. Default is False.
             show: Whether to show the plot. Default is True.
             outfile: File name to save the plot figure.
+            stop_marks: Optional. Mark of each freight stop, by node name, see
+                ProblemScenario.stop_marks. By default, all of them look the same.
+            numbers: Optional. Whether to show the number of each place. By default, only
+                with up to 15 requests.
         """
-        self._plot_base(title=title, legend=legend)
+        ax, places, land_use = self._plot_base(title, stop_marks, numbers)
+        if legend:
+            style.add_legend(ax, places + land_use)
         if outfile:
             plt.savefig(Path(outfile), bbox_inches="tight", dpi=300)
         if show:
             plt.show()
         plt.close()
 
-    @plot_style()
+    @style.plot_style()
     def plot_route(
         self,
         routes: dict[str, list[str]],
@@ -989,10 +947,12 @@ class Network:
         legend: bool = False,
         show: bool = True,
         outfile: str = "",
+        stop_marks: Mapping[str, style.Mark] | None = None,
+        numbers: bool | None = None,
     ) -> None:
         """
-        Plot the network nodes, with each node type in a unique color and marker.
-        Then, highlight the agent routes between them using different colored arrows.
+        Plot the network nodes, with each node type in a unique shape, and the agent
+        routes between them. Each route and the stops on it have the color of the agent.
 
         Args:
             routes: Dict of agent routes. A route is an array of node names.
@@ -1000,16 +960,26 @@ class Network:
             legend: Whether to create a legend for the plot. Default is False
             show: Whether to show the plot. Default is True.
             outfile: File name to save the plot figure.
+            stop_marks: Optional. Mark of each freight stop, by node name, see
+                ProblemScenario.stop_marks. By default, all of them look the same.
+            numbers: Optional. Whether to show the number of each place. By default, only
+                with up to 15 requests.
         """
-        _, ax = self._plot_base(title=title, legend=False)  # always disable
+        stops = (NodeType.pickup, NodeType.delivery, NodeType.freight)
+        colors = {
+            name: style.route_color(i)
+            for i, route in enumerate(routes.values())
+            for name in route
+            if NodeName.type(name) in stops
+        }
+        ax, places, land_use = self._plot_base(title, stop_marks, numbers, colors)
         # plot route as lines between nodes
-        a_colors = self._agent_colors()
-        a_handles = []
+        a_handles: list[Artist] = []
         for i, (a_name, r) in enumerate(routes.items()):
             # ignore dummy routes
             if len(r) < 2:
                 continue
-            a_color = a_colors[(i % len(a_colors))]
+            a_color = style.route_color(i)
             a_handles.append(Line2D([0], [0], color=a_color, lw=2.0, label=a_name))
 
             for j in range(len(r) - 1):
@@ -1036,11 +1006,8 @@ class Network:
                     fc=a_color,
                     zorder=0,
                 )
-        if legend and a_handles:
-            node_legend = ax.get_legend()
-            if node_legend is not None:
-                ax.add_artist(node_legend)
-            ax.legend(handles=a_handles, title="Routes", **self._legend_style())
+        if legend:
+            style.add_legend(ax, places + a_handles + land_use)
         if outfile:
             plt.savefig(outfile, bbox_inches="tight", dpi=300)
         if show:

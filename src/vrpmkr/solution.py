@@ -150,10 +150,14 @@ class ProblemSolution:
         validate_solution(self, tol)
 
     def plot_routes(
-        self, legend: bool = False, show: bool = True, outfile: str = ""
+        self,
+        legend: bool = False,
+        show: bool = True,
+        outfile: str = "",
+        numbers: bool | None = None,
     ) -> None:
         """Plot the agent routes over the network. See plotting.plot_routes."""
-        plotting.plot_routes(self, legend=legend, show=show, outfile=outfile)
+        plotting.plot_routes(self, legend, show, outfile, numbers)
 
     def plot_timing(
         self, legend: bool = False, show: bool = True, outfile: str = ""

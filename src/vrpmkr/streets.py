@@ -20,6 +20,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection, PolyCollection
 
+from . import style
 from .core import Validator
 from .driving_cycles import DrivingProfile, combine
 from .recipe import checksum_of
@@ -75,28 +76,6 @@ class LandUse(StrEnum):
     PUBLIC = "public"  # schools, hospitals, and the like
     OPEN_SPACE = "open_space"  # parks
     FARMLAND = "farmland"
-
-
-_LAND_USE_COLORS: dict[LandUse, str] = {
-    LandUse.RESIDENTIAL: "#fbf3da",
-    LandUse.MIXED: "#f8d9b5",
-    LandUse.COMMERCIAL: "#f3bcbc",
-    LandUse.INDUSTRIAL: "#d5cbe6",
-    LandUse.PUBLIC: "#bcd9ee",
-    LandUse.OPEN_SPACE: "#c0e0b4",
-    LandUse.FARMLAND: "#f1f5e6",
-}
-
-# color and line width per kind of road, from background to foreground
-_LINE_STYLE: dict[RoadClass, tuple[str, float]] = {
-    RoadClass.LANE: ("#c9c5bd", 1.5),
-    RoadClass.STREET: ("#c9c5bd", 2.0),
-    RoadClass.COLLECTOR: ("#aca69b", 3.0),
-    RoadClass.COUNTRY_ROAD: ("#b5afa4", 2.5),
-    RoadClass.ARTERIAL: ("#8f897e", 4.0),
-    RoadClass.RAMP: ("#d9a441", 2.5),
-    RoadClass.HIGHWAY: ("#d9a441", 5.0),
-}
 
 
 @dataclass(frozen=True)
@@ -805,14 +784,14 @@ class StreetMap:
                 PolyCollection(
                     [b.outline for b in blocks],
                     facecolors=[
-                        _LAND_USE_COLORS[b.land_use] for b in blocks if b.land_use
+                        style.LAND_USE_COLORS[b.land_use] for b in blocks if b.land_use
                     ],
                     zorder=-3,
                 )
             )
         # full width up to a side of 3 km, then thinner to keep the streets apart
         scale = min(1.0, (3_000.0 / self.side_m) ** 0.8)
-        for road, (color, width) in _LINE_STYLE.items():
+        for road, (color, width) in style.ROAD_LINES.items():
             lines = [self.line(i) for i, s in enumerate(self.streets) if s.road == road]
             ax.add_collection(
                 LineCollection(
@@ -827,7 +806,7 @@ class StreetMap:
     def land_use_colors(self) -> dict[LandUse, str]:
         """Return the color of each land use on the map, see plot."""
         present = {use for s in self.streets for use in (s.left, s.right)}
-        return {u: color for u, color in _LAND_USE_COLORS.items() if u in present}
+        return {u: style.LAND_USE_COLORS[u] for u in LandUse if u in present}
 
     @cached_property
     def checksum(self) -> str:

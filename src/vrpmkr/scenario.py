@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from . import registry
+from . import registry, style
 from .core import (
     AnyRequest,
     BaseAgent,
@@ -29,7 +29,7 @@ from .journey import (
     SolutionNode,
     StationSolutionNode,
 )
-from .network import Network, NetworkNode
+from .network import Network, NetworkNode, NodeName
 from .spec import (
     ProblemContext,
     ScenarioSize,
@@ -467,8 +467,23 @@ class ProblemScenario:
                         f"{a_name} cannot reach {node_name} from its start"
                     )
 
+    @property
+    def stop_marks(self) -> dict[str, style.Mark]:
+        """How plots show each freight stop, by node name: pickup, delivery, or both."""
+        return {
+            NodeName.make_freight_name(NodeName.index(name)): style.stop_mark(
+                request.load_pickup, request.load_delivery
+            )
+            for name, request in self.requests.items()
+            if isinstance(request, FreightRequest)
+        }
+
     def plot_network(
-        self, legend: bool | None = None, show: bool = True, outfile: str = ""
+        self,
+        legend: bool | None = None,
+        show: bool = True,
+        outfile: str = "",
+        numbers: bool | None = None,
     ) -> None:
         """
         Plot the scenario network and optionally save it, dispatches to network.
@@ -477,6 +492,8 @@ class ProblemScenario:
             legend: Optional. Whether to create a legend for the plot. Default is False.
             show: Optional. Whether to show the plot. Default is True.
             outfile: File name to save plot figure. File is not created if empty.
+            numbers: Optional. Whether to show the number of each place. By default, only
+                with up to 15 requests.
         """
         if legend is None:
             legend = True
@@ -487,6 +504,8 @@ class ProblemScenario:
             legend=legend,
             show=show,
             outfile=outfile,
+            stop_marks=self.stop_marks,
+            numbers=numbers,
         )
 
     @classmethod

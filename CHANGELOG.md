@@ -97,6 +97,17 @@ longer load.
 - Requests with equal opening times are served in the order in which they were generated.
 - `SolutionInfo.solver_name` is empty by default.
 
+**Plots**
+- All plots use the same colors and markers, which are set in one place (`vrpmkr.style`).
+  Shapes stand for what happens at a place: pickup, delivery, both, station, or depot.
+  Colors stand for vehicles, also for the stops that they serve.
+- Markers shrink with many locations. Only instances with up to 15 requests have numbers,
+  unless you set `numbers`.
+- Legends are on the right of the plots, and maps keep their proportions.
+- The timing plot shows the time windows of freight stops in the rows of their stops.
+  Before, they could be in the row of another stop. Stops without a time window have a thin
+  line.
+
 **Maps**
 - **BREAKING:** Maps without streets go from (0, 0) to (10,000, 10,000), like those with
   streets. Before, they started at (10,000, 10,000).

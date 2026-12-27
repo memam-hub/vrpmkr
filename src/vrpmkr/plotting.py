@@ -10,10 +10,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.lines import Line2D
+from matplotlib.ticker import MaxNLocator, PercentFormatter
 
-from .core import PassengerRequest
+from . import style
+from .core import FreightRequest, PassengerRequest
 from .journey import RequestSolutionNode
-from .network import NodeName, NodeType, plot_style
+from .network import NodeName, NodeType
 
 if TYPE_CHECKING:
     from .solution import ProblemSolution
@@ -85,15 +87,17 @@ def plot_routes(
     legend: bool = False,
     show: bool = True,
     outfile: str = "",
+    numbers: bool | None = None,
 ) -> None:
     """
-    Plot the network nodes with agent routes as arrows designating their routes.
-    See Network.plot_route.
+    Plot the network nodes and the agent routes, see Network.plot_route.
 
     Args:
         legend: Optional. Whether to create a legend for the plot. Default is False.
         show: Optional. Whether to show the plot. Default is True.
         outfile: File name to save plot figure. File is not created if empty.
+        numbers: Optional. Whether to show the number of each place. By default, only
+            with up to 15 requests.
     """
     agent_routes = dict(
         sorted(
@@ -106,10 +110,27 @@ def plot_routes(
         legend=legend,
         show=show,
         outfile=outfile,
+        stop_marks=solution.scenario.stop_marks,
+        numbers=numbers,
     )
 
 
-@plot_style()
+def _stops_open_all_day(solution: ProblemSolution) -> set[str]:
+    """Names of the freight stops that are open from the start until the last one closes."""
+    stops = {
+        name: request
+        for name, request in solution.scenario.requests.items()
+        if isinstance(request, FreightRequest)
+    }
+    end = max((r.tw_late + r.service_time for r in stops.values()), default=0.0)
+    return {
+        name
+        for name, r in stops.items()
+        if r.tw_early <= 0.0 and r.tw_late + r.service_time > end - 1.0
+    }
+
+
+@style.plot_style()
 def plot_timing(
     solution: ProblemSolution,
     default_id: int = 0,
@@ -123,7 +144,7 @@ def plot_timing(
     connected line through the requests (and depots/stations) it visits.
 
     Args:
-        default_id: Y-value used for non-location nodes (agent start, station, hub).
+        default_id: Y-value used for non-location nodes (depot, station).
         legend: Optional. Whether to create a legend for the plot. Default is False.
         show: Optional. Whether to show the plot. Default is True.
         outfile: File name to save plot figure. File is not created if empty.
@@ -135,42 +156,27 @@ def plot_timing(
     ax.grid(True, alpha=0.5)
     ax.set_title(f"Timing: {solution.scenario.spec.name}", pad=12)
 
-    # colors and markers
-    p_color, p_marker = "tab:blue", "s"  # pickup
-    d_color, d_marker = "tab:purple", "s"  # delivery
-    f_color, f_marker = "tab:green", "D"  # freight (single) stop
-    darp_like = False
-    for i, r in enumerate(solution.scenario.requests.values(), start=1):
+    requests = solution.scenario.requests
+    window_marks: list[style.Mark] = []
+    all_day = _stops_open_all_day(solution)
+    for r_name, r in requests.items():
         if isinstance(r, PassengerRequest):
-            darp_like = True
-            ax.plot(
-                [r.tw_pickup_early, r.tw_pickup_late],
-                [i, i],
-                color=p_color,
-                marker=p_marker,
-                markersize=14,
-                linewidth=4,
-            )
-            ax.plot(
-                [r.tw_delivery_early, r.tw_delivery_late],
-                [i, i],
-                color=d_color,
-                marker=d_marker,
-                markersize=14,
-                linewidth=4,
-            )
+            windows = [
+                (style.PICKUP, r.tw_pickup_early, r.tw_pickup_late),
+                (style.DELIVERY, r.tw_delivery_early, r.tw_delivery_late),
+            ]
         else:
-            ax.plot(
-                [r.tw_early, r.tw_late],
-                [i, i],
-                color=f_color,
-                marker=f_marker,
-                markersize=14,
-                linewidth=4,
-            )
+            mark = style.stop_mark(r.load_pickup, r.load_delivery)
+            windows = [(mark, r.tw_early, r.tw_late)]
+        row = NodeName.index(r_name)
+        for mark, early, late in windows:
+            line = mark.window_style()
+            if r_name in all_day:
+                line["linewidth"] = 1.0
+            ax.plot([early, late], [row, row], **line)
+            if mark not in window_marks:
+                window_marks.append(mark)
 
-    a_colors = solution.scenario.network._agent_colors()
-    a_marker = "o"
     t_max = 0.0
     for a_idx, (a_name, a_sol) in enumerate(
         dict(sorted(solution.agent_journeys.items())).items()
@@ -189,15 +195,15 @@ def plot_timing(
             ax.plot(
                 pts_t,
                 pts_y,
-                color=a_colors[a_idx % len(a_colors)],
-                marker=a_marker,
+                color=style.route_color(a_idx),
+                marker="o",
                 markersize=8,
                 linewidth=2,
                 label=a_name,
             )
 
     ax.set_ylim(-0.5, len(solution.scenario.requests) + 0.5)
-    ax.set_yticks(range(len(solution.scenario.requests) + 1))
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=20, integer=True))
     tw_max = max(
         (r.tw_delivery_late if isinstance(r, PassengerRequest) else r.tw_late)
         for r in solution.scenario.requests.values()
@@ -208,50 +214,14 @@ def plot_timing(
     ax.set_xticks(np.arange(0, t_max, tick))
 
     if legend:
-        handles: list[Artist]
-        if darp_like:
-            handles = [
-                Line2D(
-                    [0],
-                    [0],
-                    color=p_color,
-                    marker=p_marker,
-                    linewidth=3,
-                    label="Pickup TW",
-                ),
-                Line2D(
-                    [0],
-                    [0],
-                    color=d_color,
-                    marker=d_marker,
-                    linewidth=3,
-                    label="Delivery TW",
-                ),
-            ]
-            labels = ["Pickup TW", "Delivery TW"]
-        else:
-            handles = [
-                Line2D(
-                    [0],
-                    [0],
-                    color=f_color,
-                    marker=f_marker,
-                    linewidth=3,
-                    label="Freight-stop TW",
-                ),
-            ]
-            labels = ["Freight-stop TW"]
-        a_handles, a_labels = ax.get_legend_handles_labels()
-        handles += a_handles
-        labels += a_labels
-        ax.legend(
-            handles,
-            labels,
-            loc="best",
-            framealpha=0.7,
-            edgecolor="k",
-            facecolor="w",
-        )
+        handles: list[Artist] = [
+            Line2D([], [], label=f"{mark.label}: time window", **mark.window_style())
+            for mark in window_marks
+        ]
+        if all_day:
+            thin = Line2D([], [], color="k", linewidth=1.0, label="Open all day")
+            handles.append(thin)
+        style.add_legend(ax, handles + ax.get_legend_handles_labels()[0])
 
     if outfile:
         plt.savefig(outfile, bbox_inches="tight", dpi=300)
@@ -260,7 +230,7 @@ def plot_timing(
     plt.close()
 
 
-@plot_style()
+@style.plot_style()
 def plot_soc(
     solution: ProblemSolution,
     legend: bool = False,
@@ -276,7 +246,6 @@ def plot_soc(
         outfile: File name to save plot figure. File is not created if empty.
     """
     series, t_max, _ = _agent_soc_load_series(solution)
-    a_colors = solution.scenario.network._agent_colors()
 
     # prepare figure and axis
     fig, ax = plt.subplots()
@@ -289,43 +258,34 @@ def plot_soc(
     ax.set_ylim(0.0, 1.01)
     soc_min_values = sorted({a.soc_min for a in solution.scenario.agents.values()})
     ax.set_yticks(sorted({0.0, *soc_min_values, 0.5, 0.75, 1.0}))
+    ax.yaxis.set_major_formatter(PercentFormatter(1.0, symbol=None))
 
     handles: list[Artist] = []
-    labels: list[str] = []
     # soc data
     for a_idx, (a_name, a_sol) in enumerate(series.items()):
         (h,) = ax.plot(
             a_sol["t_soc"],
             a_sol["soc"],
-            color=a_colors[a_idx % len(a_colors)],
+            color=style.route_color(a_idx),
             marker="o",
             markersize=6,
             linewidth=2,
             label=f"{a_name}",
         )
         handles.append(h)
-        labels.append(a_name)
-    for i, soc_min in enumerate(soc_min_values):
+    for soc_min in soc_min_values:
         min_line = ax.axhline(
             soc_min,
             c="k",
             alpha=0.7,
             ls="--",
             lw=3,
-            label="min SoC" if i == 0 else None,
+            label="min SoC" if len(soc_min_values) == 1 else "min SoC (per agent)",
         )
     handles.append(min_line)
-    labels.append("min SoC" if len(soc_min_values) == 1 else "min SoC (per agent)")
 
     if legend:
-        ax.legend(
-            handles,
-            labels,
-            loc="best",
-            framealpha=0.7,
-            edgecolor="k",
-            facecolor="w",
-        )
+        style.add_legend(ax, handles)
 
     if outfile:
         plt.savefig(outfile, bbox_inches="tight", dpi=300)
@@ -334,7 +294,7 @@ def plot_soc(
     plt.close()
 
 
-@plot_style()
+@style.plot_style()
 def plot_load(
     solution: ProblemSolution,
     legend: bool = False,
@@ -350,7 +310,6 @@ def plot_load(
         outfile: File name to save plot figure. File is not created if empty.
     """
     series, t_max, max_load = _agent_soc_load_series(solution)
-    a_colors = solution.scenario.network._agent_colors()
     load_unit = next(iter(solution.scenario.agents.values())).LOAD_UNIT_LABEL
 
     # prepare figure and axis
@@ -362,34 +321,24 @@ def plot_load(
     ax.set_title(f"Load: {solution.scenario.spec.name}", pad=12)
     ax.set_xlim(0, max(1.0, t_max))
     ax.set_ylim(-0.1, max_load)
-    nr_ticks = min(int(max_load) + 1, 10)
-    ax.set_yticks(np.linspace(0, int(max_load), nr_ticks))
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=10, integer=True))
 
     handles: list[Artist] = []
-    labels: list[str] = []
     # load data
     for a_idx, (a_name, a_sol) in enumerate(series.items()):
         (h,) = ax.plot(
             a_sol["t_load"],
             a_sol["load"],
-            color=a_colors[a_idx % len(a_colors)],
+            color=style.route_color(a_idx),
             marker="o",
             markersize=6,
             linewidth=2,
             label=f"{a_name}",
         )
         handles.append(h)
-        labels.append(a_name)
 
     if legend:
-        ax.legend(
-            handles,
-            labels,
-            loc="best",
-            framealpha=0.7,
-            edgecolor="k",
-            facecolor="w",
-        )
+        style.add_legend(ax, handles)
 
     if outfile:
         plt.savefig(outfile, bbox_inches="tight", dpi=300)
