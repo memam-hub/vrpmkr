@@ -47,6 +47,8 @@ from .recipe import (
     scenario_checksum,
 )
 from .scenario import (
+    ObjectiveComponents,
+    ObjectiveCostParameters,
     ProblemScenario,
     ScenarioFeasibilityError,
     ScenarioLimits,
@@ -90,6 +92,19 @@ def _serialized(data: dict[str, Any]) -> dict[str, Any]:
     """An independent copy, with lists instead of tuples as after loading a file."""
     copied: dict[str, Any] = json.loads(json.dumps(data))
     return copied
+
+
+def _total_cost(instance: ProblemInstance) -> float:
+    """Objective of the built-in solution of an instance."""
+    return instance.solution.solution_info.objective
+
+
+def _delay_cost(instance: ProblemInstance) -> float:
+    """Penalty for late visits in the built-in solution of an instance."""
+    _, components, _ = instance.scenario.evaluate_objective(
+        instance.solution.agent_journeys
+    )
+    return components[ObjectiveComponents.DELAY]
 
 
 class InstanceMaker:
@@ -491,6 +506,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
+        objective_costs: ObjectiveCostParameters | None = None,
         streets: StreetMap | TownStyle | None = None,
         traffic: TrafficLevel = TrafficLevel.DENSE,
         clustered_ends: ClusteredEnds = ClusteredEnds.PICKUPS,
@@ -528,6 +544,8 @@ class InstanceMaker:
                 ScenarioLimits.default(context): up to 15 min of delay for DARP, and
                 soft time windows without a limit for freight. For hard time windows,
                 use ScenarioLimits(max_delay_min=0.0).
+            objective_costs: Optional. Penalties for waiting and delays, per minute. A
+                higher penalty for delays gives larger fleets, see _grow_fleet.
             streets: Optional. Street map, or the style of a town, e.g.,
                 TownStyle.old_town(), for which a map is generated from the seed. All
                 locations are then on the streets, and every agent takes its fastest
@@ -577,6 +595,7 @@ class InstanceMaker:
             index_digits=index_digits,
         )
         limits = limits or ScenarioLimits.default(context)
+        objective_costs = objective_costs or ObjectiveCostParameters()
         inputs = _serialized(
             self._shared_inputs(
                 context,
@@ -585,6 +604,7 @@ class InstanceMaker:
                 station_pool,
                 driving_cycle,
                 limits,
+                objective_costs,
                 streets,
                 traffic,
             )
@@ -628,6 +648,7 @@ class InstanceMaker:
                     station_pool,
                     driving_cycle or DrivingCycle.wltc(),
                     limits,
+                    objective_costs,
                     traffic,
                 )
             except (
@@ -664,6 +685,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None = None,
         driving_cycle: DrivingCycle | None = None,
         limits: ScenarioLimits | None = None,
+        objective_costs: ObjectiveCostParameters | None = None,
         streets: StreetMap | TownStyle | None = None,
         traffic: TrafficLevel = TrafficLevel.DENSE,
         clustered_ends: ClusteredEnds | None = None,
@@ -698,6 +720,7 @@ class InstanceMaker:
             agent_pool: Optional; see generate_one.
             driving_cycle: Optional; see generate_one.
             limits: Optional; see generate_one.
+            objective_costs: Optional; see generate_one.
             streets: Optional street map, or the style of a town, for which a map is
                 generated from base_seed; see generate_one.
             station_pool: Optional; see generate_one.
@@ -728,6 +751,7 @@ class InstanceMaker:
             else [ScenarioSize(size) for size in sizes]
         )
         limits = limits or ScenarioLimits.default(context)
+        objective_costs = objective_costs or ObjectiveCostParameters()
         inputs = _serialized(
             self._shared_inputs(
                 context,
@@ -736,6 +760,7 @@ class InstanceMaker:
                 station_pool,
                 driving_cycle,
                 limits,
+                objective_costs,
                 streets,
                 traffic,
             )
@@ -804,6 +829,7 @@ class InstanceMaker:
                     streets=street_map,
                     traffic=traffic,
                     limits=limits,
+                    objective_costs=objective_costs,
                     clustered_ends=ends,
                 )
                 generation_time_s = time.perf_counter() - t0
@@ -998,6 +1024,9 @@ class InstanceMaker:
         if (cycle := inputs["driving_cycle"]) is not None:
             inputs["driving_cycle"] = DrivingCycle.from_dict(cycle)
         inputs["limits"] = ScenarioLimits.from_dict(inputs["limits"])
+        inputs["objective_costs"] = ObjectiveCostParameters.from_dict(
+            inputs["objective_costs"]
+        )
         if (streets := inputs["streets"]) is not None:
             if "style" not in streets:
                 inputs["streets"] = StreetMap.from_dict(streets)
@@ -1022,6 +1051,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None,
         driving_cycle: DrivingCycle | None,
         limits: ScenarioLimits,
+        objective_costs: ObjectiveCostParameters,
         streets: StreetMap | TownStyle | None,
         traffic: TrafficLevel,
     ) -> dict[str, Any]:
@@ -1054,6 +1084,7 @@ class InstanceMaker:
             ),
             "traffic": traffic,
             "limits": limits.to_dict(),
+            "objective_costs": objective_costs.to_dict(),
             "freight_window_share": self._freight_window_share,
             "initial_charge": self._initial_charge,
         }
@@ -1082,6 +1113,7 @@ class InstanceMaker:
         station_pool: list[BaseStation] | None,
         driving_cycle: DrivingCycle,
         limits: ScenarioLimits,
+        objective_costs: ObjectiveCostParameters,
         traffic: TrafficLevel,
     ) -> ProblemInstance:
         """
@@ -1191,6 +1223,7 @@ class InstanceMaker:
                     network=network,
                     generation_data=generation_data,
                     limits=limits,
+                    objective_costs=objective_costs,
                 )
                 return ProblemInstance(scenario=scenario, make_solution_in=True), ""
             except (ScenarioFeasibilityError, SolutionGenerationError) as excp:
@@ -1211,6 +1244,10 @@ class InstanceMaker:
         This assumes that more agents never hurt. The heuristic does not guarantee that,
         so the result can be slightly larger than the smallest feasible fleet, but it is
         always feasible.
+
+        If some visits are still late, one agent more is added as long as this lowers the
+        total cost. Otherwise, an instance without a maximum delay could have so few
+        agents that the penalties for delays cost more than the missing agents.
 
         Args:
             max_agents: Largest fleet to try.
@@ -1251,7 +1288,7 @@ class InstanceMaker:
             # doubling can skip max_agents (e.g., 1, 2, 4 with max_agents=3): try it, too
             if lo_fail < max_agents and probe(max_agents):
                 hi_success = max_agents
-        if hi_success is None or best_instance is None:
+        if hi_success is None or best_n is None or best_instance is None:
             raise InstanceGenerationError(
                 f"could not build a feasible fleet within {max_agents} agents "
                 f"(dynamic fleet growth); last error: {last_error}"
@@ -1264,6 +1301,12 @@ class InstanceMaker:
                 high = mid - 1
             else:
                 low = mid + 1
+
+        while best_n < max_agents and _delay_cost(best_instance) > 0.0:
+            larger, _ = try_build(best_n + 1)
+            if larger is None or _total_cost(larger) >= _total_cost(best_instance):
+                break
+            best_n, best_instance = best_n + 1, larger
         return best_instance
 
     @staticmethod

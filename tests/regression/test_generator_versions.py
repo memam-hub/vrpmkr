@@ -24,18 +24,18 @@ pytestmark = pytest.mark.regression
 
 # If these scenarios change on purpose, add a version to GENERATOR_RELEASES and replace
 # both the version and the checksums.
-PINNED_VERSION = 11
+PINNED_VERSION = 12
 PINNED_CHECKSUMS = {
     (
         ProblemContext.DARP,
         ScenarioSize.M,
         ScenarioType.RANDOM,
-    ): "8a20d5f8b4a86f8d38cb1b80996d29315da2781cf6256c9d9aefe56bb6213d02",
+    ): "7726daafaf15a9d2026a8a6943260264564142a9f2d9057fa6fd5f194fab3d36",
     (
         ProblemContext.VRPPD,
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
-    ): "ce94f68f84a767bf0f1d56dd259c2b36d6de02344b1e215cd50bca38c108afec",
+    ): "8163cb6f25bd304a529f660170ce6316ed1bf51743a63485c2258e638ead27bc",
     (
         ProblemContext.VRPB,
         ScenarioSize.M,
@@ -50,12 +50,12 @@ PINNED_CHECKSUMS = {
         ProblemContext.VRPMDP,
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
-    ): "9583eb5cc22f4f28828b2e7450146f2322c2a58a880b31c5501b47ded8d9b6c0",
+    ): "ef7f000f9a65e6089ccccefbc2ffcf0c26b07b033c59ea6dfc09c1e5351dfdc2",
     (
         ProblemContext.DARP,
         ScenarioSize.L,
         ScenarioType.MIXED,
-    ): "094517ec55f7f428c921639f4be7e907c3a4eced8ab40d0f85f9e3add211d1fb",
+    ): "00da567d4b691f303013ce82b3a120df08a38b246bef97eea63033fee1edd7f5",
     (
         ProblemContext.VRPL,
         ScenarioSize.L,

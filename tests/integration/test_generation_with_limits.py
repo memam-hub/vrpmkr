@@ -5,6 +5,7 @@ import pytest
 from vrpmkr import (
     FreightAgent,
     InstanceMaker,
+    ObjectiveCostParameters,
     ProblemContext,
     ProblemInstance,
     RequestSolutionNode,
@@ -54,7 +55,11 @@ def test_hard_time_windows_allow_no_delay(context) -> None:
 
 def test_darp_delay_is_limited_by_default() -> None:
     assert max(_delays(_generate(ProblemContext.DARP))) <= 15.0 + 1.0e-6
-    unlimited = _generate(ProblemContext.DARP, ScenarioLimits())
+    unlimited = _generate(
+        ProblemContext.DARP,
+        ScenarioLimits(),
+        objective_costs=ObjectiveCostParameters(cost_dly=0.0),
+    )
     assert max(_delays(unlimited)) > 15.0
 
 

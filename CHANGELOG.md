@@ -29,6 +29,8 @@ longer load.
   `remove_station()`, `copy()`, `is_feasible`, and `Network.station_copies()`.
 - `ScenarioLimits`: maximum delay and ride time. `max_delay_min=0.0` gives hard time
   windows.
+- `objective_costs` in `generate_one()` and `generate_suite()`: penalties for delays and
+  waiting.
 - `ScenarioLimits.allows_charging_with_passengers`: by default, no station is visited with
   passengers on board.
 - The time windows of the pickup and delivery of a `PassengerRequest` may overlap.
@@ -93,6 +95,9 @@ longer load.
 - Freight agents that both deliver and pick up (`VRPMDP`, `VRPPD`) leave the depot with
   the goods for all of their stops, not only for the first one. Instances with 50 mixed
   stops need 2-3 agents instead of up to 45.
+- If visits are late, the fleet grows as long as this lowers the total cost. Before, the
+  smallest feasible fleet was used even if the penalties for delays cost more than another
+  agent.
 - A passenger is picked up later instead of waiting on board for too long.
 - Requests with equal opening times are served in the order in which they were generated.
 - `SolutionInfo.solver_name` is empty by default.
@@ -103,7 +108,8 @@ longer load.
   Colors stand for vehicles, also for the stops that they serve.
 - Markers shrink with many locations. Only instances with up to 15 requests have numbers,
   unless you set `numbers`.
-- Legends are on the right of the plots, and maps keep their proportions.
+- Legends are on the right of the plots, maps keep their proportions, and font settings of
+  other plots do not change.
 - The timing plot shows the time windows of freight stops in the rows of their stops.
   Before, they could be in the row of another stop. Stops without a time window have a thin
   line.
@@ -135,9 +141,6 @@ longer load.
 - **BREAKING:** `instance.py` is split into `spec.py`, `scenario.py`, `journey.py`,
   `solution.py`, `validation.py`, `plotting.py`, and `solvers/`. All names can still be
   imported from `vrpmkr`.
-
-**Plots**
-- The legend is next to the map, and font settings of other plots do not change.
 
 ### Fixed
 - Without a street map, no instance could have more than 9 stations or depots. They now

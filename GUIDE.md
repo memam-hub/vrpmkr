@@ -22,7 +22,7 @@ delivery on its route.
 
 **Fleet and depots**
 - The fleet grows until the built-in heuristic finds a feasible solution, up to a limit per
-  size.
+  size. If visits are late, more agents are added as long as this lowers the total cost.
 - `nr_depots` sets the number of depots. Every agent starts at one of them and returns to it.
 - Default agents are similar to a VW ID. Buzz (`PassengerAgent`) and a VW e-Crafter
   (`FreightAgent`). For your own mix of vehicles and depots, pass `agent_pool`, a list of
@@ -108,6 +108,12 @@ the pickup window. Every generated request can be served within 2.5 times the di
 `["p_1", "p_2", "d_1", "d_2"]` are valid, and capacity, ride time, and delay are checked for
 all of them. Your own algorithm can build them with `BaseJourney.insert_request()` and its
 `delivery_idx`. The built-in heuristic delivers each passenger right after the pickup.
+
+**Penalties.** `ObjectiveCostParameters` sets the cost of delays (`cost_dly`, 0.625 € per
+minute by default) and of waiting (`cost_wtg`, 0 by default). Pass it as `objective_costs` to
+`generate_one()` or `generate_suite()`. Delays also affect the size of the fleet: a higher
+penalty gives more agents and fewer late visits, and with 0, the fleet is only as large as
+the limits require.
 
 ## Size and demand
 
@@ -319,21 +325,21 @@ were tried. The map itself took 5 s, once.
 
 | Rides | Mean number | Vehicles, TIGHT | Vehicles, LOOSE | Total, no streets (s) | Total, old town (s) | Requests (s) | Distances (s) | Solution (s) |
 |---|---|---|---|---|---|---|---|---|
-| XS | 5 | 2.3 | 1.7 | 0.01 | 0.25 | 0.11 | 0.12 | 0.01 |
-| S | 12 | 3.2 | 2.7 | 0.02 | 0.49 | 0.17 | 0.28 | 0.02 |
-| M | 38 | 5.5 | 4.3 | 0.10 | 1.19 | 0.35 | 0.72 | 0.08 |
-| L | 80 | 7.3 | 7.7 | 0.48 | 3.18 | 0.73 | 1.71 | 0.58 |
-| XL | 200 | 15.5 | 16.2 | 1.78 | 7.89 | 1.60 | 3.80 | 1.99 |
-| XXL | 400 | 27.7 | 30.3 | 5.30 | 18.76 | 3.27 | 7.76 | 6.37 |
+| XS | 5 | 2.3 | 1.7 | 0.01 | 0.47 | 0.20 | 0.23 | 0.01 |
+| S | 12 | 3.2 | 2.7 | 0.02 | 0.77 | 0.24 | 0.46 | 0.04 |
+| M | 38 | 5.7 | 4.3 | 0.13 | 1.58 | 0.44 | 0.97 | 0.11 |
+| L | 80 | 8.0 | 7.8 | 0.63 | 4.23 | 0.90 | 2.37 | 0.72 |
+| XL | 200 | 17.7 | 17.8 | 3.18 | 12.01 | 2.26 | 6.13 | 2.81 |
+| XXL | 400 | 32.2 | 32.7 | 8.19 | 25.32 | 4.10 | 11.11 | 8.08 |
 
 | Freight stops | Mean number | Vehicles, TIGHT | Vehicles, LOOSE | Total, no streets (s) | Total, old town (s) | Requests (s) | Distances (s) | Solution (s) |
 |---|---|---|---|---|---|---|---|---|
-| XS | 5 | 1.0 | 1.0 | 0.00 | 0.14 | 0.06 | 0.08 | 0.00 |
-| S | 12 | 1.8 | 1.8 | 0.01 | 0.25 | 0.06 | 0.17 | 0.01 |
-| M | 38 | 4.2 | 4.2 | 0.04 | 0.64 | 0.07 | 0.52 | 0.03 |
-| L | 100 | 10.2 | 10.5 | 0.22 | 1.66 | 0.08 | 1.27 | 0.18 |
-| XL | 292 | 30.8 | 29.2 | 0.93 | 4.83 | 0.09 | 3.47 | 0.73 |
-| XXL | 785 | 80.8 | 77.7 | 4.18 | 14.27 | 0.12 | 9.01 | 2.92 |
+| XS | 5 | 1.0 | 1.0 | 0.00 | 0.19 | 0.08 | 0.11 | 0.00 |
+| S | 12 | 1.8 | 1.8 | 0.01 | 0.29 | 0.06 | 0.21 | 0.01 |
+| M | 38 | 4.2 | 4.2 | 0.07 | 0.93 | 0.10 | 0.75 | 0.04 |
+| L | 100 | 10.2 | 10.5 | 0.28 | 2.68 | 0.13 | 2.09 | 0.26 |
+| XL | 292 | 30.8 | 29.2 | 1.05 | 6.56 | 0.11 | 4.94 | 0.86 |
+| XXL | 785 | 80.8 | 77.7 | 4.78 | 19.27 | 0.16 | 12.69 | 3.66 |
 
 <p align="center">
   <img src="assets/generation_times.png" width="90%"
@@ -345,8 +351,8 @@ were tried. The map itself took 5 s, once.
   alt="Number of vehicles against the number of requests, for rides and freight stops">
 </p>
 
-The width of the time windows hardly changes the freight fleets, since freight may be late
-by default (see [Limits](#limits)).
+The width of the time windows hardly changes the freight fleets, as capacity decides how
+many vehicles these stops need: no visit is late.
 
 **Room for your algorithm.** The built-in heuristic is made to prove feasibility within
 seconds, not to find short routes. [PyVRP](https://github.com/PyVRP/PyVRP)

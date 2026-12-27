@@ -18,6 +18,7 @@ from vrpmkr import (
     FreightRequest,
     InstanceMaker,
     LoadCapacityModel,
+    ObjectiveCostParameters,
     PassengerAgent,
     ProblemContext,
     ProblemInstance,
@@ -58,6 +59,31 @@ def test_largest_fleet_is_tried_even_if_doubling_skips_it() -> None:
         3, lambda n: ("instance", "") if n == 3 else (None, "infeasible")
     )
     assert result == "instance"
+
+
+def test_fleet_is_not_so_small_that_delays_cost_more_than_an_agent() -> None:
+    """
+    The smallest feasible fleet here has 2 agents and costs 1,323 euros, of which 995 are
+    penalties for delays. With 4 agents, it costs 420 euros.
+    """
+    settings = (ScenarioType.RANDOM, ScenarioArrival.INCREASING, ScenarioTiming.TIGHT)
+
+    def _fleet_and_cost(cost_dly: float) -> tuple[int, float]:
+        instance = InstanceMaker(seed=500).generate_one(
+            ScenarioSize.M,
+            *settings,
+            context=ProblemContext.VRPMDP,
+            objective_costs=ObjectiveCostParameters(cost_dly=cost_dly),
+        )
+        again = InstanceMaker.from_recipe(instance.recipe())
+        assert again.scenario.objective_costs.cost_dly == cost_dly
+        info = instance.solution.solution_info
+        return len(instance.scenario.agents), info.objective
+
+    fleet, cost = _fleet_and_cost(0.625)
+    assert fleet == 4
+    assert cost < 500.0
+    assert _fleet_and_cost(0.0)[0] == 2
 
 
 @pytest.mark.parametrize("context", [ProblemContext.VRPMDP, ProblemContext.VRPPD])
