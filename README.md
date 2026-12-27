@@ -8,8 +8,8 @@
 **vrpmkr** provides benchmarking tools for a wide family of vehicle routing problems (VRP)
 and dial-a-ride problems (DARP), with electric, fueled, or your own types of vehicles. Every
 generated instance is proven to be feasible: a built-in heuristic serves all requests within
-all limits, and its solution comes with the instance as a reference. A validator with a
-simple API evaluates the solutions of your own algorithms.
+all limits, and its solution comes with the instance as a reference (feasible, but not
+optimal). A validator with a simple API evaluates the solutions of your own algorithms.
 
 It is made for researchers and students who develop exact, heuristic, or learning-based
 solvers.

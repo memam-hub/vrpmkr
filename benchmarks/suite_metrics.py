@@ -1,141 +1,213 @@
 """
-Measure how many attempts and agents the instances of each size need.
+Measure the time, attempts, and fleet that the instances of each size need.
 
-Generates one suite per size, from XS to XXL, with fewer instances for the larger sizes.
-This is slow. Saves to output/:
-  - figures/fleet_growth.png
-  - data/suite_manifest.json: one row per instance
-  - suite/<size>/: all instances
+Generates rides (DARP) and freight deliveries (VRPL) for every size, without streets and on
+one old town. The time is split into four steps: the street map, the requests with depots
+and stations, the distances and travel times between them, and the solution. The last two
+are repeated for every fleet size that the generator tries. Saves to output/:
+  - data/suite_metrics.md: a table per kind of request
+  - data/suite_metrics.json: one row per instance
+  - figures/fleet_growth.png and figures/generation_times.png
 
-Run: python benchmarks/suite_metrics.py
+Takes a few minutes. Run: python benchmarks/suite_metrics.py
 """
 
+import itertools
 import json
 import os
+import statistics
+import time
+from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import matplotlib.pyplot as plt
-import numpy as np
 
 from vrpmkr import (
+    ConstructiveHeuristic,
     InstanceMaker,
+    Network,
+    ProblemContext,
+    ScenarioArrival,
     ScenarioSize,
     ScenarioTiming,
     ScenarioType,
+    TownStyle,
 )
 
 _FAST = os.environ.get("VRPMKR_BENCHMARK_FAST") == "1"
-
-
-# Each of the 12 combinations twice for small sizes, fewer for large ones, and only a few
-# instances in the tests
-PER_SIZE = {
-    ScenarioSize.XS: 4 if _FAST else 24,
-    ScenarioSize.S: 4 if _FAST else 24,
-    ScenarioSize.M: 4 if _FAST else 24,
-    ScenarioSize.L: 3 if _FAST else 16,
-    ScenarioSize.XL: 2 if _FAST else 8,
-    ScenarioSize.XXL: 2 if _FAST else 8,
-}
-
+SIZES = [size for size in ScenarioSize if size != ScenarioSize.CUSTOM]
+if _FAST:
+    SIZES = SIZES[:3]
+NR_INSTANCES = 2 if _FAST else 12  # every combination of settings once
+KINDS = {"Rides": ProblemContext.DARP, "Freight stops": ProblemContext.VRPL}
+STEPS = ("requests", "distances", "solution")
 OUTDIR = Path(__file__).parent / "output"
-FIG_DIR = OUTDIR / "figures"
-DATA_DIR = OUTDIR / "data"
-SUITE_DIR = OUTDIR / "suite"
 
-LABELS = {
-    ScenarioType.RANDOM: "Random (R)",
-    ScenarioType.CLUSTERED: "Clustered (C)",
-    ScenarioType.MIXED: "Mixed (M)",
-}
+seconds: Counter[str] = Counter()
 
 
-def run_full_suite() -> list[dict]:
-    base_seed = 3_407
-    maker = InstanceMaker(seed=base_seed)
-    manifest: list[dict] = []
-    for size in ScenarioSize:
-        if size == ScenarioSize.CUSTOM:
-            continue
-        rows = maker.generate_suite(
-            str(SUITE_DIR / size.value),
-            base_seed=base_seed,
-            per_size=PER_SIZE[size],
-            sizes=[size],
-            plots=not _FAST,
-            validate=True,
-        )
-        manifest.extend(rows)
-    nr_infeasible = sum(1 for row in manifest if not row["feasible"])
-    print(
-        f"\nTotal generated & validated: {len(manifest)}; infeasible: {nr_infeasible}"
+def measure_time_of(owner: type, name: str, step: str) -> None:
+    """Add the time of all calls of a method to a step."""
+    method = getattr(owner, name)
+
+    def _timed(*args: Any, **kwargs: Any) -> Any:
+        start = time.perf_counter()
+        try:
+            return method(*args, **kwargs)
+        finally:
+            seconds[step] += time.perf_counter() - start
+
+    is_bound = hasattr(method, "__self__")  # a class method
+    setattr(owner, name, staticmethod(_timed) if is_bound else _timed)
+
+
+def combinations() -> list[tuple[ScenarioType, ScenarioArrival, ScenarioTiming]]:
+    """All settings of a scenario, with tight and loose time windows in turn."""
+    return list(itertools.product(ScenarioType, ScenarioArrival, ScenarioTiming))
+
+
+def generate_all() -> tuple[list[dict[str, Any]], float]:
+    """Return a row per instance, and the time for the map."""
+    for name in ("sample_requests", "sample_stations", "sample_depots"):
+        measure_time_of(InstanceMaker, name, "requests")
+    measure_time_of(Network, "from_data", "distances")
+    measure_time_of(ConstructiveHeuristic, "solve", "solution")
+    start = time.perf_counter()
+    old_town = TownStyle.old_town().make_map(seed=1)
+    map_time = time.perf_counter() - start
+    rows = []
+    for (kind, context), streets, size in itertools.product(
+        KINDS.items(), (None, old_town), SIZES
+    ):
+        for i, settings in enumerate(combinations()[:NR_INSTANCES]):
+            seconds.clear()
+            start = time.perf_counter()
+            instance = InstanceMaker(seed=3_407 + i).generate_one(
+                size, *settings, context=context, streets=streets
+            )
+            data = instance.scenario.generation_data
+            rows.append(
+                {
+                    "kind": kind,
+                    "streets": streets is not None,
+                    "size": str(size),
+                    "timing": str(settings[2]),
+                    "requests": data["nr_requests"],
+                    "agents": data["nr_agents"],
+                    "attempts": data["attempt"] + 1,
+                    "total_s": time.perf_counter() - start,
+                }
+                | {f"{step}_s": seconds[step] for step in STEPS}
+            )
+        print(f"{kind}, {size}, {'old town' if streets else 'no streets'}: done")
+    return rows, map_time
+
+
+def mean(rows: list[dict[str, Any]], key: str, **where: Any) -> float:
+    """Mean of a value over all rows with the given properties."""
+    return statistics.mean(
+        row[key] for row in rows if all(row[k] == v for k, v in where.items())
     )
-    assert nr_infeasible == 0, "generate_suite reported infeasible/invalid instances"
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with open(DATA_DIR / "suite_manifest.json", "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, indent=2, default=str)
-    return manifest
 
 
-def make_fleet_growth_figure(manifest: list[dict]) -> dict:
-    results = {}
-    fig, ax = plt.subplots(figsize=(8, 4))
-    for timing in ScenarioTiming:
-        xs, ys = [], []
-        for size in ScenarioSize:
-            if size == ScenarioSize.CUSTOM:
-                continue
-            rows = [
-                row
-                for row in manifest
-                if row["size"] == size.value and row["timing"] == timing.value
+def tables(rows: list[dict[str, Any]], map_time: float) -> str:
+    """One Markdown table per kind of request."""
+    lines = []
+    for kind in KINDS:
+        lines += [
+            (
+                f"| {kind} | Mean number | Vehicles, TIGHT | Vehicles, LOOSE "
+                "| Total, no streets (s) | Total, old town (s) | Requests (s) "
+                "| Distances (s) | Solution (s) |"
+            ),
+            "|---" * 9 + "|",
+        ]
+        for size in map(str, SIZES):
+            line = {"kind": kind, "size": size, "streets": False}
+            town = line | {"streets": True}
+            values = [
+                f"{mean(rows, 'requests', **line):.0f}",
+                f"{mean(rows, 'agents', **line, timing='T'):.1f}",
+                f"{mean(rows, 'agents', **line, timing='L'):.1f}",
+                f"{mean(rows, 'total_s', **line):.2f}",
+                f"{mean(rows, 'total_s', **town):.2f}",
+                *(f"{mean(rows, f'{step}_s', **town):.2f}" for step in STEPS),
             ]
-            if not rows:
-                continue
-            nr_requests = [row["nr_requests"] for row in rows]
-            fleet = [row["nr_agents"] for row in rows]
-            xs.append(float(np.mean(nr_requests)))
-            ys.append(float(np.mean(fleet)))
-            results[(size, timing)] = {
-                "n": len(rows),
-                "mean_requests": float(np.mean(nr_requests)),
-                "mean_fleet": float(np.mean(fleet)),
-                "std_fleet": float(np.std(fleet)),
-            }
-        ax.plot(
-            xs,
-            ys,
-            marker="o",
-            label="Tight" if timing == ScenarioTiming.TIGHT else "Loose",
-        )
-    ax.set_xlabel("Mean number of requests")
-    ax.set_ylabel("Mean number of vehicles")
-    ax.set_title("Fleet size that the built-in heuristic needs (DARP, one depot)")
-    ax.legend(title="Timing")
-    ax.grid(alpha=0.3)
-    fig.tight_layout()
-    FIG_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(f"{FIG_DIR}/fleet_growth.png", bbox_inches="tight")
+            lines.append(f"| {size} | {' | '.join(values)} |")
+        lines.append("")
+    first = sum(row["attempts"] == 1 for row in rows)
+    lines += [
+        f"First attempt: {first} of {len(rows)} instances.",
+        f"The map took {map_time:.1f} s, once.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def draw(
+    path: Path,
+    y_label: str,
+    curves: dict[str, Callable[[str, str], float]],
+    rows: list[dict[str, Any]],
+) -> None:
+    """
+    Draw values against the number of requests, with one panel per kind of request.
+
+    Args:
+        path: File to save.
+        y_label: Label of the values.
+        curves: Function of the kind of request and the size, by name.
+        rows: A row per instance.
+    """
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharey=True, layout="constrained")
+    styles = ("o-", "s--", "^:", "D-.", "v-")
+    for ax, kind in zip(axes, KINDS, strict=True):
+        x = [mean(rows, "requests", kind=kind, size=str(s)) for s in SIZES]
+        for (name, value), style in zip(curves.items(), styles, strict=False):
+            ax.plot(x, [value(kind, str(s)) for s in SIZES], style, label=name)
+        ax.set(xscale="log", yscale="log", title=kind, xlabel="Number of requests")
+        ax.grid(alpha=0.3)
+    axes[0].set_ylabel(y_label)
+    axes[0].legend(frameon=False)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150)
     plt.close(fig)
-    print("saved fleet_growth.png")
-    return results
+    print(f"saved {path.name} to {path.parent}/")
+
+
+def main() -> None:
+    rows, map_time = generate_all()
+    text = tables(rows, map_time)
+    print(text)
+    (OUTDIR / "data").mkdir(parents=True, exist_ok=True)
+    (OUTDIR / "data" / "suite_metrics.md").write_text(text, encoding="utf-8")
+    (OUTDIR / "data" / "suite_metrics.json").write_text(json.dumps(rows, indent=1))
+    draw(
+        OUTDIR / "figures" / "fleet_growth.png",
+        "Number of vehicles",
+        {
+            label: lambda kind, size, timing=timing: mean(
+                rows, "agents", kind=kind, size=size, streets=False, timing=timing
+            )
+            for label, timing in (("Tight windows", "T"), ("Loose windows", "L"))
+        },
+        rows,
+    )
+    steps = {"Requests and stations": "requests", "Distances": "distances"}
+    steps |= {"Solution": "solution", "Total": "total"}
+    draw(
+        OUTDIR / "figures" / "generation_times.png",
+        "Time per instance on an old town (s)",
+        {
+            label: lambda kind, size, step=step: mean(
+                rows, f"{step}_s", kind=kind, size=size, streets=True
+            )
+            for label, step in steps.items()
+        },
+        rows,
+    )
 
 
 if __name__ == "__main__":
-    FIG_DIR.mkdir(parents=True, exist_ok=True)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    SUITE_DIR.mkdir(parents=True, exist_ok=True)
-
-    manifest = run_full_suite()
-
-    first = sum(row["attempts"] == 1 for row in manifest)
-    print(f"{first} of {len(manifest)} instances were feasible at the first attempt")
-
-    r_fleet = make_fleet_growth_figure(manifest)
-    print("\nFleet size by instance size:")
-    for (size, timing), row in r_fleet.items():
-        print(
-            f"{size.value:>3} {timing.value:>2} (n={row['n']:3d}): "
-            f"N={row['mean_requests']:.1f}  "
-            f"fleet={row['mean_fleet']:.2f}+/-{row['std_fleet']:.2f}"
-        )
+    main()
