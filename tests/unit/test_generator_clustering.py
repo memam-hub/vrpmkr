@@ -72,7 +72,7 @@ class TestSampleClusterCenter:
 
     def test_center_respects_separation_from_existing_cluster(self, maker) -> None:
         sigma_m = 300.0
-        existing = [{"center": (10_000.0, 10_000.0), "sigma_m": sigma_m}]
+        existing = [{"center": (5_000.0, 5_000.0), "sigma_m": sigma_m}]
         center = maker._sample_cluster_center(existing, sigma_m=sigma_m)
         radius = maker.CLUSTER_TRUNCATION_SIGMAS * sigma_m
         min_sep = maker.CLUSTER_MIN_SEPARATION_FACTOR * (radius + radius)
@@ -81,7 +81,7 @@ class TestSampleClusterCenter:
 
 class TestSampleWithinCluster:
     def test_point_is_near_the_center_of_its_cluster(self, maker) -> None:
-        center = (10_000.0, 10_000.0)
+        center = (5_000.0, 5_000.0)
         maker._clusters = [{"center": center, "sigma_m": 300.0, "weight": 1.0}]
         radius = maker.CLUSTER_TRUNCATION_SIGMAS * 300.0
         for _ in range(50):
@@ -97,12 +97,12 @@ class TestSampleWithinCluster:
 
     def test_weighted_selection_favors_heavier_cluster(self, maker) -> None:
         maker._clusters = [
-            {"center": (12_000.0, 12_000.0), "sigma_m": 200.0, "weight": 0.95},
-            {"center": (18_000.0, 18_000.0), "sigma_m": 200.0, "weight": 0.05},
+            {"center": (2_000.0, 2_000.0), "sigma_m": 200.0, "weight": 0.95},
+            {"center": (8_000.0, 8_000.0), "sigma_m": 200.0, "weight": 0.05},
         ]
         draws = [maker._sample_within_cluster() for _ in range(200)]
         near_heavy = sum(
-            1 for pt in draws if math.dist(pt, (12_000.0, 12_000.0)) < 1_000.0
+            1 for pt in draws if math.dist(pt, (2_000.0, 2_000.0)) < 1_000.0
         )
         assert near_heavy > 150  # overwhelming majority from the heavy cluster
 
@@ -121,11 +121,11 @@ class TestSampleRequestLocations:
     def test_pickup_respects_cluster_family_when_clustered(self, maker) -> None:
         maker._type = ScenarioType.CLUSTERED
         maker._clusters = [
-            {"center": (10_000.0, 10_000.0), "sigma_m": 300.0, "weight": 1.0}
+            {"center": (5_000.0, 5_000.0), "sigma_m": 300.0, "weight": 1.0}
         ]
         p_loc, _ = maker._sample_request_locations(RequestDistanceClass.NEAR)
         radius = maker.CLUSTER_TRUNCATION_SIGMAS * 300.0
-        assert math.dist(p_loc, (10_000.0, 10_000.0)) <= radius + 1.0
+        assert math.dist(p_loc, (5_000.0, 5_000.0)) <= radius + 1.0
 
 
 @pytest.mark.parametrize(("nr_requests", "min_gap_m"), [(20, 500.0), (100, 250.0)])

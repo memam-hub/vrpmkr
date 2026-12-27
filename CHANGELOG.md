@@ -101,6 +101,10 @@ longer load.
 - All plots use the same colors and markers, which are set in one place (`vrpmkr.style`).
   Markers shrink with many locations.
 
+**Maps**
+- **BREAKING:** Maps without streets go from (0, 0) to (10,000, 10,000), like those with
+  streets. Before, they started at (10,000, 10,000).
+
 **Suites**
 - **BREAKING:** All instances of a suite share one map, saved as `map.json`, or one per
   size with `map_per_size=True`.
