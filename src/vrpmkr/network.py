@@ -55,7 +55,7 @@ _MARKS = {
     NodeType.pickup: style.PICKUP,
     NodeType.delivery: style.DELIVERY,
 }
-_MIN_SIZE_WITH_NUMBER = 16.0  # below this marker size, numbers are unreadable
+_MAX_REQUESTS_WITH_NUMBERS = 15  # by default, i.e., in the sizes XS and S
 
 
 class NodeName:
@@ -838,6 +838,8 @@ class Network:
         self,
         title: str,
         stop_marks: Mapping[str, style.Mark] | None,
+        numbers: bool | None,
+        colors: Mapping[str, str] | None = None,
     ) -> tuple[Axes, list[Artist], list[Artist]]:
         """
         Internal method to plot the network nodes with different markers and colors.
@@ -845,6 +847,8 @@ class Network:
         Args:
             title: Diagram title.
             stop_marks: Mark of each freight stop, by node name.
+            numbers: See plot_network.
+            colors: Color of the vehicle that serves a stop, by node name.
 
         Returns:
             tuple: The axes, and the legend entries of the places and of the land use.
@@ -872,9 +876,14 @@ class Network:
         nodes = [node for node in self.nodes if node.type != NodeType.initial]
         size = 23.0 * min(1.0, (60 / max(1, len(nodes))) ** 0.5)
         marks = [(stop_marks or {}).get(n.name, _MARKS[n.type]) for n in nodes]
+        if numbers is None:
+            starts = (NodeType.pickup, NodeType.freight)
+            nr_requests = sum(node.type in starts for node in nodes)
+            numbers = nr_requests <= _MAX_REQUESTS_WITH_NUMBERS
         for node, mark in zip(nodes, marks, strict=True):
-            ax.plot(*node.location, **mark.line_style(size), zorder=2 + mark.scale)
-            if size < _MIN_SIZE_WITH_NUMBER:
+            line = mark.line_style(size, (colors or {}).get(node.name))
+            ax.plot(*node.location, **line, zorder=2 + mark.scale)
+            if not numbers:
                 continue
             number = ax.text(
                 *node.location,
@@ -906,9 +915,10 @@ class Network:
         show: bool = True,
         outfile: str = "",
         stop_marks: Mapping[str, style.Mark] | None = None,
+        numbers: bool | None = None,
     ) -> None:
         """
-        Plot the network nodes, with each node type in a unique color and marker.
+        Plot the network nodes, with each node type in a unique shape.
 
         Args:
             title: Diagram title. Default is empty.
@@ -917,8 +927,10 @@ class Network:
             outfile: File name to save the plot figure.
             stop_marks: Optional. Mark of each freight stop, by node name, see
                 ProblemScenario.stop_marks. By default, all of them look the same.
+            numbers: Optional. Whether to show the number of each place. By default, only
+                with up to 15 requests.
         """
-        ax, places, land_use = self._plot_base(title, stop_marks)
+        ax, places, land_use = self._plot_base(title, stop_marks, numbers)
         if legend:
             style.add_legend(ax, places + land_use)
         if outfile:
@@ -936,10 +948,11 @@ class Network:
         show: bool = True,
         outfile: str = "",
         stop_marks: Mapping[str, style.Mark] | None = None,
+        numbers: bool | None = None,
     ) -> None:
         """
-        Plot the network nodes, with each node type in a unique color and marker.
-        Then, highlight the agent routes between them using different colored arrows.
+        Plot the network nodes, with each node type in a unique shape, and the agent
+        routes between them. Each route and the stops on it have the color of the agent.
 
         Args:
             routes: Dict of agent routes. A route is an array of node names.
@@ -949,8 +962,17 @@ class Network:
             outfile: File name to save the plot figure.
             stop_marks: Optional. Mark of each freight stop, by node name, see
                 ProblemScenario.stop_marks. By default, all of them look the same.
+            numbers: Optional. Whether to show the number of each place. By default, only
+                with up to 15 requests.
         """
-        ax, places, land_use = self._plot_base(title, stop_marks)
+        stops = (NodeType.pickup, NodeType.delivery, NodeType.freight)
+        colors = {
+            name: style.route_color(i)
+            for i, route in enumerate(routes.values())
+            for name in route
+            if NodeName.type(name) in stops
+        }
+        ax, places, land_use = self._plot_base(title, stop_marks, numbers, colors)
         # plot route as lines between nodes
         a_handles: list[Artist] = []
         for i, (a_name, r) in enumerate(routes.items()):

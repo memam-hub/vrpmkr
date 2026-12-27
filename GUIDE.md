@@ -348,8 +348,8 @@ were tried. The map itself took 5 s, once.
 The width of the time windows hardly changes the freight fleets, since freight may be late
 by default (see [Limits](#limits)).
 
-**Quality of the reference solutions.** The built-in heuristic proves that an instance is
-feasible, but its routes are far from the shortest. [PyVRP](https://github.com/PyVRP/PyVRP)
+**Room for your algorithm.** The built-in heuristic is made to prove feasibility within
+seconds, not to find short routes. [PyVRP](https://github.com/PyVRP/PyVRP)
 solved the same freight pickups with hard time windows and without energy, with the same
 fleet (means over four instances per size):
 

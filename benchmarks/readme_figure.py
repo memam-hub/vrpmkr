@@ -28,6 +28,7 @@ from vrpmkr import (
     TownStyle,
     style,
 )
+from vrpmkr.journey import RequestSolutionNode
 
 OUTDIR = Path(__file__).parent / "output" / "figures"
 STOP_SIZE = 6.5
@@ -45,8 +46,12 @@ def draw(ax: Axes, instance: ProblemInstance, title: str) -> None:
         for first, second in pairwise(journey.route):
             x, y = zip(*scenario.network.path(first, second, name))
             ax.plot(x, y, color=color, linewidth=2.0, zorder=5, solid_capstyle="round")
+        stops = [
+            node for node in journey.nodes if isinstance(node, RequestSolutionNode)
+        ]
+        x, y = zip(*(node.location for node in stops))
+        ax.plot(x, y, zorder=6, **style.DELIVERY.line_style(STOP_SIZE, color))
     for mark, points in (
-        (style.DELIVERY, [r.location for r in scenario.requests.values()]),
         (style.STATION, [s.location for s in scenario.stations.values()]),
         (style.DEPOT, [d.location for d in scenario.depots.values()]),
     ):

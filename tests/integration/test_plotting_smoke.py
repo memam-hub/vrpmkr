@@ -1,5 +1,7 @@
 """Integration tests: all plots can be drawn. What they look like is only checked by eye."""
 
+import functools
+
 import matplotlib.pyplot as plt
 import pytest
 from conftest import ORIGIN, generate, town_map
@@ -10,7 +12,9 @@ from vrpmkr import (
     ProblemContext,
     ProblemInstance,
     ScenarioSize,
+    style,
 )
+from vrpmkr.journey import RequestSolutionNode
 from vrpmkr.network import NodeName
 
 pytestmark = pytest.mark.integration
@@ -86,6 +90,40 @@ def test_time_windows_are_in_the_row_of_their_request(maker, axes, context) -> N
             ]
         for window in windows:
             assert (NodeName.index(name), *window) in drawn
+
+
+@pytest.mark.parametrize("context", [ProblemContext.DARP, ProblemContext.VRPPD])
+def test_stops_have_the_color_of_their_vehicle(maker, axes, context) -> None:
+    instance = generate(maker, ScenarioSize.M, context)
+    colors = {
+        tuple(line.get_data()[0]) + tuple(line.get_data()[1]): color
+        for line in axes(instance.solution.plot_routes).get_lines()
+        if (color := line.get_markerfacecolor()) and line.get_linestyle() == "None"
+    }
+    journeys = sorted(instance.solution.agent_journeys.items())
+    for i, (_, journey) in enumerate(journeys):
+        for node in journey.nodes:
+            is_stop = isinstance(node, RequestSolutionNode)
+            color = style.route_color(i) if is_stop else style.PLACE_COLOR
+            assert colors[tuple(node.location)] == color
+
+
+@pytest.mark.parametrize(
+    ("size", "numbers", "expected"),
+    [
+        (ScenarioSize.S, None, True),
+        (ScenarioSize.S, False, False),
+        (ScenarioSize.M, None, False),
+        (ScenarioSize.M, True, True),
+    ],
+)
+def test_only_small_instances_have_numbers(
+    maker, axes, size, numbers, expected
+) -> None:
+    instance = generate(maker, size)
+    for plot in (instance.scenario.plot_network, instance.solution.plot_routes):
+        texts = axes(functools.partial(plot, numbers=numbers)).texts
+        assert bool(texts) == expected
 
 
 @pytest.mark.parametrize("streets", [None, "small_town"])

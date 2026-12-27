@@ -87,15 +87,17 @@ def plot_routes(
     legend: bool = False,
     show: bool = True,
     outfile: str = "",
+    numbers: bool | None = None,
 ) -> None:
     """
-    Plot the network nodes with agent routes as arrows designating their routes.
-    See Network.plot_route.
+    Plot the network nodes and the agent routes, see Network.plot_route.
 
     Args:
         legend: Optional. Whether to create a legend for the plot. Default is False.
         show: Optional. Whether to show the plot. Default is True.
         outfile: File name to save plot figure. File is not created if empty.
+        numbers: Optional. Whether to show the number of each place. By default, only
+            with up to 15 requests.
     """
     agent_routes = dict(
         sorted(
@@ -109,6 +111,7 @@ def plot_routes(
         show=show,
         outfile=outfile,
         stop_marks=solution.scenario.stop_marks,
+        numbers=numbers,
     )
 
 
@@ -200,7 +203,7 @@ def plot_timing(
             )
 
     ax.set_ylim(-0.5, len(solution.scenario.requests) + 0.5)
-    ax.set_yticks(range(len(solution.scenario.requests) + 1))
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=20, integer=True))
     tw_max = max(
         (r.tw_delivery_late if isinstance(r, PassengerRequest) else r.tw_late)
         for r in solution.scenario.requests.values()

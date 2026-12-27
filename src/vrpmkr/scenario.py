@@ -479,7 +479,11 @@ class ProblemScenario:
         }
 
     def plot_network(
-        self, legend: bool | None = None, show: bool = True, outfile: str = ""
+        self,
+        legend: bool | None = None,
+        show: bool = True,
+        outfile: str = "",
+        numbers: bool | None = None,
     ) -> None:
         """
         Plot the scenario network and optionally save it, dispatches to network.
@@ -488,6 +492,8 @@ class ProblemScenario:
             legend: Optional. Whether to create a legend for the plot. Default is False.
             show: Optional. Whether to show the plot. Default is True.
             outfile: File name to save plot figure. File is not created if empty.
+            numbers: Optional. Whether to show the number of each place. By default, only
+                with up to 15 requests.
         """
         if legend is None:
             legend = True
@@ -499,6 +505,7 @@ class ProblemScenario:
             show=show,
             outfile=outfile,
             stop_marks=self.stop_marks,
+            numbers=numbers,
         )
 
     @classmethod
