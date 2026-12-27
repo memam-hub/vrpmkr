@@ -17,7 +17,7 @@ longer load.
   map, and every agent takes the fastest route for its driving cycle and top speed. Speed
   limits, one-way streets, and highways without stops are supported.
 - `TownStyle`: generated maps of a grid city, an old town, or a small town with villages.
-  Every instance can have its own map. All spatial types work on them.
+  All spatial types work on them.
 - Land use (`LandUse`): it decides where requests, depots, and stations are.
 - `scripts/collect_reference_data.py`, `measure_streets.py`, and `screen_places.py` collect
   and measure real places in OpenStreetMap, with which the generated towns are compared.
