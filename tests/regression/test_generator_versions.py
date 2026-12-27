@@ -24,43 +24,43 @@ pytestmark = pytest.mark.regression
 
 # If these scenarios change on purpose, add a version to GENERATOR_RELEASES and replace
 # both the version and the checksums.
-PINNED_VERSION = 10
+PINNED_VERSION = 11
 PINNED_CHECKSUMS = {
     (
         ProblemContext.DARP,
         ScenarioSize.M,
         ScenarioType.RANDOM,
-    ): "d14626618453a7b0205357ed7e3f4c941a382e34f71aac13e41487866efec5f9",
+    ): "8a20d5f8b4a86f8d38cb1b80996d29315da2781cf6256c9d9aefe56bb6213d02",
     (
         ProblemContext.VRPPD,
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
-    ): "abd2aa2881e3fec614fe270c03853964956610828aeb3c420f71b29b7eb78272",
+    ): "ce94f68f84a767bf0f1d56dd259c2b36d6de02344b1e215cd50bca38c108afec",
     (
         ProblemContext.VRPB,
         ScenarioSize.M,
         ScenarioType.MIXED,
-    ): "46d71062f33f609ea0097c0d811867aa10ba4f67ff1164d3c88f51dd79dfaf55",
+    ): "e718fd5abf6e2f8071083bc675950ea9b3de8665b550dd37cd615f69c2ef4017",
     (
         ProblemContext.VRPL,
         ScenarioSize.M,
         ScenarioType.RANDOM,
-    ): "18b446fa89e598427a9811768d3c57452dbaa4b9ccd28292abbb3b703d398b3c",
+    ): "ee977cc78c7e73744cd645f0d8efbd0c377dffea4dfe342768330434fbd34183",
     (
         ProblemContext.VRPMDP,
         ScenarioSize.M,
         ScenarioType.CLUSTERED,
-    ): "ccb564d794e0a33feb441643fc31da8a1f1b795376bcb2499cf8f90d53bf2c44",
+    ): "9583eb5cc22f4f28828b2e7450146f2322c2a58a880b31c5501b47ded8d9b6c0",
     (
         ProblemContext.DARP,
         ScenarioSize.L,
         ScenarioType.MIXED,
-    ): "8ea290ce7b70e2e011c28417fc0200b2b9ba06fbee747a17ca51f7fb772d1195",
+    ): "094517ec55f7f428c921639f4be7e907c3a4eced8ab40d0f85f9e3add211d1fb",
     (
         ProblemContext.VRPL,
         ScenarioSize.L,
         ScenarioType.CLUSTERED,
-    ): "b3c6b365ca91a5e6a9818a9b7ac22d27de65a3f059d935a31d6cbfe48ed31126",
+    ): "83d7ea9c7f9d200a3491d35649e087ec168a4095210a80f54cec2ca90d791176",
 }
 PINNED_STREET_CHECKSUM = (
     "f55174df7b637badf7c9c44172f3aef976b97247e5c987de8ddee4deee168e7f"

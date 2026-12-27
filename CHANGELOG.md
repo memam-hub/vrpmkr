@@ -97,6 +97,10 @@ longer load.
 - Requests with equal opening times are served in the order in which they were generated.
 - `SolutionInfo.solver_name` is empty by default.
 
+**Maps**
+- **BREAKING:** Maps without streets go from (0, 0) to (10,000, 10,000), like those with
+  streets. Before, they started at (10,000, 10,000).
+
 **Suites**
 - **BREAKING:** All instances of a suite share one map, saved as `map.json`, or one per
   size with `map_per_size=True`.
