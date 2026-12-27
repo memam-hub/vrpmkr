@@ -9,7 +9,7 @@ are repeated for every fleet size that the generator tries. Saves to output/:
   - data/suite_metrics.json: one row per instance
   - figures/fleet_growth.png and figures/generation_times.png
 
-Takes a few minutes. Run: python benchmarks/suite_metrics.py
+Takes about 20 minutes. Run: python benchmarks/suite_metrics.py
 """
 
 import itertools

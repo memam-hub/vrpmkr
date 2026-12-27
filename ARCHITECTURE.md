@@ -18,7 +18,7 @@ flowchart TD
   scenario --> solve["ConstructiveHeuristic.solve"]
   solve -- "infeasible: try a larger fleet" --> fleet
   solve -- "no fleet up to max_agents works: new attempt" --> world
-  solve -- "smallest feasible fleet found" --> instance["ProblemInstance"]
+  solve -- "smallest feasible fleet, or a cheaper one with fewer delays" --> instance["ProblemInstance"]
   instance --> out["Validate, save as JSON, plot"]
 ```
 
@@ -249,9 +249,10 @@ Built-in agents, _generated_.
 ## Design decisions
 
 - **Fleet size is an outcome, not an input.** The heuristic's success decides how many
-  agents a scenario gets. Only the built-in algorithm does this, so that a seed gives the
-  same scenario for every algorithm. It is a simple baseline: other
-  algorithms may leave agents unused.
+  agents a scenario gets. If visits are late, agents are added one by one as long as this
+  lowers the total cost, so that the penalty for delays counts with soft time windows. Only
+  the built-in algorithm decides on the fleet, so that a seed gives the same scenario for
+  every algorithm. It is a simple baseline: other algorithms may leave agents unused.
 - **Energy use is computed on demand.** Agents are pluggable and may use any consumption
   formula, so only distances and times are precomputed.
 - **Agents and stations are interfaces.** Other modules use only the `BaseAgent` and
@@ -338,17 +339,14 @@ Built-in agents, _generated_.
   divided. The scripts for real places count both sides of a divided road once.
 - **Speeding up is not counted.** Energy use depends on the speeds of the driving cycle,
   but not on accelerating and braking, so it is too low in city traffic.
-- **The built-in heuristic aims at feasibility, not at short routes.** It serves requests in the order in which
-  they open. Its routes were about twice to three times as long as those of PyVRP on the same
-  freight instances, with nearly the same number of vehicles (see the benchmarks in the
-  guide).
+- **The built-in heuristic aims at feasibility, not at short routes.** It serves requests in
+  the order in which they open. Its routes were about twice to three times as long as those
+  of PyVRP on the same freight instances, with nearly the same number of vehicles (see the
+  benchmarks in the guide).
 - **The built-in heuristic does not share rides.** It delivers each passenger right after
   the pickup, so its fleets for DARP are larger than necessary. The data model, limits, and
   validator support shared rides, for other algorithms. A heuristic for them would need fast
   checks of insertions, as `insert_request()` computes the whole route again.
-- **Fleet size ignores unlimited delays.** Without a maximum delay (the freight default),
-  the fleet stops growing once capacity, SoC, and shift are feasible, even if visits are
-  late.
 - **Charging is rare by default,** as agents start with 80-100% charge. A lower
   `InstanceMaker.initial_charge` makes it common. It also depends on the instance size,
   the fleet, and the solution algorithm.
