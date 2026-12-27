@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "vrpmkr"
 version = "0.3.0"
-description = "Generator of test instances for a wide family of vehicle routing problems (VRP) and dial-a-ride problems (DARP)"
+description = "Benchmarking tools for a wide family of vehicle routing problems (VRP) and dial-a-ride problems (DARP)"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [
@@ -42,7 +42,7 @@ dev = [
     "mypy>=2.5,<2.6",
 ]
 examples = [
-    "pyvrp>=0.14",  # only examples/12_pyvrp_roundtrip.py needs this
+    "pyvrp>=0.14",  # only example 12 and one benchmark need this
 ]
 
 [project.urls]

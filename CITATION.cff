@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
-title: "vrpmkr: a benchmark instance generator for EVRP and EV-DARP with soft time windows"
+title: "vrpmkr: benchmarking tools for vehicle routing and dial-a-ride problems"
 authors:
   - family-names: "Emam"
     given-names: "Mostafa"
@@ -12,12 +12,12 @@ url: "https://github.com/memam-hub/vrpmkr"
 doi: 10.5281/zenodo.21843681
 license: MIT
 abstract: >-
-  A reproducible, feasibility-screened benchmark instance generator for
-  electric vehicle routing problems and electric dial-a-ride problems,
-  including VRPB, VRPL, VRPMDP, VRPPD, and DARP, all in a single framework.
-  Offers realistic, physics-based energy consumption, pluggable agents and
-  stations (including user-defined and non-electric vehicles), and
-  controllable spatial/temporal instance structure.
+  Benchmarking tools for vehicle routing problems (VRPB, VRPL, VRPMDP, and
+  VRPPD) and dial-a-ride problems (DARP) with electric or other vehicles.
+  Every generated instance is reproducible and proven to be feasible, with a
+  reference solution. Includes generated street maps, physics-based energy
+  consumption, pluggable vehicles, stations, and algorithms, and a validator
+  for solutions.
 keywords:
   - Electric vehicle routing problem
   - Electric-vehicle dial-a-ride problem
