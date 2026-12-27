@@ -284,10 +284,12 @@ Built-in agents, _generated_.
   directions, and no other setting makes trips in small towns as long as in reality. So
   most streets between quarters are left out before the shares of dead ends and four-way
   crossings are set.
-- **The grid city is North American.** Its references are Chicago and Detroit. In the 18
-  European regions that `scripts/screen_places.py` has screened, none of the 33 cities with
-  more than 500,000 people has a grid in its center, and only 15 of 408 mid-size ones do. Grids in Europe are single districts, such as the Eixample in
-  Barcelona, or small towns.
+- **The grid city is North American.** Its references are Chicago, Detroit, Denver, Edmonton,
+  and Calgary. In the 18 European regions that `scripts/screen_places.py` has screened, none
+  of the 33 cities with more than 500,000 people has a grid in its center, and only 15 of
+  408 mid-size ones do. Grids in Europe are single districts, such as the Eixample in
+  Barcelona, or small towns. They are also about twice as dense as the grid city: 80-175
+  crossings per km² in the districts of Athens, Barcelona, Madrid, Milan, and Turin.
 - **Rings stay close to the square.** In real towns, few streets follow rings around the
   center. So the circular part of the field ends early (`TownStyle.ring_reach_m`), and
   districts with their own direction cover the rest of an old town.
@@ -318,9 +320,13 @@ Built-in agents, _generated_.
 
 ## Known limitations
 
-- **Generated streets are too regular.** Blocks are more compact than in real places, and
-  the streets of the grid city are as long as the straight line; in reality, they are 1%
-  longer.
+- **Generated streets are too regular.** Blocks are more compact than in real places. The
+  streets of the grid city are as long as the straight line; in its five references, they
+  are 1-5% longer.
+- **Streets in the grid city are a little too short.** Half of them are shorter than 95 m,
+  compared with 102-118 m in the five references, and there are 3% more km of streets per km²
+  than in the densest one. A whole number of streets has to fit between two main roads, so
+  the length changes in steps, and the next one is too long (130 m).
 - **There are no divided roads.** Main roads for both directions are single lines. In
   reality, a median prevents turning left, turning around, and reaching a stop on the other
   side, so some real trips are longer. In real cities, 25 to 56% of the main roads are
