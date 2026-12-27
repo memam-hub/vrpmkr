@@ -18,6 +18,7 @@ Requires PyVRP: pip install -e ".[examples]"
 Run: python examples/12_pyvrp_roundtrip.py
 """
 
+import math
 from pathlib import Path
 
 try:
@@ -48,6 +49,7 @@ from vrpmkr import (
 )
 
 OUTDIR = Path(__file__).parent / "output" / "12_pyvrp"
+S_PER_MIN = 60  # PyVRP needs whole numbers, so times are in seconds, rounded up
 
 
 def scenario_to_pyvrp_model(scenario: ProblemScenario) -> tuple[Model, list[str]]:
@@ -76,8 +78,7 @@ def scenario_to_pyvrp_model(scenario: ProblemScenario) -> tuple[Model, list[str]
         capacity=round(agent.max_load),
         start_depot=pb_depot,
         end_depot=pb_depot,
-        # one minute per stop as a margin for the rounded durations below
-        shift_duration=int(agent.max_shift_h * 60) - len(scenario.requests),
+        shift_duration=int(agent.max_shift_h * 60 * S_PER_MIN),
     )
 
     req_names_ordered = list(scenario.requests.keys())
@@ -89,9 +90,9 @@ def scenario_to_pyvrp_model(scenario: ProblemScenario) -> tuple[Model, list[str]
             name=req_name,
             pickup=round(request.load_pickup),
             delivery=round(request.load_delivery),
-            service_duration=round(request.service_time),
-            tw_early=round(request.tw_early),
-            tw_late=round(request.tw_late),
+            service_duration=math.ceil(request.service_time * S_PER_MIN),
+            tw_early=math.ceil(request.tw_early * S_PER_MIN),
+            tw_late=math.floor(request.tw_late * S_PER_MIN),
         )
         node_name_locations[network.node_by_creator[req_name].name] = request_location
 
@@ -101,7 +102,7 @@ def scenario_to_pyvrp_model(scenario: ProblemScenario) -> tuple[Model, list[str]
                 frm=n1_loc,
                 to=n2_loc,
                 distance=round(network.dist(n1, n2)),
-                duration=round(network.time(n1, n2)),
+                duration=math.ceil(network.time(n1, n2) * S_PER_MIN),
             )
     return m, req_names_ordered
 
@@ -142,7 +143,7 @@ class PyVRPAlgorithm(SolutionAlgorithm):
             # PyVRP may leave later than just in time for the first request, to avoid
             # waiting on the way: keep its departure time
             journeys[a_name] = BaseJourney.from_route(
-                scenario, a_name, visits, t_dep=float(route.start_time())
+                scenario, a_name, visits, t_dep=route.start_time() / S_PER_MIN
             )
         return ProblemSolution(scenario=scenario, agent_journeys=journeys)
 
