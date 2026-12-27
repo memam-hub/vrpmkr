@@ -14,12 +14,13 @@ pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).parents[2]
 FOLDERS = (ROOT / "examples", ROOT / "benchmarks")
+NEEDS_PYVRP = pytest.mark.skipif(
+    importlib.util.find_spec("pyvrp") is None,
+    reason="needs the optional package pyvrp: pip install -e '.[examples]'",
+)
 MARKS = {
-    "12_pyvrp_roundtrip.py": pytest.mark.skipif(
-        importlib.util.find_spec("pyvrp") is None,
-        reason="needs the optional package pyvrp: pip install -e '.[examples]'",
-    ),
-    "suite_metrics.py": pytest.mark.slow,
+    "12_pyvrp_roundtrip.py": NEEDS_PYVRP,
+    "compare_with_pyvrp.py": NEEDS_PYVRP,
 }
 
 

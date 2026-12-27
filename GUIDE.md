@@ -311,23 +311,58 @@ For rides, only one end follows the spatial type, here the pickup. 50 rides:
   alt="Pickups and deliveries of the three spatial types, without streets and in an old town">
 </p>
 
-**Fleet size.** The fleet that the built-in heuristic needs for DARP instances:
+**Fleet and time.** Means over 12 instances per row, one for each combination of settings.
+All 288 were feasible at the first attempt. The time was measured on one core of a cloud
+server. The last three columns are the steps on the old town: requests with depots and
+stations, distances between all places, and solution, which includes all fleet sizes that
+were tried. The map itself took 4 s, once.
+
+| Rides | Mean number | Vehicles, TIGHT | Vehicles, LOOSE | Total, no streets (s) | Total, old town (s) | Requests (s) | Distances (s) | Solution (s) |
+|---|---|---|---|---|---|---|---|---|
+| XS | 5 | 2.3 | 1.7 | 0.01 | 0.23 | 0.10 | 0.11 | 0.00 |
+| S | 12 | 3.2 | 2.7 | 0.02 | 0.42 | 0.15 | 0.24 | 0.02 |
+| M | 38 | 5.5 | 4.3 | 0.08 | 1.51 | 0.42 | 0.94 | 0.09 |
+| L | 80 | 7.3 | 7.7 | 0.52 | 3.28 | 0.74 | 1.86 | 0.53 |
+| XL | 200 | 15.5 | 16.2 | 1.76 | 7.97 | 1.59 | 4.17 | 1.76 |
+| XXL | 400 | 27.7 | 30.3 | 5.30 | 16.44 | 2.80 | 7.06 | 5.45 |
+
+| Freight stops | Mean number | Vehicles, TIGHT | Vehicles, LOOSE | Total, no streets (s) | Total, old town (s) | Requests (s) | Distances (s) | Solution (s) |
+|---|---|---|---|---|---|---|---|---|
+| XS | 5 | 1.0 | 1.0 | 0.00 | 0.13 | 0.05 | 0.07 | 0.00 |
+| S | 12 | 1.8 | 1.8 | 0.01 | 0.21 | 0.05 | 0.15 | 0.00 |
+| M | 38 | 4.2 | 4.2 | 0.03 | 0.53 | 0.06 | 0.42 | 0.03 |
+| L | 100 | 10.2 | 10.5 | 0.18 | 1.44 | 0.07 | 1.12 | 0.15 |
+| XL | 292 | 30.8 | 29.2 | 0.79 | 3.91 | 0.07 | 2.84 | 0.58 |
+| XXL | 785 | 80.8 | 77.7 | 3.70 | 12.14 | 0.10 | 7.68 | 2.51 |
+
+<p align="center">
+  <img src="assets/generation_times.png" width="90%"
+  alt="Time per instance and step against the number of requests, for rides and freight stops">
+</p>
 
 <p align="center">
   <img src="assets/fleet_growth.png" width="90%"
-  alt="Fleet size by instance size">
+  alt="Number of vehicles against the number of requests, for rides and freight stops">
 </p>
 
-| Size | Instances | Mean requests | Vehicles, TIGHT | Vehicles, LOOSE |
-|---|---|---|---|---|
-| XS | 24 | 5 | 2.0 | 1.5 |
-| S | 24 | 6 | 2.5 | 2.1 |
-| M | 24 | 12 | 3.1 | 2.7 |
-| L | 16 | 22 | 4.0 | 3.3 |
-| XL | 8 | 40 | 5.3 | 4.8 |
-| XXL | 8 | 71 | 8.0 | 7.0 |
+The width of the time windows hardly changes the freight fleets, since freight may be late
+by default (see [Limits](#limits)).
 
-The scenario of 103 of these 104 instances was feasible at the first attempt.
+**Quality of the reference solutions.** The built-in heuristic proves that an instance is
+feasible, but its routes are far from the shortest. [PyVRP](https://github.com/PyVRP/PyVRP)
+solved the same freight pickups with hard time windows and without energy, with the same
+fleet (means over four instances per size):
+
+| Size | Stops | Distance, built-in (km) | Distance, PyVRP (km) | Difference | Vehicles, built-in | Vehicles, PyVRP | Time, built-in (s) | Time, PyVRP (s) |
+|---|---|---|---|---|---|---|---|---|
+| S | 12 | 79 | 43 | +85% | 1.8 | 1.8 | 0.00 | 5 |
+| M | 37 | 207 | 80 | +159% | 4.2 | 4.2 | 0.01 | 10 |
+| L | 100 | 497 | 170 | +193% | 10.5 | 10.0 | 0.02 | 30 |
+| XL | 299 | 1,164 | 416 | +180% | 30.5 | 29.8 | 0.12 | 60 |
+| XXL | 799 | 2,656 | 999 | +166% | 80.8 | 79.2 | 0.63 | 120 |
+
+The heuristic serves the stops in the order in which they open. So use its solution as a
+starting point or an upper limit, not as a measure of quality.
 
 ## Related work
 
